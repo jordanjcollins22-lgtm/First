@@ -6,6 +6,8 @@ import {
   approverText,
   cleanWords,
   finalDraft,
+  isNegativeReply,
+  isReplyToUs,
   leadQuoteSystemPrompt,
   PRICE_MARKER,
   priceLead,
@@ -132,5 +134,28 @@ describe("new work from an existing client", () => {
   it("reads new_work, and counts a missing one as new work", () => {
     expect(readLeadAnswer('{"summary":"Schedule question","lines":[],"new_work":false,"draft":"-"}', services)!.newWork).toBe(false);
     expect(readLeadAnswer('{"summary":"Mulch","lines":[],"draft":"Hi"}', services)!.newWork).toBe(true);
+  });
+});
+
+describe("replies to our texts", () => {
+  const day = 86_400_000;
+  const at = (msAgo: number) => new Date(Date.UTC(2026, 10, 28) - msAgo).toISOString();
+
+  it("a reply within a week of our text is a reply, not someone reaching out", () => {
+    expect(isReplyToUs([{ direction: "outbound", at: at(2 * 3600_000) }, { direction: "inbound", at: at(0) }])).toBe(true);
+    expect(isReplyToUs([{ direction: "outbound", at: at(30 * day) }, { direction: "inbound", at: at(0) }])).toBe(false);
+    expect(isReplyToUs([{ direction: "inbound", at: at(0) }])).toBe(false);
+    // Our text after theirs doesn't make theirs a reply.
+    expect(isReplyToUs([{ direction: "inbound", at: at(2 * 3600_000) }, { direction: "outbound", at: at(0) }])).toBe(false);
+  });
+
+  it("reads a no", () => {
+    for (const no of ["No thanks", "no thank you!", "Not interested", "Please remove me from your list", "Stop texting me", "We already have someone", "STOP", "Nope, thanks", "We hired another company"])
+      expect(isNegativeReply(no)).toBe(true);
+  });
+
+  it("doesn't read a question, a lead or a plain answer as a no", () => {
+    for (const fine of ["No", "No thanks, but can you do the leaves?", "No rush, Monday is fine", "How much for the roofline?", "Yes please", "We're all set for Monday, thank you!", "Cancel", "I'll have someone there to let you in"])
+      expect(isNegativeReply(fine)).toBe(false);
   });
 });

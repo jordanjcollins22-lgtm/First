@@ -34,6 +34,72 @@ import { MINIMUM_TREATMENTS, type SaltPriceRow, type Surface } from "@/lib/salt"
 export const ACTIVE_PROJECT_TAG = "active-project";
 export const ACTIVE_JOB_STATUSES = ["approved", "in_progress"] as const;
 
+/**
+ * HighLevel tag for people who said no (Jordan, Nov 28): no more outreach,
+ * no scheduled texts, never priced as a lead.
+ */
+export const NO_OUTREACH_TAG = "no-outreach";
+
+/**
+ * A contact we texted this recently who writes back is answering us (a
+ * campaign text, a follow-up), not reaching out first: the texts thread
+ * handles it, it is not a new lead.
+ */
+export const REPLY_WINDOW_DAYS = 7;
+
+export interface ThreadMessage {
+  direction: "inbound" | "outbound";
+  at: string;
+}
+
+/**
+ * Whether the newest message they sent came within REPLY_WINDOW_DAYS of a
+ * text we sent before it. Scheduled texts that haven't gone out are not
+ * passed in.
+ */
+export function isReplyToUs(messages: ThreadMessage[]): boolean {
+  const sorted = [...messages].filter((m) => !Number.isNaN(Date.parse(m.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const lastIn = [...sorted].reverse().find((m) => m.direction === "inbound");
+  if (!lastIn) return false;
+  const inAt = Date.parse(lastIn.at);
+  const lastOutBefore = [...sorted].reverse().find((m) => m.direction === "outbound" && Date.parse(m.at) <= inAt);
+  if (!lastOutBefore) return false;
+  return inAt - Date.parse(lastOutBefore.at) <= REPLY_WINDOW_DAYS * 86_400_000;
+}
+
+/** Asked to be left alone: always a no. */
+const OPT_OUT = [
+  /\b(remove|take) (me|us)\b.*\b(off|from)\b/,
+  /\b(stop|quit|don'?t) (texting|messaging|contacting|calling)\b/,
+  /\bunsubscribe\b/,
+  /\b(do not|don'?t) (text|contact|message) (me|us)\b/,
+  /^(stop|stopall|unsubscribe|optout|opt out)[\s.!]*$/,
+];
+
+/** Turned the offer down: a no unless they go on to ask for something. */
+const TURNED_DOWN = [
+  /^(no|nope|nah)[\s,.!]*(thanks?|thank you|thx|ty)[\s.!]*$/,
+  /\bno,? thank(s| you)\b/,
+  /\bnot interested\b/,
+  /\b(hired|found) (someone|somebody|another company|a company)\b/,
+  /\balready (have|got|use) (someone|somebody|another company|a company)\b/,
+];
+
+/**
+ * A reply that says no to what we offered ("No thanks", "Not interested",
+ * "Remove me", "Already have someone"): cancel what's scheduled for them
+ * and take them off outreach (Jordan, Nov 28). "No thanks, but can you do
+ * the leaves?" is a lead, not a no, and a bare "No" is usually an answer
+ * to a question ("Are you home?"), so it isn't one either.
+ */
+export function isNegativeReply(body: string): boolean {
+  const text = body.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim();
+  if (!text || text.length > 200) return false;
+  if (OPT_OUT.some((re) => re.test(text))) return true;
+  if (/\?|\bbut\b|\binstead\b|\bhow much\b/.test(text)) return false;
+  return TURNED_DOWN.some((re) => re.test(text));
+}
+
 /** Christmas lights: per foot of lights, installed, taken down, theirs to keep. */
 export const LIGHTS_CENTS_PER_FOOT = 700;
 export const LIGHTS_MINIMUM_CENTS = 45_000;
