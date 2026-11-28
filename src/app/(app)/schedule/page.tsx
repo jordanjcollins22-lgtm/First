@@ -8,13 +8,17 @@ import {
 import { OnlyApp } from "@/components/phone/only-app";
 import { Card, Row, Screen } from "@/components/phone/parts";
 import { type CrewOption } from "@/components/phone/schedule-job";
+import { ClockControl } from "@/components/crew/clock-control";
 import { RouteEditor, type EditorCrew } from "@/components/phone/route-editor";
 import {
   AllJobsToday,
   firstName,
 } from "@/components/phone/screens/affiliate-tech";
 import { isAccountManager } from "@/lib/affiliate-roles";
-import { getAllCrewsToday } from "@/lib/data/crew-day";
+import { crewPath } from "@/lib/crew-link";
+import type { Stop } from "@/lib/crew-day";
+import { getAllCrewsToday, getCrewDay } from "@/lib/data/crew-day";
+import { myOpenEntry } from "@/lib/data/time-clock";
 import { listApplicants, type ApplicantRow } from "@/lib/data/hiring";
 import { listBoardJobs } from "@/lib/data/job-board";
 import {
@@ -196,10 +200,12 @@ async function TodayTab({
   everyone: boolean;
   canEdit: boolean;
 }) {
-  const [crews, appts, team] = await Promise.all([
+  const [crews, appts, team, open, myDay] = await Promise.all([
     getAllCrewsToday().catch(() => null),
     appointmentsBetween(profile, today, today, everyone),
     listProfiles().catch(() => [] as Profile[]),
+    myOpenEntry(profile.id).catch(() => null),
+    getCrewDay().catch(() => null),
   ]);
   // Every crew lead, even one with nothing on today, so a job can be handed to them.
   const leads = team
@@ -231,18 +237,20 @@ async function TodayTab({
     ],
     publicEnv.mapboxToken,
   );
+  const toEditor = (s: Stop) => ({
+    sessionId: s.sessionId,
+    jobId: s.jobId,
+    customerName: s.customerName,
+    address: s.address,
+    leftToDo: s.purpose,
+    crewMap: crewPath(s.jobId),
+  });
   const editorCrews: EditorCrew[] = leads.map((l) => ({
     leadId: l.id,
     name: l.name,
     color: colorOf.get(l.id)!,
     stops:
-      (crews ?? [])
-        .find((c) => c.leadId === l.id)
-        ?.stops.map((s) => ({
-          sessionId: s.sessionId,
-          jobId: s.jobId,
-          customerName: s.customerName,
-        })) ?? [],
+      (crews ?? []).find((c) => c.leadId === l.id)?.stops.map(toEditor) ?? [],
   }));
   const missingPins = (crews ?? [])
     .flatMap((c) => c.stops)
@@ -283,37 +291,53 @@ async function TodayTab({
           )}
         </Card>
       )}
-      <AllJobsToday
-        crews={crews}
-        me={profile.id}
-        title={longDay(today)}
-        topCount={appts.length}
-        top={
-          appts.length ? (
+      {canEdit && crews && crews.length > 0 ? (
+        <Card title={longDay(today)} right="Tap arrows or crews, then Save">
+          {appts.length > 0 && (
             <div className="vx-crewday">
               {appts.map((a) => (
                 <AppointmentLine key={`${a.kind}-${a.id}`} a={a} />
               ))}
             </div>
-          ) : null
-        }
-      />
-      {canEdit && crews && crews.length > 0 && (
-        <Card title="Change routes" right="Who goes where">
+          )}
           <RouteEditor
             key={JSON.stringify(
               editorCrews.map((c) => c.stops.map((s) => s.sessionId)),
             )}
             day={today}
             crews={editorCrews}
-            unassigned={(loose?.stops ?? []).map((s) => ({
-              sessionId: s.sessionId,
-              jobId: s.jobId,
-              customerName: s.customerName,
-            }))}
+            unassigned={(loose?.stops ?? []).map(toEditor)}
           />
         </Card>
+      ) : (
+        <AllJobsToday
+          crews={crews}
+          me={profile.id}
+          title={longDay(today)}
+          topCount={appts.length}
+          top={
+            appts.length ? (
+              <div className="vx-crewday">
+                {appts.map((a) => (
+                  <AppointmentLine key={`${a.kind}-${a.id}`} a={a} />
+                ))}
+              </div>
+            ) : null
+          }
+        />
       )}
+      <Card title="Clock in" right="Your hours today">
+        <div className="vx-clock">
+          <ClockControl
+            open={open}
+            stops={(myDay?.stops ?? []).map((s) => ({
+              jobId: s.jobId,
+              sessionId: s.sessionId,
+              name: s.customerName,
+            }))}
+          />
+        </div>
+      </Card>
     </>
   );
 }
