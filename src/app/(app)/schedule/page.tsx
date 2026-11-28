@@ -8,6 +8,7 @@ import {
 import { OnlyApp } from "@/components/phone/only-app";
 import { Card, Row, Screen } from "@/components/phone/parts";
 import { type CrewOption } from "@/components/phone/schedule-job";
+import { ClockControl } from "@/components/crew/clock-control";
 import { RouteEditor, type EditorCrew } from "@/components/phone/route-editor";
 import {
   AllJobsToday,
@@ -16,7 +17,8 @@ import {
 import { isAccountManager } from "@/lib/affiliate-roles";
 import { crewPath } from "@/lib/crew-link";
 import type { Stop } from "@/lib/crew-day";
-import { getAllCrewsToday } from "@/lib/data/crew-day";
+import { getAllCrewsToday, getCrewDay } from "@/lib/data/crew-day";
+import { myOpenEntry } from "@/lib/data/time-clock";
 import { listApplicants, type ApplicantRow } from "@/lib/data/hiring";
 import { listBoardJobs } from "@/lib/data/job-board";
 import {
@@ -198,10 +200,12 @@ async function TodayTab({
   everyone: boolean;
   canEdit: boolean;
 }) {
-  const [crews, appts, team] = await Promise.all([
+  const [crews, appts, team, open, myDay] = await Promise.all([
     getAllCrewsToday().catch(() => null),
     appointmentsBetween(profile, today, today, everyone),
     listProfiles().catch(() => [] as Profile[]),
+    myOpenEntry(profile.id).catch(() => null),
+    getCrewDay().catch(() => null),
   ]);
   // Every crew lead, even one with nothing on today, so a job can be handed to them.
   const leads = team
@@ -322,6 +326,18 @@ async function TodayTab({
           }
         />
       )}
+      <Card title="Clock in" right="Your hours today">
+        <div className="vx-clock">
+          <ClockControl
+            open={open}
+            stops={(myDay?.stops ?? []).map((s) => ({
+              jobId: s.jobId,
+              sessionId: s.sessionId,
+              name: s.customerName,
+            }))}
+          />
+        </div>
+      </Card>
     </>
   );
 }
