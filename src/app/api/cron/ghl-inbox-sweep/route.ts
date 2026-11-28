@@ -8,6 +8,7 @@ import { notifyTeamMember } from "@/lib/notifications";
 import { getConversationMessages, searchRecentConversations } from "@/lib/ghl/client";
 import { captureHealth, conversationsToOpen, inboundFromMessages, parseConversation } from "@/lib/ghl/inbox";
 import { captureInbound, JS_ORG_ID } from "@/lib/ghl/capture";
+import { syncActiveProjectTags } from "@/lib/data/active-project-tags";
 
 export const maxDuration = 60;
 
@@ -68,6 +69,12 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
     log.error("ghl.sweep.failed", error);
+  }
+
+  // Every 10 minutes: the "active-project" tag in HighLevel follows the
+  // app's approved and in-progress jobs. Its own failure doesn't fail the run.
+  if (started.getUTCMinutes() % 10 === 0) {
+    await syncActiveProjectTags(JS_ORG_ID).catch((error) => log.error("active-project.sync-failed", error));
   }
 
   const { data: stateRows } = await admin.from("ghl_capture_state").select("*").eq("id", 1).limit(1);

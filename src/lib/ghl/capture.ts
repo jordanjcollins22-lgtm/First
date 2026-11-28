@@ -244,10 +244,13 @@ export async function captureInbound(
     .update({ job_id: jobId, job_message_id: jobMessageId, alerted_at: new Date().toISOString() })
     .eq("id", rowId);
 
-  // A new lead writing in, or a lead with a price waiting writing again
-  // (a photo, the address): price it, or price it again, for the account
-  // manager's Yes or No. After the response, so the sweep isn't held up.
-  if (!jobId && message.contactId) {
+  // A new lead writing in, a client asking for new work, or a lead with a
+  // price waiting writing again (a photo, the address): price it, or price
+  // it again, for the account manager's Yes or No. After the response, so
+  // the sweep isn't held up.
+  // Existing clients too: one asking for new work is a lead; the model
+  // tells which (lib/data/lead-quote.ts).
+  if (message.contactId && message.channel !== "Call") {
     const contactId = message.contactId;
     after(() =>
       quoteLead({ contactId, kind: `${message.channel === "SMS" ? "text" : message.channel} from a new contact`, organizationId, onlyIfNew: true })
