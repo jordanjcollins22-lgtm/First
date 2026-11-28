@@ -17,6 +17,8 @@ import {
 import { isAccountManager } from "@/lib/affiliate-roles";
 import { crewPath } from "@/lib/crew-link";
 import type { Stop } from "@/lib/crew-day";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/server";
 import { getAllCrewsToday, getCrewDay } from "@/lib/data/crew-day";
 import { myOpenEntry } from "@/lib/data/time-clock";
 import { listApplicants, type ApplicantRow } from "@/lib/data/hiring";
@@ -342,6 +344,26 @@ async function TodayTab({
   );
 }
 
+/** Jobs this person is on: on the job's crew, or leading one of its visits. */
+async function myJobIds(profileId: string): Promise<Set<string>> {
+  // crew_lead_id is newer than the generated types.
+  const sb = (await createClient()) as unknown as SupabaseClient;
+  const [crew, visits] = await Promise.all([
+    sb.from("job_crew").select("job_id").eq("profile_id", profileId),
+    sb
+      .from("job_work_sessions")
+      .select("job_id")
+      .eq("crew_lead_id", profileId)
+      .neq("status", "cancelled"),
+  ]);
+  return new Set(
+    [
+      ...((crew.data ?? []) as { job_id: string }[]),
+      ...((visits.data ?? []) as { job_id: string }[]),
+    ].map((r) => r.job_id),
+  );
+}
+
 async function CalendarTab({
   profile,
   today,
@@ -354,11 +376,19 @@ async function CalendarTab({
   canEdit: boolean;
 }) {
   const span = monthAhead(today);
-  const [board, team, appts] = await Promise.all([
+  const [all, team, allAppts, mine] = await Promise.all([
     listBoardJobs().catch(() => [] as BoardJob[]),
     listProfiles().catch(() => [] as Profile[]),
-    appointmentsBetween(profile, span.from, span.to, everyone),
+    canEdit
+      ? appointmentsBetween(profile, span.from, span.to, everyone)
+      : Promise.resolve([] as Appointment[]),
+    canEdit ? Promise.resolve(null) : myJobIds(profile.id),
   ]);
+  // A technician sees only the projects they're on: their own crew's jobs, or a crew they're part of.
+  const board = mine
+    ? all.filter((j) => j.assignedToId === profile.id || mine.has(j.id))
+    : all;
+  const appts = allAppts;
   const open = (j: BoardJob) =>
     !j.declined && (j.status === "approved" || j.status === "in_progress");
   const start = (j: BoardJob) => j.workStartsOn!.slice(0, 10);
