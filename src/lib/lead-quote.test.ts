@@ -28,6 +28,7 @@ function reading(over: Partial<LeadReading> = {}): LeadReading {
     confidence: "medium",
     missing: null,
     draft: `Hi Sam, your leaf cleanup would be ${PRICE_MARKER}. Reply YES to get on the schedule.`,
+    newWork: true,
     ...over,
   };
 }
@@ -124,5 +125,12 @@ describe("readApproverReply", () => {
     expect(readApproverReply("Yesterday the crew finished early")).toBeNull();
     expect(readApproverReply("yes I think we should look at the schedule tomorrow")).toBeNull();
     expect(readApproverReply("Nope")).toBeNull();
+  });
+});
+
+describe("new work from an existing client", () => {
+  it("reads new_work, and counts a missing one as new work", () => {
+    expect(readLeadAnswer('{"summary":"Schedule question","lines":[],"new_work":false,"draft":"-"}', services)!.newWork).toBe(false);
+    expect(readLeadAnswer('{"summary":"Mulch","lines":[],"draft":"Hi"}', services)!.newWork).toBe(true);
   });
 });

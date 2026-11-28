@@ -26,6 +26,14 @@ import {
 } from "@/lib/forward-pricing";
 import { MINIMUM_TREATMENTS, type SaltPriceRow, type Surface } from "@/lib/salt";
 
+/**
+ * On a HighLevel contact while they have a project going on with us (an
+ * approved or in-progress job): their texts are most likely about that
+ * job, so they are priced only when they ask for new work.
+ */
+export const ACTIVE_PROJECT_TAG = "active-project";
+export const ACTIVE_JOB_STATUSES = ["approved", "in_progress"] as const;
+
 /** Christmas lights: per foot of lights, installed, taken down, theirs to keep. */
 export const LIGHTS_CENTS_PER_FOOT = 700;
 export const LIGHTS_MINIMUM_CENTS = 45_000;
@@ -47,6 +55,8 @@ export interface LeadReading {
   missing: string | null;
   /** The reply, with {{PRICE}} where the price goes, or none when there is no price. */
   draft: string;
+  /** False when an existing client is writing about work we're already doing or did, not asking for new work. */
+  newWork: boolean;
 }
 
 export interface LeadPrice {
@@ -102,8 +112,11 @@ export function leadQuoteSystemPrompt(setup: PricingSetup, salt: SaltPriceRow[])
     '  "salt_surface": "sidewalks" | "driveway" | "both" | null,',
     '  "confidence": "high" | "medium" | "low",',
     '  "missing": "what would firm up the price, or null",',
+    '  "new_work": true or false,',
     '  "draft": "the text message reply"',
     "}",
+    "",
+    "new_work: an existing client (see \"Already a client\" and \"Project going on now\") is often writing about work we are doing or did: a question about the schedule, a thank-you, a payment, a complaint. Then set new_work to false (lines can be empty and draft can be \"-\"). Set it true only when they ask for work we have not quoted them yet. A brand-new lead is always true.",
     "",
     "If there is not enough to price at all (no idea what they want), leave lines empty, lights_feet and salt_surface null, and write a draft that asks for the address and what they would like done, with no price.",
     "",
@@ -166,6 +179,7 @@ export function readLeadAnswer(raw: string, services: ProductionService[]): Lead
     confidence: confidence === "high" || confidence === "medium" ? confidence : "low",
     missing: text(o.missing),
     draft,
+    newWork: o.new_work !== false,
   };
 }
 

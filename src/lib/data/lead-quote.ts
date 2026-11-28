@@ -16,6 +16,7 @@ import {
   sendSmsMessage,
 } from "@/lib/ghl/client";
 import {
+  ACTIVE_PROJECT_TAG,
   approverText,
   finalDraft,
   ghlContactUrl,
@@ -131,6 +132,7 @@ function leadBrief(f: LeadFacts, kind: string | null): string {
   return [
     `How they reached us: ${kind ?? f.source ?? "unknown"}`,
     `Name: ${f.name ?? "unknown"}`,
+    `Project going on now: ${f.tags.includes(ACTIVE_PROJECT_TAG) ? "yes, we have a job scheduled or in progress for them" : "no"}`,
     `Already a client: ${f.addedAt && Date.now() - new Date(f.addedAt).getTime() > NEW_CONTACT_DAYS * 86_400_000 ? `probably (in our contacts since ${f.addedAt.slice(0, 10)})` : "no, brand-new lead"}`,
     `Address: ${f.address ?? "not given"}`,
     f.formAnswers.length ? `Form answers:\n${f.formAnswers.map((a) => `- ${a}`).join("\n")}` : "Form answers: none",
@@ -197,7 +199,10 @@ export async function quoteLead(input: {
   contactId: string;
   kind?: string | null;
   organizationId?: string;
-  /** Only quote a contact HighLevel got in the last few days, or one with a quote open. */
+  /**
+   * From message capture: a contact who isn't brand new (or has a project
+   * going on) is priced only when the message asks for new work.
+   */
   onlyIfNew?: boolean;
 }): Promise<QuoteResult> {
   if (!isAnthropicConfigured) return { ok: false, error: "ANTHROPIC_API_KEY is not set." };
@@ -218,12 +223,15 @@ export async function quoteLead(input: {
 
   const facts = await readLead(input.contactId);
   if (facts.tags.includes("no-speed-to-lead")) return { ok: true, skipped: "team member" };
-  // From message capture: a contact HighLevel has had for a while is a
-  // client writing in, not a new lead, unless they already have a quote open.
-  if (input.onlyIfNew && !open) {
-    const added = facts.addedAt ? new Date(facts.addedAt).getTime() : 0;
-    if (!(added > Date.now() - NEW_CONTACT_DAYS * 86_400_000)) return { ok: true, skipped: "existing contact" };
-  }
+  const activeProject = facts.tags.includes(ACTIVE_PROJECT_TAG);
+  // A missed call from somebody whose project is going on is about that
+  // project (Jordan, Nov 28): the job team hears about it, no price.
+  if (activeProject && !open && /missed/i.test(input.kind ?? "")) return { ok: true, skipped: "active project" };
+  // From message capture, a contact HighLevel has had for a while is an
+  // existing client: priced only if the model reads it as new work.
+  const added = facts.addedAt ? new Date(facts.addedAt).getTime() : 0;
+  const existingClient = !(added > Date.now() - NEW_CONTACT_DAYS * 86_400_000);
+  const needsNewWork = Boolean(input.onlyIfNew) && !open && (existingClient || activeProject);
 
   const [setup, { data: org }] = await Promise.all([
     getProductionPricing(admin, organizationId),
@@ -237,6 +245,7 @@ export async function quoteLead(input: {
     log.error("lead-quote.unreadable-answer", new Error("model answer had no JSON"), { contactId: input.contactId });
     return { ok: false, error: "Could not read the model's answer." };
   }
+  if (needsNewWork && !reading.newWork) return { ok: true, skipped: "about existing work" };
   const price = priceLead(reading, setup, salt);
   const draft = finalDraft(reading.draft, price);
 

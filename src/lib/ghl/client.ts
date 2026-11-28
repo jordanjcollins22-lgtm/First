@@ -14,7 +14,7 @@ const VERSION = "2021-04-15";
 
 export const isGhlConfigured = Boolean(env.ghlApiKey && env.ghlLocationId && env.ghlCalendarId);
 
-async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   // A demo reads HighLevel and changes nothing there (lib/demo-guard.ts).
   if (method !== "GET") await refuseInDemo();
   const response = await fetch(`${BASE}${path}`, {
@@ -245,4 +245,36 @@ export async function conversationIdForContact(contactId: string): Promise<strin
   const query = new URLSearchParams({ locationId: env.ghlLocationId, contactId, limit: "1" });
   const result = await call<{ conversations?: { id?: string }[] }>("GET", `/conversations/search?${query.toString()}`);
   return result.conversations?.[0]?.id ?? null;
+}
+
+export async function addContactTags(contactId: string, tags: string[]): Promise<void> {
+  await call("POST", `/contacts/${encodeURIComponent(contactId)}/tags`, { tags });
+}
+
+export async function removeContactTags(contactId: string, tags: string[]): Promise<void> {
+  await call("DELETE", `/contacts/${encodeURIComponent(contactId)}/tags`, { tags });
+}
+
+/** The contact with this phone number, if HighLevel has one. */
+export async function contactIdByPhone(phone: string): Promise<string | null> {
+  const query = new URLSearchParams({ locationId: env.ghlLocationId, number: phone });
+  const result = await call<{ contact?: { id?: string } | null }>("GET", `/contacts/search/duplicate?${query.toString()}`);
+  return result.contact?.id ?? null;
+}
+
+/** Every contact carrying this tag (up to 500). */
+export async function contactIdsWithTag(tag: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const result = await call<{ contacts?: { id?: string }[]; total?: number }>("POST", "/contacts/search", {
+      locationId: env.ghlLocationId,
+      page,
+      pageLimit: 100,
+      filters: [{ field: "tags", operator: "contains", value: tag }],
+    });
+    const batch = (result.contacts ?? []).map((c) => c.id).filter((id): id is string => Boolean(id));
+    ids.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return ids;
 }
