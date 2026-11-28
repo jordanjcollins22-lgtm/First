@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TIERS, isTierId, readTiers, tierById } from "@/lib/evaluation-tiers";
+import { DEFAULT_TIERS, EVALUATIONS_ARE_FREE, FREE_EVALUATION, isTierId, offeredTiers, readTiers, tierById } from "@/lib/evaluation-tiers";
 
 describe("readTiers", () => {
   it("uses the defaults when nothing is set", () => {
@@ -32,5 +32,14 @@ describe("isTierId", () => {
     expect(isTierId("design")).toBe(true);
     expect(isTierId("deposit")).toBe(false);
     expect(isTierId(undefined)).toBe(false);
+  });
+});
+
+describe("offeredTiers", () => {
+  it("offers only the free evaluation while the Christmas special runs", () => {
+    const tiers = offeredTiers([{ id: "design", priceCents: 49900 }]);
+    expect(tiers).toEqual([FREE_EVALUATION]);
+    expect(tiers[0].priceCents).toBe(0);
+    expect(EVALUATIONS_ARE_FREE).toBe(true);
   });
 });

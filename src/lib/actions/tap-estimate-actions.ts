@@ -281,7 +281,8 @@ export async function submitTapPreEval(input: { token: string; spots: unknown })
  *
  * - "deposit": a third of the estimate, which holds the job and comes with
  *   the basic evaluation visit;
- * - a tier id: a paid evaluation, for somebody not ready to commit.
+ * - a tier id: an evaluation, for somebody not ready to commit. While
+ *   evaluations are free (the Christmas special) it is booked with no card.
  *
  * Both are recorded against the job when Stripe says they landed, so the
  * proposal after the visit asks only for the rest: the evaluation fee comes
@@ -320,6 +321,25 @@ export async function startEstimatePayment(input: { token: string; pay: string }
     tierId = tier.id;
     amountCents = tier.priceCents;
     description = `${tier.name} (comes off your project if you go ahead)`;
+  }
+
+  // A free evaluation (the Christmas special) needs no card: it is kept as
+  // booked, with nothing charged, and they go straight on to picking the time.
+  if (choice === "evaluation" && amountCents === 0 && !form.test) {
+    const now = new Date().toISOString();
+    const { error } = await form.admin
+      .from("job_estimates")
+      .update({ accepted_at: now, choice, evaluation_tier: tierId, charged_cents: 0, paid_at: now, updated_at: now })
+      .eq("id", estimate.id)
+      .is("paid_at", null);
+    if (error) return { ok: false, error: "Couldn't save that. Try again." };
+    await recordFunnelStep(form.admin, { organizationId: form.organizationId, step: "pay_started", jobId: form.jobId, detail: "free_evaluation" });
+    await recordFunnelStep(form.admin, { organizationId: form.organizationId, step: "paid", jobId: form.jobId, detail: "free_evaluation" });
+    notifyJobTeam(form.jobId, "proposal_responses", "A client booked a free evaluation (Christmas special). They pick the visit time next.", {
+      dedupeKey: `estimate-free-eval-${estimate.id}`,
+    }).catch(() => {});
+    revalidatePath(`/jobs/${form.jobId}`);
+    return { ok: true, url: schedulePath(input.token) };
   }
 
   // A test run: the choice is kept as if it were paid, with nothing charged,
