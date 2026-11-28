@@ -1,4 +1,4 @@
-import { hazardLines, pickVisit } from "@/lib/crew-route";
+import { hazardLines, pickVisit, workOnly } from "@/lib/crew-route";
 import { readCrewMap, type CrewMap } from "@/lib/crew-map-areas";
 import { addonLines, readAddons } from "@/lib/proposal-addons";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -62,10 +62,10 @@ const chosenOf = <T extends ProposalRow>(list: T[] | null) => (list ?? []).find(
  * page hides any that fail to load.
  */
 async function storedPhotos(admin: ReturnType<typeof createAdminClient>, paths: string[]): Promise<Set<string>> {
-  const keep = new Set(paths.filter((p) => p.startsWith("/")));
+  const keep = new Set(paths.filter((p) => p.startsWith("/") || p.startsWith("https://")));
   const dirs = new Map<string, string[]>();
   for (const p of paths) {
-    if (p.startsWith("/")) continue;
+    if (p.startsWith("/") || p.startsWith("https://")) continue;
     const cut = p.lastIndexOf("/");
     const dir = cut < 0 ? "" : p.slice(0, cut);
     dirs.set(dir, [...(dirs.get(dir) ?? []), p]);
@@ -124,7 +124,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
     lng: place?.lng ?? null,
     status: job.status ?? "",
     notes: job.client_notes ?? null,
-    leftToDo: visit?.purpose?.trim() || null,
+    leftToDo: workOnly(visit?.purpose),
     visitDay: visit?.starts_on ?? null,
     hazards: hazardLines(visit?.purpose, job.client_notes),
     crewMap: readCrewMap(chosen?.options),

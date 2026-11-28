@@ -72,3 +72,17 @@ describe("routeByNearest with an order set by hand", () => {
     expect(routeByNearest(stops).map((s) => s.jobId)).toEqual(["far", "near-start", "mid"]);
   });
 });
+
+describe("workOnly", () => {
+  it("drops the sentences about money and keeps the work and hazards", async () => {
+    const { workOnly } = await import("./crew-route");
+    const text =
+      "Remove the 3 shrubs. Gas line under a bush: bring the proper tools. Ask the neighbors if they want a price for leaves. When the job is done, collect Marge's $717.15 balance.";
+    expect(workOnly(text)).toBe("Remove the 3 shrubs. Gas line under a bush: bring the proper tools. Ask the neighbors if they want a price for leaves.");
+  });
+  it("is null for nothing, or for money only", async () => {
+    const { workOnly } = await import("./crew-route");
+    expect(workOnly(null)).toBeNull();
+    expect(workOnly("Paid in full on Jun 14.")).toBeNull();
+  });
+});

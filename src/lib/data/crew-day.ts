@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { dateKeyIn } from "@/lib/time-zone";
 import { getCurrentProfile } from "@/lib/data/team";
 import type { CrewEvent, CrewEventKind, Stop } from "@/lib/crew-day";
-import { routeByNearest } from "@/lib/crew-route";
+import { routeByNearest, workOnly } from "@/lib/crew-route";
 import { nextUp, type EarlyStartRequest, type UpcomingVisit } from "@/lib/early-start";
 
 export interface CrewDayData {
@@ -111,7 +111,7 @@ export async function getCrewDay(day = localDayKey()): Promise<CrewDayData | nul
       customerName: r.jobs?.properties?.customers?.name ?? "Client",
       lat: r.jobs?.properties?.lat ?? null,
       lng: r.jobs?.properties?.lng ?? null,
-      purpose: r.purpose,
+      purpose: workOnly(r.purpose),
       meetOnSite: Boolean(r.meet_on_site),
       locked: Boolean(r.route_locked),
     }));
@@ -186,7 +186,7 @@ async function upcomingVisits(
       address: r.jobs?.properties?.address ?? "Address missing",
       customerName: r.jobs?.properties?.customers?.name ?? "Client",
       startsOn: r.starts_on,
-      purpose: r.purpose,
+      purpose: workOnly(r.purpose),
     }));
 }
 
@@ -302,7 +302,7 @@ export async function getAllCrewsToday(day = localDayKey()): Promise<CrewToday[]
         customerName: r.jobs?.properties?.customers?.name ?? "Client",
         lat: r.jobs?.properties?.lat ?? null,
         lng: r.jobs?.properties?.lng ?? null,
-        purpose: r.purpose,
+        purpose: workOnly(r.purpose),
         meetOnSite: Boolean(r.meet_on_site),
         locked: Boolean(r.route_locked),
       }));

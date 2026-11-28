@@ -21,6 +21,8 @@ export function canvasImageUrl(path: string, transform?: ImageTransform): string
   // A picture that ships with the site (the practice pages' sample job) is
   // already a URL. Storage paths never start with a slash.
   if (path.startsWith("/")) return path;
+  // A photo kept where it was sent (a picture texted in through HighLevel) is already a full link.
+  if (path.startsWith("https://")) return path;
   return publicStorageUrl({
     supabaseUrl: env.supabaseUrl,
     bucket: "canvas-images",

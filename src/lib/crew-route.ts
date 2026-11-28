@@ -91,6 +91,22 @@ export function hazardLines(...texts: (string | null | undefined)[]): string[] {
   return out;
 }
 
+const MONEY = /\$\s?\d|\b(balance|paid|payment|payments|invoice|deposit|owes?|collect(?:s|ed)? (?:the |her |his |their )?(?:money|check|cash))\b/i;
+
+/**
+ * What the crew needs from a note: the work and the hazards, never money.
+ * Drops each sentence that talks about a balance, a payment or a dollar
+ * amount ("When the job is done, collect Marge's $717.15 balance.").
+ */
+export function workOnly(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const kept = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((p) => p.trim())
+    .filter((p) => p && !MONEY.test(p));
+  return kept.length ? kept.join(" ") : null;
+}
+
 /** Today's visit if there is one, else the next one, else the last one booked. */
 export function pickVisit<T extends { starts_on: string; ends_on: string }>(visits: readonly T[], day: string): T | null {
   return (
