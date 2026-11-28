@@ -278,3 +278,17 @@ export async function contactIdsWithTag(tag: string): Promise<string[]> {
   }
   return ids;
 }
+
+/** Cancels a text or email that is scheduled and hasn't gone out. */
+export async function cancelScheduledMessage(messageId: string, kind: "sms" | "email"): Promise<void> {
+  const path =
+    kind === "email"
+      ? `/conversations/messages/email/${encodeURIComponent(messageId)}/schedule`
+      : `/conversations/messages/${encodeURIComponent(messageId)}/schedule`;
+  await call("DELETE", path);
+}
+
+/** Takes a contact out of a workflow (stops its remaining steps for them). */
+export async function removeContactFromWorkflow(contactId: string, workflowId: string): Promise<void> {
+  await call("DELETE", `/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(workflowId)}`);
+}

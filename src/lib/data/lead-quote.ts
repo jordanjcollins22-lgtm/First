@@ -9,15 +9,21 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getProductionPricing } from "@/lib/data/production-pricing";
 import { saltPriceList, saltSettingsFrom } from "@/lib/salt";
 import {
+  addContactTags,
+  cancelScheduledMessage,
   conversationIdForContact,
   customFieldNameMap,
   getContactRaw,
   getConversationMessages,
+  removeContactFromWorkflow,
   sendSmsMessage,
 } from "@/lib/ghl/client";
 import {
   ACTIVE_PROJECT_TAG,
+  NO_OUTREACH_TAG,
   approverText,
+  isReplyToUs,
+  type ThreadMessage,
   finalDraft,
   ghlContactUrl,
   leadQuoteSystemPrompt,
@@ -75,6 +81,8 @@ interface LeadFacts {
   photos: string[];
   tags: string[];
   addedAt: string | null;
+  /** Their newest message answers a text we sent within the week. */
+  replyToUs: boolean;
 }
 
 function str(v: unknown): string | null {
@@ -98,13 +106,20 @@ async function readLead(contactId: string): Promise<LeadFacts> {
   }
 
   const messages: string[] = [];
+  const thread: ThreadMessage[] = [];
   const conversationId = await conversationIdForContact(contactId).catch(() => null);
   if (conversationId) {
     const payload = (await getConversationMessages(conversationId, 20).catch(() => null)) as Record<string, unknown> | null;
     const nested = payload?.messages as Record<string, unknown> | unknown[] | undefined;
     const list = (Array.isArray(nested) ? nested : Array.isArray((nested as Record<string, unknown>)?.messages) ? (nested as { messages: unknown[] }).messages : []) as Record<string, unknown>[];
     for (const m of [...list].reverse()) {
-      if (str(m.direction)?.toLowerCase() !== "inbound") continue;
+      const direction = str(m.direction)?.toLowerCase();
+      const at = str(m.dateAdded);
+      // A scheduled text hasn't gone out yet, and its date is when it was set up.
+      if ((direction === "inbound" || direction === "outbound") && at && str(m.status)?.toLowerCase() !== "scheduled") {
+        thread.push({ direction, at });
+      }
+      if (direction !== "inbound") continue;
       if (/ACTIVITY|CAMPAIGN/i.test(str(m.messageType) ?? "")) continue;
       const body = str(m.body);
       if (body) messages.push(body.slice(0, 600));
@@ -128,6 +143,7 @@ async function readLead(contactId: string): Promise<LeadFacts> {
     photos: Array.from(new Set(photos)).slice(0, 4),
     tags: (Array.isArray(contact.tags) ? contact.tags : []).map((t) => String(t).toLowerCase()),
     addedAt: str(contact.dateAdded),
+    replyToUs: isReplyToUs(thread),
   };
 }
 
@@ -243,6 +259,8 @@ export async function quoteLead(input: {
 
   const facts = await readLead(input.contactId);
   if (facts.tags.includes("no-speed-to-lead")) return { ok: true, skipped: "team member" };
+  // Said no to us (Jordan, Nov 28): never priced, never texted.
+  if (facts.tags.includes(NO_OUTREACH_TAG)) return { ok: true, skipped: "no outreach" };
   const activeProject = facts.tags.includes(ACTIVE_PROJECT_TAG);
   // A missed call from somebody whose project is going on is about that
   // project (Jordan, Nov 28): the job team hears about it, no price.
@@ -251,6 +269,11 @@ export async function quoteLead(input: {
   // existing client: priced only if the model reads it as new work.
   const added = facts.addedAt ? new Date(facts.addedAt).getTime() : 0;
   const existingClient = !(added > Date.now() - NEW_CONTACT_DAYS * 86_400_000);
+  // A client answering a text we sent them (a salting, lights or spring
+  // offer, a follow-up) is a conversation the texts thread handles, not
+  // somebody reaching out (Jordan, Nov 28). A client who writes first about
+  // new work is still a lead.
+  if (input.onlyIfNew && !open && existingClient && facts.replyToUs) return { ok: true, skipped: "reply to our text" };
   const needsNewWork = Boolean(input.onlyIfNew) && !open && (existingClient || activeProject);
 
   const [setup, { data: org }] = await Promise.all([
@@ -455,4 +478,65 @@ export async function handleApproverText(body: string, from: string, organizatio
       : `Couldn't do that for ${who}: ${result.error}`
   );
   return true;
+}
+
+/**
+ * HighLevel workflows that keep texting a lead after they came in (the
+ * Speed to Lead 5 and 15 minute follow-ups). A no takes them out.
+ */
+const FOLLOW_UP_WORKFLOWS = ["b06815f8-a038-472d-8c0b-a05e7f564c4e"];
+
+function messageList(payload: unknown): Record<string, unknown>[] {
+  const nested = (payload as Record<string, unknown> | null)?.messages as Record<string, unknown> | unknown[] | undefined;
+  return (Array.isArray(nested) ? nested : Array.isArray((nested as Record<string, unknown>)?.messages) ? (nested as { messages: unknown[] }).messages : []) as Record<string, unknown>[];
+}
+
+export interface NoResult {
+  skipped?: string;
+  cancelled: number;
+}
+
+/**
+ * They said no (Jordan, Nov 28): every text or email still scheduled for
+ * them is cancelled, they leave the follow-up workflows, they get the
+ * no-outreach tag (Speed to Lead, the lead prices and every outreach list
+ * skip it), and a price waiting on Jace for them is closed. Not for
+ * somebody with a project going on: "no thanks" to an add-on is not a no
+ * to us.
+ */
+export async function handleNegativeReply(contactId: string, organizationId = JS_ORG_ID): Promise<NoResult> {
+  const contact = (await getContactRaw(contactId)) ?? {};
+  const tags = (Array.isArray(contact.tags) ? contact.tags : []).map((t) => String(t).toLowerCase());
+  if (tags.includes("no-speed-to-lead")) return { skipped: "team member", cancelled: 0 };
+  if (tags.includes(ACTIVE_PROJECT_TAG)) return { skipped: "project going on", cancelled: 0 };
+
+  if (!tags.includes(NO_OUTREACH_TAG)) await addContactTags(contactId, [NO_OUTREACH_TAG]);
+
+  let cancelled = 0;
+  const conversationId = await conversationIdForContact(contactId).catch(() => null);
+  if (conversationId) {
+    const payload = await getConversationMessages(conversationId, 50).catch(() => null);
+    for (const m of messageList(payload)) {
+      const id = str(m.id);
+      if (!id || str(m.status)?.toLowerCase() !== "scheduled") continue;
+      const kind = /EMAIL/i.test(str(m.messageType) ?? "") ? "email" : "sms";
+      await cancelScheduledMessage(id, kind)
+        .then(() => (cancelled += 1))
+        .catch((error) => log.warn("negative-reply.cancel-failed", { error: String(error) }));
+    }
+  }
+  for (const workflowId of FOLLOW_UP_WORKFLOWS) {
+    // Not in it is the usual case; HighLevel answers that with an error.
+    await removeContactFromWorkflow(contactId, workflowId).catch(() => {});
+  }
+
+  await (createAdminClient() as unknown as Db)
+    .from("lead_quotes")
+    .update({ status: "declined", decided_by: "they said no", decided_at: new Date().toISOString(), decline_reason: "They texted back no", updated_at: new Date().toISOString() })
+    .eq("organization_id", organizationId)
+    .eq("ghl_contact_id", contactId)
+    .eq("status", "pending");
+
+  log.info("negative-reply.handled", { cancelled });
+  return { cancelled };
 }

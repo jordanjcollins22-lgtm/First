@@ -8,8 +8,8 @@ import { notifyJobTeam, notifyTeamMember } from "@/lib/notifications";
 import { inboundIntent } from "@/lib/client-consent";
 import { recordConsent } from "@/lib/data/client-messaging";
 import type { InboundMessage } from "@/lib/ghl/inbox";
-import { readApproverReply } from "@/lib/lead-quote";
-import { handleApproverText, quoteLead } from "@/lib/data/lead-quote";
+import { isNegativeReply, readApproverReply } from "@/lib/lead-quote";
+import { handleApproverText, handleNegativeReply, quoteLead } from "@/lib/data/lead-quote";
 
 /**
  * Keeps one inbound GoHighLevel message, files it where the team works,
@@ -284,7 +284,13 @@ export async function captureInbound(
   // the sweep isn't held up.
   // Existing clients too: one asking for new work is a lead; the model
   // tells which (lib/data/lead-quote.ts).
-  if (message.contactId && message.channel !== "Call") {
+  // "No thanks", "not interested", "remove me": cancel what's scheduled
+  // for them and take them off outreach (Jordan, Nov 28). Not a lead.
+  const fresh = Date.now() - new Date(message.receivedAt).getTime() < 24 * 3600_000;
+  if (message.contactId && message.channel !== "Call" && fresh && isNegativeReply(message.body)) {
+    const contactId = message.contactId;
+    after(() => handleNegativeReply(contactId, organizationId).catch((error) => log.error("negative-reply.failed", error)));
+  } else if (message.contactId && message.channel !== "Call") {
     const contactId = message.contactId;
     after(() =>
       quoteLead({ contactId, kind: `${message.channel === "SMS" ? "text" : message.channel} from a new contact`, organizationId, onlyIfNew: true })
