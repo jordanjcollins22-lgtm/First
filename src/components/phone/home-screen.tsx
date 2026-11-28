@@ -76,6 +76,7 @@ const A = {
   ownerAllJobs: { label: "All jobs", glyph: "truck", color: "teal", what: "Every job on today, crew by crew.", go: { page: "/me/full?role=technician&app=s-all-jobs-today" } },
   ownerCrew: { label: "Crew", glyph: "truck", color: "forest", what: "Crew schedule for the next 2 weeks and the wait list.", go: { page: "/me/full?role=account-manager&app=s-crew-schedule-next-2-weeks" } },
   ownerReview: { label: "Project review", glyph: "chart", color: "slate", what: "Profit on projects and money in and out.", go: { page: "/me/full?role=account-manager&app=s-business" } },
+  funnels: { label: "Funnels", glyph: "chart", color: "teal", what: "Each page of every booking funnel: how many reach it, go on, and where they stop.", go: { page: "/admin/funnels" } },
   viewAs: { label: "View as", glyph: "eye", color: "sky", what: "See each role's screen, or open the app as one person on the team.", go: { page: "/admin/view-as" } },
   doNow: { label: "Do now", glyph: "check", color: "lime", what: "One task at a time: replies, follow-ups, new leads, proposals, payouts.", go: { full: "s-do-now" } },
   evals: { label: "Evaluations", glyph: "pin", color: "teal", what: "Paid visits: book them, go, price them on the map, then approve and send the proposal.", go: { full: "s-evaluations" } },
@@ -119,8 +120,8 @@ const A = {
 type Key = keyof typeof A;
 // First version (Jordan, Nov 26): only what each role has to have. Dock = all the time.
 const LAYOUT: Record<MeScreen, { title: string; dock: Key[]; apps: Key[] }> = {
-  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["scheduleApp", "salesApp", "payments", "viewAs"] },
-  "account-manager": { title: "Account manager", dock: ["doNow", "clients", "scheduleApp", "hlMsgs"], apps: ["sendLink", "wallet", "salesApp", "amHiring", "business"] },
+  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["scheduleApp", "salesApp", "payments", "funnels", "viewAs"] },
+  "account-manager": { title: "Account manager", dock: ["doNow", "clients", "scheduleApp", "hlMsgs"], apps: ["sendLink", "wallet", "salesApp", "amHiring", "business", "funnels"] },
   technician: { title: "Technician", dock: ["scheduleApp", "receipt", "ask", "wallet"], apps: ["plants", "weeds"] },
   partner: { title: "Location partner", dock: ["needsYou", "locMoney", "partnerSchedule", "msgs"], apps: ["partnerCrew", "partnerHiring"] },
   affiliate: { title: "Affiliate", dock: ["sendLink", "wallet", "stage", "ask"], apps: [] },
