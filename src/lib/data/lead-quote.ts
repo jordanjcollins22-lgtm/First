@@ -22,6 +22,7 @@ import {
   ACTIVE_PROJECT_TAG,
   NO_OUTREACH_TAG,
   approverText,
+  cleanWords,
   isReplyToUs,
   type ThreadMessage,
   finalDraft,
@@ -282,7 +283,16 @@ export async function quoteLead(input: {
   ]);
   const salt = saltPriceList(saltSettingsFrom((org ?? null) as Record<string, unknown> | null));
 
-  const raw = await askModel(leadQuoteSystemPrompt(setup, salt), leadBrief(facts, input.kind ?? null), facts.photos);
+  let raw: string;
+  try {
+    raw = await askModel(leadQuoteSystemPrompt(setup, salt), leadBrief(facts, input.kind ?? null), facts.photos);
+  } catch (error) {
+    // No price today (the AI account out of credit, or down): a lead still
+    // reaches Jace within the 5 minutes, without a price, once.
+    const message = error instanceof Error ? error.message : String(error);
+    if (!open && !needsNewWork) await alertWithoutPrice(db, organizationId, input, facts, message);
+    throw error;
+  }
   const reading = readLeadAnswer(raw, setup.services);
   if (!reading) {
     log.error("lead-quote.unreadable-answer", new Error("model answer had no JSON"), { contactId: input.contactId });
@@ -539,4 +549,52 @@ export async function handleNegativeReply(contactId: string, organizationId = JS
 
   log.info("negative-reply.handled", { cancelled });
   return { cancelled };
+}
+
+/**
+ * The lead, who and where, with no price, when the price can't be worked
+ * out. Saved as a failed quote so the same person isn't announced again
+ * for a day (quoteLead's recent check counts it).
+ */
+async function alertWithoutPrice(
+  db: Db,
+  organizationId: string,
+  input: { contactId: string; kind?: string | null },
+  facts: LeadFacts,
+  reason: string
+): Promise<void> {
+  const said = [...facts.formAnswers, ...facts.messages].join(" | ").replace(/\s+/g, " ").slice(0, 300);
+  const { error } = await db.from("lead_quotes").insert({
+    organization_id: organizationId,
+    ghl_contact_id: input.contactId,
+    contact_name: facts.name,
+    phone: facts.phone,
+    address: facts.address,
+    source: input.kind ?? facts.source,
+    lead_message: said || null,
+    photo_urls: facts.photos,
+    draft: "-",
+    status: "failed",
+    error: reason.slice(0, 500),
+    token: randomBytes(18).toString("base64url"),
+    code: String(randomInt(1000, 10000)),
+    approver_texted_at: new Date().toISOString(),
+  });
+  if (error) {
+    log.warn("lead-quote.fallback-save-failed", { error: error.message });
+    return;
+  }
+  const who = facts.name ?? "Someone";
+  const how = input.kind ?? facts.source;
+  await textApprovers(
+    cleanWords(
+      [
+        `NEW LEAD: ${who} reached out to us${how ? ` (${how})` : ""}.${facts.address ? ` ${facts.address}.` : ""}`,
+        said ? `They said: ${said}` : null,
+        `No price this time (the AI pricing is down), so please price and reply yourself: ${ghlContactUrl(env.ghlLocationId, input.contactId)}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    )
+  );
 }
