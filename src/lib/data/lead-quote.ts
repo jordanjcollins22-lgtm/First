@@ -131,6 +131,7 @@ function leadBrief(f: LeadFacts, kind: string | null): string {
   return [
     `How they reached us: ${kind ?? f.source ?? "unknown"}`,
     `Name: ${f.name ?? "unknown"}`,
+    `Already a client: ${f.addedAt && Date.now() - new Date(f.addedAt).getTime() > NEW_CONTACT_DAYS * 86_400_000 ? `probably (in our contacts since ${f.addedAt.slice(0, 10)})` : "no, brand-new lead"}`,
     `Address: ${f.address ?? "not given"}`,
     f.formAnswers.length ? `Form answers:\n${f.formAnswers.map((a) => `- ${a}`).join("\n")}` : "Form answers: none",
     f.messages.length ? `Their messages, oldest first:\n${f.messages.map((m) => `- ${m}`).join("\n")}` : "Their messages: none yet",
