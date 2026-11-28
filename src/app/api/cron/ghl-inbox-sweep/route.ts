@@ -9,7 +9,7 @@ import { getConversationMessages, searchRecentConversations } from "@/lib/ghl/cl
 import { captureHealth, conversationsToOpen, inboundFromMessages, parseConversation } from "@/lib/ghl/inbox";
 import { captureInbound, JS_ORG_ID } from "@/lib/ghl/capture";
 
-export const maxDuration = 55;
+export const maxDuration = 60;
 
 /** How far back each run looks. Wide on purpose: a run that was missed or
  * failed is covered by the next ones, and doubles are dropped on save. */

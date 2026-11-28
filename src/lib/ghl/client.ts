@@ -220,3 +220,29 @@ export async function getConversationMessages(conversationId: string, limit = 20
   const query = new URLSearchParams({ limit: String(limit) });
   return call<unknown>("GET", `/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`);
 }
+
+/** A contact as GoHighLevel returns it, every field, for reading a new lead. */
+export async function getContactRaw(id: string): Promise<Record<string, unknown> | null> {
+  const result = await call<{ contact?: Record<string, unknown> }>("GET", `/contacts/${encodeURIComponent(id)}`);
+  return result.contact ?? null;
+}
+
+let customFieldNames: Map<string, string> | null = null;
+
+/** The location's custom fields, id to name, so a form's answers read as questions. */
+export async function customFieldNameMap(): Promise<Map<string, string>> {
+  if (customFieldNames) return customFieldNames;
+  const result = await call<{ customFields?: { id?: string; name?: string }[] }>(
+    "GET",
+    `/locations/${encodeURIComponent(env.ghlLocationId)}/customFields`
+  );
+  customFieldNames = new Map((result.customFields ?? []).filter((f) => f.id && f.name).map((f) => [f.id!, f.name!]));
+  return customFieldNames;
+}
+
+/** The contact's conversation id, when they have one. */
+export async function conversationIdForContact(contactId: string): Promise<string | null> {
+  const query = new URLSearchParams({ locationId: env.ghlLocationId, contactId, limit: "1" });
+  const result = await call<{ conversations?: { id?: string }[] }>("GET", `/conversations/search?${query.toString()}`);
+  return result.conversations?.[0]?.id ?? null;
+}
