@@ -29,6 +29,8 @@ export interface SchedulePickerProps {
   estimateHref: string;
   /** A run from a ?test=1 link: nothing was charged and nothing gets booked. */
   test?: boolean;
+  /** Booked as the free evaluation (nothing charged), so nothing is said about paying. */
+  free?: boolean;
 }
 
 function dayLabel(dateKey: string): string {
@@ -65,6 +67,7 @@ export function SchedulePicker({
   digital,
   estimateHref,
   test = false,
+  free = false,
 }: SchedulePickerProps) {
   const router = useRouter();
   const [picked, setPicked] = useState<OfferedTime | null>(null);
@@ -93,7 +96,7 @@ export function SchedulePicker({
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4 py-10 text-center">
         {header}
         <Loader2 className="mx-auto size-10 animate-spin text-primary" />
-        <h1 className="text-2xl font-bold">Your payment is going through</h1>
+        <h1 className="text-2xl font-bold">Saving your booking</h1>
         <p className="text-muted-foreground">This usually takes a few seconds.</p>
         <Button size="lg" onClick={() => router.refresh()}>
           Check again
@@ -161,9 +164,7 @@ export function SchedulePicker({
             <li>We&apos;ve emailed you a confirmation.</li>
             <li>We come out at your time and look at everything with you.</li>
             <li>You get your final proposal, and we go over any changes together.</li>
-            <li>
-              We schedule the work. What you paid today comes off the project.
-            </li>
+            <li>{free ? "We schedule the work." : "We schedule the work. What you paid today comes off the project."}</li>
           </ol>
         </section>
         <a href={estimateHref} className="text-center text-sm font-semibold text-primary underline-offset-2 hover:underline">
@@ -188,7 +189,13 @@ export function SchedulePicker({
       <div className="flex items-start gap-3 rounded-2xl border-2 border-primary/40! bg-primary/5 p-4">
         <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-primary" />
         <div>
-          <p className="font-semibold">{test ? `${tier?.name ?? "Evaluation"} chosen (test, nothing charged).` : `${tier?.name ?? "Evaluation"} paid. Thank you!`}</p>
+          <p className="font-semibold">
+            {test
+              ? `${tier?.name ?? "Evaluation"} chosen (test, nothing booked).`
+              : free
+                ? `Your ${tier?.name.toLowerCase() ?? "evaluation"} is saved. Thank you!`
+                : `${tier?.name ?? "Evaluation"} paid. Thank you!`}
+          </p>
           <p className="text-sm text-muted-foreground">Last step: pick when we come out.</p>
         </div>
       </div>

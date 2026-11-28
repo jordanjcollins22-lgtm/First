@@ -664,7 +664,7 @@ export interface IntakeAnswer {
 const PAYMENT_PLAN: IntakeAnswer = {
   heading: "Can I split it into payments?",
   body:
-    "Yes. You can pay a deposit and split the rest into payments. You see the exact amounts and dates before you agree to anything.",
+    "Yes. You can split it into payments. You see the exact amounts and dates before you agree to anything.",
 };
 
 /** What the form says back when they tick something they are worried about. */

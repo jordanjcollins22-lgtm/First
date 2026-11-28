@@ -7,7 +7,7 @@ import { estimatePath, getTapPreEval, tapMapPath } from "@/lib/data/tap-estimate
 import { settleEstimateIfPaid } from "@/lib/data/estimate-settle";
 import { bookingTimesFor } from "@/lib/data/booking-times";
 import { getBookingNotice, listOrgAccountManagerIds } from "@/lib/data/public-booking";
-import { tierById } from "@/lib/evaluation-tiers";
+import { bookedTier } from "@/lib/evaluation-tiers";
 import { describeNotice } from "@/lib/booking-notice";
 import { modeForAddress } from "@/lib/evaluation-mode";
 import { dayOnly, timeOnly } from "@/lib/time-zone";
@@ -44,7 +44,8 @@ export default async function SchedulePage({
   // Not paid, and not just back from paying: the estimate is where they choose.
   if (!estimate.paidAt && paid !== "1") redirect(estimatePath(token));
 
-  const tier = tierById(data.tiers, estimate.evaluationTier);
+  const tier = bookedTier(data.tiers, estimate.evaluationTier, estimate.chargedCents);
+  const free = estimate.choice === "evaluation" && estimate.chargedCents === 0;
   // A test run's time was never put on the job; it is kept on the estimate.
   const visitAt = data.test ? estimate.testVisitAt : data.intake.evaluationAt;
   const booked = visitAt && !data.intake.cancelled ? `${dayOnly(visitAt)} at ${timeOnly(visitAt).toLowerCase()}` : null;
@@ -80,6 +81,7 @@ export default async function SchedulePage({
       digital={mode?.mode === "digital" ? mode.says : null}
       estimateHref={estimatePath(token)}
       test={data.test}
+      free={free}
     />
   );
 }

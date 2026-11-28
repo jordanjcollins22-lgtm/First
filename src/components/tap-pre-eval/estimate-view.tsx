@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, CheckCircle2, Info, Loader2, MessageCircleQuestion } from "lucide-react";
+import { Check, CheckCircle2, Gift, Info, Loader2, MessageCircleQuestion } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { askEstimateQuestion, startEstimatePayment } from "@/lib/actions/tap-estimate-actions";
+import { askEstimateQuestion, bookFreeEvaluation } from "@/lib/actions/tap-estimate-actions";
 import type { ClientEstimate } from "@/lib/data/tap-estimate";
-import { tierById, type EvaluationTier, type TierId } from "@/lib/evaluation-tiers";
+import { bookedTier, CHRISTMAS_SPECIAL, FREE_EVALUATION, type EvaluationTier } from "@/lib/evaluation-tiers";
 import { choiceLabel, dollars } from "@/lib/tap-estimate";
 import { clientSizeWords } from "@/lib/spot-size-words";
 import { plainAddress } from "@/lib/mapbox-geocoding";
@@ -32,12 +32,12 @@ export interface EstimateViewProps {
   map: { url: string; outline: string | null; width: number; height: number } | null;
   photoUrls: Record<string, string>;
   messages: Message[];
-  /** The paid evaluations on offer, for somebody not ready to put a deposit down. */
+  /** The business's evaluation tiers, to name one booked back when evaluations were paid. */
   tiers: EvaluationTier[];
-  /** Where they pick the visit time once they've paid. */
+  /** Where they pick the visit time once they've booked. */
   scheduleHref: string;
   mapHref: string;
-  /** A run from a ?test=1 link: paying is pretend, and the page says so. */
+  /** A run from a ?test=1 link: nothing gets booked on a real calendar, and the page says so. */
   test?: boolean;
 }
 
@@ -45,10 +45,9 @@ export interface EstimateViewProps {
  * The estimate, laid out like the proposal a client gets after the visit
  * (same header, same scope then price then questions), and plain that it is
  * an estimate: worked out before anybody has seen the yard, confirmed at the
- * visit. Then the one decision, which is paid either way: a third down to
- * hold the job, whose first visit is the crew coming to work, or a paid
- * evaluation for somebody not ready to commit, whose fee comes off the job if
- * they go ahead.
+ * visit. Then the one next step: book the free on-site evaluation (a
+ * Christmas special). Nothing is collected here for now, no deposit and no
+ * paid evaluation, so the page says nothing about paying.
  */
 export function EstimateView({
   token,
@@ -85,14 +84,13 @@ export function EstimateView({
   const atVisit = estimate.price.lines.filter((l) => l.priceCents == null);
   const hasPrice = estimate.totalCents > 0;
   const paid = Boolean(estimate.paidAt);
-  const [tierId, setTierId] = useState<TierId>(hasPrice ? "measured" : "basic");
-  const tier = tierById(tiers, tierId);
-  const paidTier = tierById(tiers, estimate.evaluationTier);
+  const bookedEval = bookedTier(tiers, estimate.evaluationTier, estimate.chargedCents);
+  const wasCharged = (estimate.chargedCents ?? 0) > 0;
 
-  function pay(choice: "deposit" | TierId) {
+  function book() {
     setError(null);
     startPaying(async () => {
-      const result = await startEstimatePayment({ token, pay: choice });
+      const result = await bookFreeEvaluation({ token });
       if (!result.ok) setError(result.error);
       else window.location.assign(result.url);
     });
@@ -129,11 +127,14 @@ export function EstimateView({
           <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-primary" />
           <div className="flex flex-1 flex-col gap-2">
             <p className="font-semibold">
-              {estimate.choice === "evaluation" ? `${paidTier?.name ?? "Evaluation"} booked and paid.` : "Deposit received. A team member will reach out."}
+              {estimate.choice === "evaluation"
+                ? `${bookedEval?.name ?? "Evaluation"} booked${wasCharged ? " and paid" : ""}.`
+                : "Deposit received. A team member will reach out."}
             </p>
             {estimate.choice === "evaluation" ? (
               <p className="text-sm text-muted-foreground">
-                {visit ? `We'll see you ${visit}. ` : ""}If you go ahead with the project, what you paid comes off the price.
+                {visit ? `We'll see you ${visit}. ` : ""}
+                {wasCharged ? "If you go ahead with the project, what you paid comes off the price." : "We'll go over everything with you and confirm your price."}
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -223,11 +224,9 @@ export function EstimateView({
           <p className="text-sm font-medium text-muted-foreground">Estimated total</p>
           <p className="text-4xl font-bold text-primary">{dollars(estimate.totalCents)}</p>
           {atVisit.length > 0 && <p className="text-sm text-muted-foreground">Plus anything we price at your visit.</p>}
-          <p className="mt-3 text-base font-semibold">
-            {paid
-              ? `Paid: ${dollars(estimate.chargedCents ?? 0)}, comes off your project`
-              : `Deposit to hold your spot: ${dollars(estimate.depositCents)} (one third)`}
-          </p>
+          {paid && wasCharged && (
+            <p className="mt-3 text-base font-semibold">Paid: {dollars(estimate.chargedCents ?? 0)}, comes off your project</p>
+          )}
         </section>
       ) : (
         <section className="rounded-2xl border border-border p-6 text-center">
@@ -250,7 +249,7 @@ export function EstimateView({
             <li>Drainage or grading problems under the surface</li>
             <li>Extra debris or overgrowth to haul away</li>
           </ul>
-          <p>We confirm everything on our first visit, before any work starts. If anything changes, you&apos;ll see the new price in writing first, and what you&apos;ve paid comes off it.</p>
+          <p>We confirm everything on our first visit, before any work starts. If anything changes, you&apos;ll see the new price in writing first.</p>
         </div>
       </section>
 
@@ -260,68 +259,31 @@ export function EstimateView({
         <section className="flex flex-col gap-4">
           {test && (
             <p className="rounded-xl border-2 border-dashed border-amber-500/60! bg-amber-500/10 px-4 py-3 text-sm font-medium">
-              Test link: no card is asked for and nothing is charged. Pick either option to see what comes next.
+              Test link: nothing goes on a real calendar. Tap the button to see what comes next.
             </p>
           )}
-          {hasPrice && (
-            <div className="flex flex-col gap-3 rounded-2xl border-2 border-primary! p-4">
-              <div>
-                <h2 className="text-lg font-semibold">Ready to go ahead?</h2>
-                <p className="text-sm text-muted-foreground">
-                  Put down {dollars(estimate.depositCents)} (one third) and a team member will reach out to set your start day. On the
-                  day we walk the spots with you, confirm the price, and get to work. The deposit comes off your final price.
-                </p>
-              </div>
-              <Button size="xl" className="w-full" disabled={paying} onClick={() => pay("deposit")}>
-                {paying ? <Loader2 className="size-6 animate-spin" /> : `Accept and pay ${dollars(estimate.depositCents)} deposit`}
-              </Button>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+          <div className="flex flex-col gap-3 rounded-2xl border-2 border-primary! p-4">
+            <span className="flex items-center gap-1.5 self-start rounded-full bg-red-600 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+              <Gift className="size-3.5" /> {CHRISTMAS_SPECIAL}
+            </span>
             <div>
-              <h2 className="text-lg font-semibold">{hasPrice ? "Not ready yet? Book an evaluation" : "Book an evaluation"}</h2>
-              <p className="text-sm text-muted-foreground">We come out and go over everything with you. If you go ahead, what you pay comes off the project.</p>
+              <h2 className="text-lg font-semibold">{hasPrice ? "Ready for the next step?" : "Book your free evaluation"}</h2>
+              <p className="text-sm text-muted-foreground">
+                Book a {FREE_EVALUATION.name.toLowerCase()}. {FREE_EVALUATION.blurb}
+              </p>
             </div>
-            <div className="flex flex-col gap-2" role="radiogroup" aria-label="Evaluations">
-              {tiers.map((t) => {
-                const on = t.id === tierId;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => setTierId(t.id)}
-                    className={on ? "rounded-xl border-2 border-primary! bg-primary/5 p-3 text-left" : "rounded-xl border-2 border-border p-3 text-left"}
-                  >
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className="font-semibold">{t.name}</span>
-                      <span className="font-semibold text-primary">{dollars(t.priceCents)}</span>
-                    </span>
-                    <span className="mt-0.5 block text-sm text-muted-foreground">{t.blurb}</span>
-                    {on && (
-                      <ul className="mt-2 flex flex-col gap-1 text-sm">
-                        {t.includes.map((item) => (
-                          <li key={item} className="flex items-start gap-2">
-                            <Check className="mt-0.5 size-4 shrink-0 text-primary" /> {item}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <Button size="lg" variant={hasPrice ? "outline" : "default"} className="w-full" disabled={paying || !tier} onClick={() => pay(tierId)}>
-              {paying ? <Loader2 className="size-5 animate-spin" /> : tier ? `Book ${tier.name} for ${dollars(tier.priceCents)}` : "Pick one"}
+            <ul className="flex flex-col gap-1 text-sm">
+              {FREE_EVALUATION.includes.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <Check className="mt-0.5 size-4 shrink-0 text-primary" /> {item}
+                </li>
+              ))}
+            </ul>
+            <Button size="xl" className="w-full" disabled={paying} onClick={book}>
+              {paying ? <Loader2 className="size-6 animate-spin" /> : "Book my free evaluation"}
             </Button>
           </div>
-          <p className="text-center text-xs text-muted-foreground">
-            {test
-              ? "On the real link this goes to card payment. You pick your visit time right after."
-              : "Card, Apple Pay or Google Pay. A 3.5% card processing fee is added at checkout. You pick your visit time right after."}
-          </p>
+          <p className="text-center text-xs text-muted-foreground">You pick your visit time right after.</p>
         </section>
       )}
 

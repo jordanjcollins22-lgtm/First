@@ -53,6 +53,28 @@ export const DEFAULT_TIERS: EvaluationTier[] = [
   },
 ];
 
+/**
+ * What a client books from their estimate for now: one evaluation, free, as a
+ * Christmas special (Jordan, 2026-11-28: no paid evaluations and no deposit).
+ * Kept on the estimate as the "basic" tier with nothing charged, so the paid
+ * tiers above can come back by offering them again.
+ */
+export const FREE_EVALUATION: EvaluationTier = {
+  id: "basic",
+  name: "Free on-site evaluation",
+  priceCents: 0,
+  blurb: "We come out, go over everything with you, and confirm your price. No cost, no card.",
+  includes: ["We walk every spot you marked with you", "Photos and measurements for your proposal", "Your final price in writing before any work starts"],
+};
+
+export const CHRISTMAS_SPECIAL = "Christmas special";
+
+/** The tier to show for an estimate: the free one when nothing was charged. */
+export function bookedTier(tiers: EvaluationTier[], id: string | null | undefined, chargedCents: number | null | undefined): EvaluationTier | null {
+  if (chargedCents === 0 && id === FREE_EVALUATION.id) return FREE_EVALUATION;
+  return tierById(tiers, id);
+}
+
 /** The business's tiers, with the defaults standing in for anything not set or not valid. */
 export function readTiers(value: unknown): EvaluationTier[] {
   const custom = new Map<string, Record<string, unknown>>();

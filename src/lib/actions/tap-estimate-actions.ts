@@ -17,15 +17,10 @@ import type { AiSpotSize } from "@/lib/spot-sizing";
 import type { EstimateSizing } from "@/lib/spot-size-words";
 import { estimateCatalogFor } from "@/lib/data/estimate-catalog";
 import { lotForProperty } from "@/lib/data/lot-map";
-import { estimatePath, schedulePath, tiersForOrganization } from "@/lib/data/tap-estimate";
-import { isTierId, tierById, type TierId } from "@/lib/evaluation-tiers";
+import { schedulePath } from "@/lib/data/tap-estimate";
+import { FREE_EVALUATION } from "@/lib/evaluation-tiers";
 import { trustPictureReadings, answersFromSpots, areaForPoint, depositCents, dollars, outlineAreaSqft, parseTapSpots, regionsFor } from "@/lib/tap-estimate";
-import { isStripeConfigured } from "@/lib/env";
-import { outboundBaseUrl } from "@/lib/base-url";
-import { absolute } from "@/lib/proposal-flow";
 import { getJobCustomerContact } from "@/lib/job-customer";
-import { stripeClient, stripeCustomerFor } from "@/lib/stripe-customer";
-import { surchargeCents, SURCHARGE_LABEL } from "@/lib/card-surcharge";
 import { notifyJobTeam } from "@/lib/notifications";
 import { log } from "@/lib/log";
 import { recordFunnelStep } from "@/lib/data/funnel-events";
@@ -277,133 +272,42 @@ export async function submitTapPreEval(input: { token: string; spots: unknown })
 }
 
 /**
- * Paying, one of two ways, either of which comes before anybody drives out:
- *
- * - "deposit": a third of the estimate, which holds the job and comes with
- *   the basic evaluation visit;
- * - a tier id: a paid evaluation, for somebody not ready to commit.
- *
- * Both are recorded against the job when Stripe says they landed, so the
- * proposal after the visit asks only for the rest: the evaluation fee comes
- * off the job like the deposit does. Afterwards they pick the visit time.
+ * Booking the evaluation from the estimate. For now it is free (a Christmas
+ * special) and nothing is collected: no deposit and no paid evaluation, so
+ * there is no card step. It is kept like a paid one with nothing charged
+ * (paid_at set, charged_cents 0), which is what the visit picker and the
+ * follow-ups already read as "done with the estimate", and they go straight
+ * on to picking the visit time.
  */
-export async function startEstimatePayment(input: { token: string; pay: string }): Promise<Result<{ url: string }>> {
+export async function bookFreeEvaluation(input: { token: string }): Promise<Result<{ url: string }>> {
   const form = await formFor(input.token);
   if (!form) return { ok: false, error: LINK_GONE };
   if (form.cancelled) return { ok: false, error: "This visit was cancelled. Give us a call to book again." };
-  if (!form.test && !isStripeConfigured) return { ok: false, error: "Card payments aren't switched on yet. Give us a call." };
 
-  const { data: estimate } = await form.admin
-    .from("job_estimates")
-    .select("id, deposit_cents, paid_at")
-    .eq("job_id", form.jobId)
-    .maybeSingle();
+  const { data: estimate } = await form.admin.from("job_estimates").select("id, paid_at").eq("job_id", form.jobId).maybeSingle();
   if (!estimate) return { ok: false, error: "Send your map first, then your estimate shows here." };
-  if (estimate.paid_at) return { ok: false, error: "You've already paid. Thank you!" };
+  // Already booked: on to the visit time, nothing to do twice.
+  if (estimate.paid_at) return { ok: true, url: schedulePath(input.token) };
 
-  let choice: "deposit" | "evaluation";
-  // Only an evaluation has a tier: after a deposit, the first visit is the work.
-  let tierId: TierId | null;
-  let amountCents: number;
-  let description: string;
-  if (input.pay === "deposit") {
-    if (!(estimate.deposit_cents > 0)) return { ok: false, error: "We need to see this one before we can price it. Book an evaluation instead." };
-    choice = "deposit";
-    tierId = null;
-    amountCents = estimate.deposit_cents;
-    description = "Deposit, one third of your estimate";
-  } else {
-    // Prices come from the business's settings, never from the page.
-    const tier = isTierId(input.pay) ? tierById(await tiersForOrganization(form.organizationId), input.pay) : null;
-    if (!tier) return { ok: false, error: "Pick one of the evaluations." };
-    choice = "evaluation";
-    tierId = tier.id;
-    amountCents = tier.priceCents;
-    description = `${tier.name} (comes off your project if you go ahead)`;
+  const now = new Date().toISOString();
+  const { error } = await form.admin
+    .from("job_estimates")
+    .update({ accepted_at: now, choice: "evaluation", evaluation_tier: FREE_EVALUATION.id, charged_cents: 0, paid_at: now, updated_at: now })
+    .eq("id", estimate.id);
+  if (error) {
+    log.error("estimate.free_evaluation_failed", { jobId: form.jobId, error: error.message });
+    return { ok: false, error: "Couldn't save that. Try again in a moment." };
   }
-
-  // A test run: the choice is kept as if it were paid, with nothing charged,
-  // and they go straight on to picking the day, as they would after paying.
-  if (form.test) {
-    const now = new Date().toISOString();
-    const { error } = await form.admin
-      .from("job_estimates")
-      .update({ accepted_at: now, choice, evaluation_tier: tierId, charged_cents: amountCents, paid_at: now, updated_at: now })
-      .eq("id", estimate.id);
-    if (error) return { ok: false, error: "Couldn't save that. Try again." };
-    await recordFunnelStep(form.admin, { organizationId: form.organizationId, step: "pay_started", jobId: form.jobId, detail: tierId ?? "deposit" });
-    await recordFunnelStep(form.admin, { organizationId: form.organizationId, step: "paid", jobId: form.jobId, detail: tierId ?? "deposit" });
-    log.info("estimate.test_paid", { jobId: form.jobId, choice, tierId, amountCents, description });
-    return { ok: true, url: schedulePath(input.token) };
+  await recordFunnelStep(form.admin, { organizationId: form.organizationId, step: "pay_started", jobId: form.jobId, detail: "free" });
+  await recordFunnelStep(form.admin, { organizationId: form.organizationId, step: "paid", jobId: form.jobId, detail: "free" });
+  log.info("estimate.free_evaluation", { jobId: form.jobId, test: form.test });
+  if (!form.test) {
+    notifyJobTeam(form.jobId, "proposal_responses", "A client booked the free Christmas special evaluation from their estimate. They pick the visit time next.", {
+      dedupeKey: `estimate-free-eval-${estimate.id}`,
+    }).catch(() => {});
   }
-
-  const baseUrl = await outboundBaseUrl();
-  const contact = await getJobCustomerContact(form.jobId);
-  if (!baseUrl || !contact) return { ok: false, error: "Couldn't open the payment page. Give us a call." };
-  const existing = contact.customerId ? await stripeCustomerFor(contact.customerId) : null;
-  const fee = surchargeCents(amountCents);
-
-  try {
-    const session = await stripeClient().checkout.sessions.create({
-      mode: "payment",
-      ...(existing ? { customer: existing } : { customer_email: contact.email || undefined, customer_creation: "always" as const }),
-      line_items: [
-        { price_data: { currency: "usd", unit_amount: amountCents, product_data: { name: description } }, quantity: 1 },
-        ...(fee > 0
-          ? [
-              {
-                price_data: {
-                  currency: "usd",
-                  unit_amount: fee,
-                  product_data: { name: SURCHARGE_LABEL, description: "What the card processor charges to take a card payment." },
-                },
-                quantity: 1,
-              },
-            ]
-          : []),
-      ],
-      // Straight on to picking the first day: the start day, or the evaluation.
-      success_url: `${absolute(baseUrl, schedulePath(input.token))}?paid=1`,
-      cancel_url: absolute(baseUrl, estimatePath(input.token)),
-      metadata: {
-        organization_id: form.organizationId,
-        // On the job, so it counts towards what the proposal after the visit asks for.
-        job_id: form.jobId,
-        estimate_id: estimate.id,
-        // What this checkout is for, so the webhook records what was paid
-        // even if they started another one meanwhile.
-        estimate_choice: choice,
-        ...(tierId ? { estimate_tier: tierId } : {}),
-        work_cents: String(amountCents),
-        surcharge_cents: String(fee),
-      },
-    });
-    if (!session.url) throw new Error("Stripe returned no checkout link.");
-
-    const now = new Date().toISOString();
-    await form.admin
-      .from("job_estimates")
-      .update({ accepted_at: now, choice, evaluation_tier: tierId, charged_cents: amountCents, checkout_session_id: session.id, updated_at: now })
-      .eq("id", estimate.id);
-    await recordFunnelStep(form.admin, {
-      organizationId: form.organizationId,
-      step: "pay_started",
-      jobId: form.jobId,
-      detail: tierId ?? "deposit",
-    });
-    notifyJobTeam(
-      form.jobId,
-      "proposal_responses",
-      choice === "deposit"
-        ? `A client accepted their estimate and is paying the ${dollars(amountCents)} deposit.`
-        : `A client is booking a paid evaluation (${description.split(" (")[0]}, ${dollars(amountCents)}).`,
-      { dedupeKey: `estimate-pay-${estimate.id}-${choice}-${tierId}` }
-    ).catch(() => {});
-    return { ok: true, url: session.url };
-  } catch (err) {
-    log.error("estimate.checkout_failed", { jobId: form.jobId, error: err instanceof Error ? err.message : String(err) });
-    return { ok: false, error: "Couldn't open the payment page. Try again, or give us a call." };
-  }
+  revalidatePath(`/jobs/${form.jobId}`);
+  return { ok: true, url: schedulePath(input.token) };
 }
 
 /**

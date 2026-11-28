@@ -154,11 +154,12 @@ describe("a booking somebody did not finish", () => {
     expect(body).toContain(link);
   });
 
-  it("points at their estimate when they saw it and did not pay", () => {
+  it("points at their estimate when they saw it and did not book", () => {
     const { subject, body } = composeReminder("booking_unfinished", "sms", { ...FACTS, link, stoppedAt: "estimate" });
     expect(subject).toBe("");
     expect(body).toContain("your estimate at 14 Willow Road is ready");
-    expect(body).toContain("a team member will reach out");
+    expect(body).toContain("your on-site evaluation is free");
+    expect(body).not.toMatch(/deposit|third down|paid evaluation/i);
     expect(fitSms(body).length).toBeLessThanOrEqual(SMS_LIMIT);
   });
 });
