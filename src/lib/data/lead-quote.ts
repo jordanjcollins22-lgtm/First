@@ -56,6 +56,9 @@ function appBase(): string {
 /** A contact this new is still a lead when they text in. */
 const NEW_CONTACT_DAYS = 3;
 
+/** After a lead's quote, their texts start no new one for this long. */
+const ANSWERED_QUIET_DAYS = 30;
+
 /** An update re-texts the approver at most this often. */
 const RETEXT_MINUTES = 3;
 
@@ -214,12 +217,29 @@ export async function quoteLead(input: {
 
   const { data: openRows } = await db
     .from("lead_quotes")
-    .select("id, token, code, approver_texted_at")
+    .select("id, token, code, approver_texted_at, price_cents, address, photo_urls")
     .eq("organization_id", organizationId)
     .eq("ghl_contact_id", input.contactId)
     .eq("status", "pending")
     .limit(1);
-  const open = (openRows?.[0] as { id: string; token: string; code: string; approver_texted_at: string | null } | undefined) ?? null;
+  type Open = { id: string; token: string; code: string; approver_texted_at: string | null; price_cents: number | null; address: string | null; photo_urls: string[] | null };
+  const open = (openRows?.[0] as Open | undefined) ?? null;
+
+  // One alert per person (Jordan, Nov 28). Once Jace has answered a lead,
+  // their replies are a conversation in the HighLevel inbox, not a new
+  // lead: no new quote from a text for 30 days, and none from another form
+  // or missed call for a day.
+  if (!open) {
+    const days = input.onlyIfNew ? ANSWERED_QUIET_DAYS : 1;
+    const { data: recent } = await db
+      .from("lead_quotes")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("ghl_contact_id", input.contactId)
+      .gte("created_at", new Date(Date.now() - days * 86_400_000).toISOString())
+      .limit(1);
+    if (recent?.length) return { ok: true, skipped: "already quoted recently" };
+  }
 
   const facts = await readLead(input.contactId);
   if (facts.tags.includes("no-speed-to-lead")) return { ok: true, skipped: "team member" };
@@ -286,9 +306,18 @@ export async function quoteLead(input: {
     id = (inserted as { id: string }).id;
   }
 
+  // A lead writing again updates their quote quietly. Jace hears again only
+  // when something real changed: a new photo or address that moves the
+  // price, or a price where there was none.
+  const morePhotos = facts.photos.length > (open?.photo_urls?.length ?? 0);
+  const newAddress = !open?.address && Boolean(facts.address);
+  const worthRetext =
+    !open ||
+    (open.price_cents == null && price.cents != null) ||
+    (open.price_cents !== price.cents && (morePhotos || newAddress));
   const recentlyTexted =
     open?.approver_texted_at && Date.now() - new Date(open.approver_texted_at).getTime() < RETEXT_MINUTES * 60_000;
-  if (!recentlyTexted) {
+  if (worthRetext && !recentlyTexted) {
     const sent = await textApprovers(
       approverText({
         name: facts.name,

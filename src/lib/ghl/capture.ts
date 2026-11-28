@@ -116,6 +116,34 @@ async function frontDesk(admin: Db, organizationId: string): Promise<string[]> {
   return Array.from(new Set(pick));
 }
 
+/** Whether this person was already announced lately, or has a lead price waiting. */
+async function recentlyAnnounced(admin: Db, organizationId: string, m: InboundMessage, rowId: string): Promise<boolean> {
+  const since = new Date(Date.now() - ANNOUNCE_QUIET_MINUTES * 60_000).toISOString();
+  const who = m.contactId ? ["contact_id", m.contactId] : m.phone ? ["phone", m.phone] : null;
+  if (!who) return false;
+  const { data: earlier } = await admin
+    .from("ghl_inbound_messages")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq(who[0], who[1])
+    .neq("id", rowId)
+    .gte("alerted_at", since)
+    .limit(1);
+  if (earlier?.length) return true;
+  if (!m.contactId) return false;
+  const { data: quotes } = await admin
+    .from("lead_quotes")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("ghl_contact_id", m.contactId)
+    .eq("status", "pending")
+    .limit(1);
+  return Boolean(quotes?.length);
+}
+
+/** A person writing several texts in a row is announced once in this long. */
+const ANNOUNCE_QUIET_MINUTES = 60;
+
 export async function captureInbound(
   message: InboundMessage,
   via: "webhook" | "sweep",
@@ -226,7 +254,13 @@ export async function captureInbound(
   const where = message.channel === "SMS" ? "texted" : `wrote on ${message.channel.replace("_", " ")}`;
   const alertText = `${who} ${where}: ${message.body.slice(0, 140)}${customer ? "" : " (new number, not a client yet)"}`;
   let alerted = 0;
-  if (jobId) {
+  // One alert per person, not one per message (Jordan, Nov 28): nothing
+  // when this person was announced in the last hour, or has a lead price
+  // waiting on Jace (he already has their text).
+  const quiet = await recentlyAnnounced(admin, organizationId, message, rowId);
+  if (quiet) {
+    // Saved and filed as usual, just not announced again.
+  } else if (jobId) {
     await notifyJobTeam(jobId, "client_messages", alertText, { dedupeKey: `ghl:${rowId}` }).catch(() => {});
     alerted = 1;
   } else {
@@ -241,7 +275,7 @@ export async function captureInbound(
 
   await admin
     .from("ghl_inbound_messages")
-    .update({ job_id: jobId, job_message_id: jobMessageId, alerted_at: new Date().toISOString() })
+    .update({ job_id: jobId, job_message_id: jobMessageId, alerted_at: quiet ? null : new Date().toISOString() })
     .eq("id", rowId);
 
   // A new lead writing in, a client asking for new work, or a lead with a
