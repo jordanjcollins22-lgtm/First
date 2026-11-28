@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -7,6 +8,8 @@ import { notifyJobTeam, notifyTeamMember } from "@/lib/notifications";
 import { inboundIntent } from "@/lib/client-consent";
 import { recordConsent } from "@/lib/data/client-messaging";
 import type { InboundMessage } from "@/lib/ghl/inbox";
+import { readApproverReply } from "@/lib/lead-quote";
+import { handleApproverText, quoteLead } from "@/lib/data/lead-quote";
 
 /**
  * Keeps one inbound GoHighLevel message, files it where the team works,
@@ -124,7 +127,36 @@ export async function captureInbound(
 
   if (await isTeamMember(admin, organizationId, message)) {
     // Jace or Jordan texting the business line (drafts, notes to self) is
-    // not a client message.
+    // not a client message. The one exception: "YES 4821" / "NO 4821" is
+    // their answer to a lead's price (lib/data/lead-quote.ts). Claimed on
+    // the message id first, because the sweep sees it again every minute.
+    const fresh = Date.now() - new Date(message.receivedAt).getTime() < 30 * 60_000;
+    if (message.channel === "SMS" && fresh && readApproverReply(message.body)) {
+      const { data: claimedAnswer } = await admin
+        .from("ghl_inbound_messages")
+        .upsert(
+          {
+            organization_id: organizationId,
+            ghl_message_id: key,
+            conversation_id: message.conversationId,
+            contact_id: message.contactId,
+            phone: message.phone,
+            contact_name: message.name,
+            channel: message.channel,
+            body: message.body,
+            received_at: message.receivedAt,
+            captured_via: via,
+            handled_at: new Date().toISOString(),
+          },
+          { onConflict: "ghl_message_id", ignoreDuplicates: true }
+        )
+        .select("id");
+      if (claimedAnswer?.length) {
+        await handleApproverText(message.body, message.name ?? "team member", organizationId).catch((error) =>
+          log.error("lead-quote.answer-failed", error)
+        );
+      }
+    }
     return { stored: false, duplicate: false, customerId: null, jobId: null, alerted: 0 };
   }
 
@@ -211,6 +243,20 @@ export async function captureInbound(
     .from("ghl_inbound_messages")
     .update({ job_id: jobId, job_message_id: jobMessageId, alerted_at: new Date().toISOString() })
     .eq("id", rowId);
+
+  // A new lead writing in, or a lead with a price waiting writing again
+  // (a photo, the address): price it, or price it again, for the account
+  // manager's Yes or No. After the response, so the sweep isn't held up.
+  if (!jobId && message.contactId) {
+    const contactId = message.contactId;
+    after(() =>
+      quoteLead({ contactId, kind: `${message.channel === "SMS" ? "text" : message.channel} from a new contact`, organizationId, onlyIfNew: true })
+        .then((r) => {
+          if (!r.ok) log.warn("lead-quote.failed", { error: r.error });
+        })
+        .catch((error) => log.error("lead-quote.failed", error))
+    );
+  }
 
   log.info("ghl.capture.stored", { via, channel: message.channel, matched: Boolean(customer), jobId });
   return { stored: true, duplicate: false, customerId: customer?.id ?? null, jobId, alerted };

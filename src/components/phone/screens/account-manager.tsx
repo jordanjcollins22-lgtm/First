@@ -25,6 +25,7 @@ import { stageLabel } from "@/lib/hiring/screening";
 import type { BoardJob } from "@/lib/job-board";
 import { loadSaltPrices } from "@/lib/data/salt-prices";
 import { loadClosedProjects, type ClosedProject } from "@/lib/data/sales";
+import { listOpenLeadQuotes, type LeadQuoteRow } from "@/lib/data/lead-quote";
 import { MINIMUM_TREATMENTS, type SaltPriceRow } from "@/lib/salt";
 import { createClient } from "@/lib/supabase/server";
 import { dateKeyIn } from "@/lib/time-zone";
@@ -134,7 +135,7 @@ const STATUS: Record<string, string> = { completed: "Completed", in_progress: "I
 export async function AccountManagerPhone({ profile }: { profile: Profile }) {
   const now = new Date();
   const weeks = twoWeeks(now);
-  const [accounts, sales, applicants, board, visits, finance, lw, followUps, team, evals, saltPrices, closed] = await Promise.all([
+  const [accounts, sales, applicants, board, visits, finance, lw, followUps, team, evals, saltPrices, closed, leadQuotes] = await Promise.all([
     loadAmAccounts(profile, now).catch(() => null),
     loadAmSales(profile, now).catch(() => null),
     listApplicants(profile.organization_id).catch(() => [] as ApplicantRow[]),
@@ -147,11 +148,28 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
     loadAmEvaluations(profile, now).catch(() => ({ today: [] as EvalVisit[], upcoming: [] as EvalVisit[], toWriteUp: [] as EvalVisit[] })),
     loadSaltPrices(profile.organization_id).catch(() => [] as SaltPriceRow[]),
     loadClosedProjects(90, now).catch(() => [] as ClosedProject[]),
+    listOpenLeadQuotes(profile.organization_id).catch(() => [] as LeadQuoteRow[]),
   ]);
 
   /* Do now ------------------------------------------------------------ */
   const items: OneItem[] = [];
-  // Sales follow-ups come first: who to get back to and why.
+  // New leads with a price ready come first: the goal is a price to them
+  // within 5 minutes (Jordan, Nov 28). Yes or No on the lead's own page.
+  for (const q of leadQuotes) {
+    items.push({
+      tag: "New lead: price ready",
+      who: q.contact_name ?? "Someone new",
+      body: (
+        <>
+          <Row a={q.work_summary ?? "New lead"} b={q.price_cents != null ? money(q.price_cents / 100) : "No price yet"} />
+          <Row a={q.area ?? q.address ?? "No address yet"} b={q.photo_urls.length ? `${q.photo_urls.length} photo${q.photo_urls.length === 1 ? "" : "s"}` : ""} />
+          <div className="vx-q">&ldquo;{q.draft}&rdquo;</div>
+        </>
+      ),
+      main: { label: "Yes or No", href: `/lead/${q.token}` },
+    });
+  }
+  // Sales follow-ups next: who to get back to and why.
   for (const f of followUps) {
     items.push({ tag: "Follow up", who: f.title, body: f.note ? <div className="vx-q" style={{ whiteSpace: "pre-line" }}>{f.note}</div> : undefined, main: { label: "Done" }, followUp: f.id });
   }
