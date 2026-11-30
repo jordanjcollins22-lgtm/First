@@ -144,6 +144,8 @@ function ProposalBody({
   const picked = offered?.options.find((o) => o.key === optionKey) ?? null;
   // Extras they can tick on (Christmas lights, say), each with its own price.
   const addons = readAddons(proposal.options);
+  const digitalEstimate =
+    !!proposal.options && typeof proposal.options === "object" && (proposal.options as { digitalEstimate?: unknown }).digitalEstimate === true;
   const [addonKeys, setAddonKeys] = useState<string[]>([]);
   const addedCents = addonsCents(pickAddons(addons, addonKeys));
   const [status, setStatus] = useState<ProposalStatus>(proposal.status);
@@ -208,9 +210,19 @@ function ProposalBody({
           {customerName ? `Prepared for ${customerName}` : "Prepared for you"} · {propertyAddress}
         </p>
         <p className="max-w-md text-sm text-muted-foreground">
-          We walked your property and put together exactly what we&apos;d recommend. Here&apos;s the scope, and
-          what it takes to get it all done right.
+          Here&apos;s exactly what we&apos;d recommend for your property: the scope, and what it takes to get it
+          all done right.
         </p>
+        {/* Priced from the satellite view and county records, nobody has been
+            out. Saying we walked it would be untrue, and the client should
+            know the price can move once we see it in person. */}
+        {digitalEstimate && (
+          <p className="max-w-md rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            This is a digital estimate, made from satellite imagery and county property records. If anything is
+            different once we&apos;re on site, we may need to adjust the proposal, and we&apos;ll always let you
+            know before we start.
+          </p>
+        )}
       </div>
 
       {proposal.site_image_path && proposal.site_image_transform && (
