@@ -21,3 +21,19 @@ export function bankFeeCents(amountCents: number): number {
 /** What the client reads before they choose it. */
 export const BANK_PAY_NOTICE =
   "No fee. Sign in to your bank or enter your account details on the next screen. The money takes 3 to 5 business days to arrive.";
+
+/**
+ * How the bank is linked: the account and routing number to pay from, and
+ * nothing else.
+ *
+ * Left to Stripe's defaults, the bank sign-in can ask the client to share
+ * balances and more with us, and a client asked to hand over their balances
+ * and credit limits to pay a landscaping bill reasonably walks away (one did,
+ * 2026-11-30). "payment_method" is the one permission a payment needs.
+ * "automatic" still offers typing the account and routing numbers by hand
+ * for anybody who would rather not sign in to their bank at all.
+ */
+export const BANK_ACCOUNT_OPTIONS = {
+  verification_method: "automatic" as const,
+  financial_connections: { permissions: ["payment_method" as const] },
+};

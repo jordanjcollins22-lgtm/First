@@ -1,5 +1,6 @@
 "use server";
 
+import { BANK_ACCOUNT_OPTIONS } from "@/lib/bank-fee";
 import { createHash } from "node:crypto";
 
 import { revalidateJobViews } from "@/lib/revalidate-job";
@@ -1139,7 +1140,7 @@ export async function startProposalPayment(input: {
       ...(byBank
         ? {
             payment_method_types: ["us_bank_account"],
-            payment_method_options: { us_bank_account: { verification_method: "automatic" as const } },
+            payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS },
           }
         : input.overTime && option.id === "full"
           ? { payment_method_types: [...OVER_TIME_METHODS] }
