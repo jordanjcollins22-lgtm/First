@@ -6,7 +6,7 @@ import { Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { surchargeCents, surchargeNotice } from "@/lib/card-surcharge";
-import { bankFeeCents, bankFeeNotice } from "@/lib/bank-fee";
+import { BANK_PAY_NOTICE } from "@/lib/bank-fee";
 import {
   optionsAfterAccept,
   type AcceptanceContext,
@@ -207,15 +207,14 @@ export function PayView({
         );
       })}
 
-      {/* Paying straight from their bank (ACH). A small fee, capped at $5,
-          for the client who would otherwise write a check and drive it
-          over. Only on the in-page form, which is where the bank sign-in
+      {/* Paying straight from their bank (ACH), free to the client, for
+          somebody who would otherwise write a check and drive it over. Only on the in-page form, which is where the bank sign-in
           lives. */}
       {canCharge && publishableKey && options.some((o) => o.id === "full") && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
           <div>
             <p className="font-semibold">Pay from your bank</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">{bankFeeNotice(context.totalCents)}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{BANK_PAY_NOTICE}</p>
           </div>
           <Button
             type="button"
@@ -227,7 +226,7 @@ export function PayView({
           >
             {busyId === "bank"
               ? "Opening bank payment…"
-              : `Pay ${money(context.totalCents + bankFeeCents(context.totalCents))} by bank transfer`}
+              : `Pay ${money(context.totalCents)} by bank transfer`}
           </Button>
         </div>
       )}
