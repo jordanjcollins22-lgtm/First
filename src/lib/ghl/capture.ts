@@ -11,6 +11,7 @@ import type { InboundMessage } from "@/lib/ghl/inbox";
 import { isNegativeReply, readApproverReply } from "@/lib/lead-quote";
 import { handleApproverText, handleNegativeReply, quoteLead } from "@/lib/data/lead-quote";
 import { ticketPersonKey } from "@/lib/message-tickets";
+import { handleAdLeadReply } from "@/lib/data/ad-lead-autopilot";
 
 /**
  * Keeps one inbound GoHighLevel message, files it where the team works,
@@ -321,7 +322,29 @@ export async function captureInbound(
   // "No thanks", "not interested", "remove me": cancel what's scheduled
   // for them and take them off outreach (Jordan, Nov 28). Not a lead.
   const fresh = Date.now() - new Date(message.receivedAt).getTime() < 24 * 3600_000;
-  if (message.contactId && message.channel !== "Call" && fresh && isNegativeReply(message.body)) {
+  // Somebody who came in on a Facebook ad: their reply is drafted from the
+  // saved answers and waits for a YES (lib/data/ad-lead-autopilot.ts). It
+  // isn't also priced as a new lead or treated as a plain no.
+  const adLeadContact = message.contactId && message.channel !== "Call" && fresh ? message.contactId : null;
+  if (adLeadContact) {
+    const body = message.body;
+    after(async () => {
+      const handled = await handleAdLeadReply(adLeadContact, body, organizationId).catch((error) => {
+        log.error("ad-lead.reply-failed", error);
+        return false;
+      });
+      if (handled) return;
+      if (isNegativeReply(body)) {
+        await handleNegativeReply(adLeadContact, organizationId).catch((error) => log.error("negative-reply.failed", error));
+        return;
+      }
+      await quoteLead({ contactId: adLeadContact, kind: `${message.channel === "SMS" ? "text" : message.channel} from a new contact`, organizationId, onlyIfNew: true })
+        .then((r) => {
+          if (!r.ok) log.warn("lead-quote.failed", { error: r.error });
+        })
+        .catch((error) => log.error("lead-quote.failed", error));
+    });
+  } else if (message.contactId && message.channel !== "Call" && fresh && isNegativeReply(message.body)) {
     const contactId = message.contactId;
     after(() => handleNegativeReply(contactId, organizationId).catch((error) => log.error("negative-reply.failed", error)));
   } else if (message.contactId && message.channel !== "Call") {

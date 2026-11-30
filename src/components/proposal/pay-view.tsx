@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { surchargeCents, surchargeNotice } from "@/lib/card-surcharge";
+import { BANK_PAY_NOTICE } from "@/lib/bank-fee";
 import {
   optionsAfterAccept,
   type AcceptanceContext,
@@ -85,13 +86,13 @@ export function PayView({
 
   const options = optionsAfterAccept(context);
 
-  function choose(option: PaymentOption, overTime = false) {
+  function choose(option: PaymentOption, overTime = false, byBank = false) {
     if (preview) {
       setError(PREVIEW_BLOCKED);
       return;
     }
     setError(null);
-    setBusyId(overTime ? "over_time" : option.id);
+    setBusyId(overTime ? "over_time" : byBank ? "bank" : option.id);
 
     // Straight to the wallet sheet where we can. The redirect below is the
     // fallback for a business that has not put its publishable key in yet.
@@ -102,6 +103,7 @@ export function PayView({
           pathId: option.id,
           instalments: 1,
           overTime,
+          byBank,
         });
         setBusyId(null);
         if (result.ok) setPaying({ clientSecret: result.clientSecret, amount: result.amountCents });
@@ -118,6 +120,7 @@ export function PayView({
         // not chosen by a client on the proposal page.
         instalments: 1,
         overTime,
+        byBank,
       });
       if (!result.ok) {
         setBusyId(null);
@@ -205,6 +208,30 @@ export function PayView({
         );
       })}
 
+      {/* Paying straight from their bank (ACH), free to the client, for
+          somebody who would otherwise write a check and drive it over. Only on the in-page form, which is where the bank sign-in
+          lives. */}
+      {canCharge && options.some((o) => o.id === "full") && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
+          <div>
+            <p className="font-semibold">Pay from your bank</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{BANK_PAY_NOTICE}</p>
+          </div>
+          <Button
+            type="button"
+            size="xl"
+            variant="outline"
+            className="w-full"
+            disabled={pending}
+            onClick={() => choose(options.find((o) => o.id === "full")!, false, true)}
+          >
+            {busyId === "bank"
+              ? "Opening bank payment…"
+              : `Pay ${money(context.totalCents)} by bank transfer`}
+          </Button>
+        </div>
+      )}
+
       {/* Paying over time: the lender pays us in full now and the client
           pays them monthly, so nothing here commits the business to terms.
           Only where we can take a payment at all. */}
@@ -270,7 +297,7 @@ export function PayView({
       <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
         <Lock className="h-3.5 w-3.5" />
         {canCharge
-          ? "Card, Apple Pay and Google Pay, handled by Stripe."
+          ? "Card, Apple Pay, Google Pay and bank transfer, handled by Stripe."
           : "We will email your invoice, and a team member will reach out to get you booked in."}
       </p>
     </div>

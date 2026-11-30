@@ -170,6 +170,56 @@ export async function sendSmsMessage(contactId: string, message: string): Promis
   return result.messageId ?? null;
 }
 
+/**
+ * An email in the contact's HighLevel conversation, from the location's
+ * default sender, so the reply lands in the same thread as their texts.
+ */
+export async function sendEmailMessage(contactId: string, subject: string, text: string): Promise<string | null> {
+  const html = text
+    .split(/\n{2,}/)
+    .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  const result = await call<{ messageId?: string; emailMessageId?: string }>("POST", "/conversations/messages", {
+    type: "Email",
+    contactId,
+    subject,
+    message: text,
+    html,
+  });
+  return result.emailMessageId ?? result.messageId ?? null;
+}
+
+/** Finds or creates a lead's contact with its tags and source, and returns its id. */
+export async function upsertLeadContact(input: {
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  address1: string | null;
+  city: string | null;
+  postalCode: string | null;
+  source: string;
+  tags: string[];
+}): Promise<string> {
+  const result = await call<{ contact?: { id?: string } }>("POST", "/contacts/upsert", {
+    locationId: env.ghlLocationId,
+    firstName: input.firstName || undefined,
+    lastName: input.lastName || undefined,
+    email: input.email || undefined,
+    phone: input.phone || undefined,
+    address1: input.address1 || undefined,
+    city: input.city || undefined,
+    state: "MD",
+    postalCode: input.postalCode || undefined,
+    source: input.source,
+  });
+  const id = result.contact?.id;
+  if (!id) throw new Error("GoHighLevel did not return a contact id.");
+  // Added, not set: an upsert's tags would replace an existing client's.
+  if (input.tags.length) await addContactTags(id, input.tags);
+  return id;
+}
+
 export interface GhlContact {
   id: string;
   firstName: string | null;

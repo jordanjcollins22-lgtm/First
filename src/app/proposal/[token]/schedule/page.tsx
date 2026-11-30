@@ -34,10 +34,23 @@ export default async function ProposalSchedulePage({
   // Ask Stripe on the way back from the card form, so the payment is
   // recorded without a webhook having to carry the news. Before the proposal
   // is read, so this page can say it is settled on the first look.
-  if (paid === "1") await settleProposalPayment(token);
+  const bankPending = paid === "1" ? (await settleProposalPayment(token)) === "processing" : false;
 
   const data = await getProposalByToken(token);
   if (!data) return <LinkNotValid />;
+
+  // Paid from their bank: authorised, and the money lands in a few business
+  // days. Sending them back to the pay page would invite a second payment.
+  if (bankPending) {
+    return (
+      <BookedView
+        preview={previewing}
+        organizationName={data.organizationName}
+        heading="Your bank payment is on its way."
+        body="Bank transfers take 3 to 5 business days to arrive. You don't need to do anything else, and a team member will reach out to get your service booked in."
+      />
+    );
+  }
 
   const { proposal } = data;
 

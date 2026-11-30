@@ -231,6 +231,8 @@ export async function quoteLead(input: {
   const db = admin as unknown as Db;
   const organizationId = input.organizationId ?? JS_ORG_ID;
   if (approvers().includes(input.contactId)) return { ok: true, skipped: "approver's own contact" };
+  // A Facebook ad lead is closed by the ad autopilot, which answers them itself.
+  if (await import("@/lib/data/ad-lead-autopilot").then((m) => m.isAdLeadContact(input.contactId)).catch(() => false)) return { ok: true, skipped: "ad lead" };
 
   const { data: openRows } = await db
     .from("lead_quotes")

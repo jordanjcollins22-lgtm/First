@@ -9,6 +9,7 @@ import { getConversationMessages, searchRecentConversations } from "@/lib/ghl/cl
 import { captureHealth, conversationsToOpen, inboundFromMessages, parseConversation } from "@/lib/ghl/inbox";
 import { captureInbound, JS_ORG_ID } from "@/lib/ghl/capture";
 import { syncActiveProjectTags } from "@/lib/data/active-project-tags";
+import { adLeadSweep } from "@/lib/data/ad-lead-autopilot";
 
 export const maxDuration = 60;
 
@@ -70,6 +71,10 @@ export async function GET(request: NextRequest) {
     failure = error instanceof Error ? error.message : String(error);
     log.error("ghl.sweep.failed", error);
   }
+
+  // Facebook ad leads: any new form answer from Meta, and any proposal
+  // accepted or paid, every minute (lib/data/ad-lead-autopilot.ts).
+  await adLeadSweep();
 
   // Every 10 minutes: the "active-project" tag in HighLevel follows the
   // app's approved and in-progress jobs. Its own failure doesn't fail the run.
