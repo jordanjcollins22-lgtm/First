@@ -520,6 +520,51 @@ async function emailCollector(input: { organizationId: string; jobId: string; am
   return only ? only.first_name || (only.full_name ?? "").split(" ")[0] || null : null;
 }
 
+async function payByBankViaInvoice(
+  admin: ReturnType<typeof createAdminClient>,
+  token: string
+): Promise<PublicResult<{ message: string; checkoutUrl?: string; next?: string }>> {
+  const { data: proposal } = await admin
+    .from("job_proposals")
+    .select("id, job_id, status, total_cost, discount_amount, payment_path, paid_at, scope_snapshot")
+    .eq("token", token)
+    .maybeSingle();
+  if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
+  if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
+  if (proposal.paid_at) return { ok: false, message: "This one is already paid. Thank you!" };
+  // A plan bills in parts on its own invoices; this is for paying in full.
+  if (proposal.payment_path && proposal.payment_path !== "full" && proposal.payment_path !== "cash_check") {
+    return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
+  }
+
+  const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
+  const totalCents = Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents);
+  const dueNowCents = atSigningForSnapshot(totalCents, proposal.scope_snapshot).dueNowCents;
+  if (!(dueNowCents > 0)) return { ok: false, message: "There is nothing to pay on this one." };
+
+  let open = await openInvoiceFor(proposal.job_id).catch(() => null);
+  if (open && Math.abs(Math.round(open.amount * 100) - dueNowCents) >= 50) {
+    await voidOpenInvoice(proposal.job_id).catch((err) => console.error("could not void the stale invoice:", err));
+    open = null;
+  }
+  if (!open) {
+    await createAndSendInvoice(proposal.job_id, proposal.id, dueNowCents / 100).catch((err) =>
+      console.error("could not raise an invoice for a bank payment:", err)
+    );
+    open = await openInvoiceFor(proposal.job_id).catch(() => null);
+  }
+  const link = open ? await freshInvoiceLink(open) : null;
+  if (!link) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+
+  // Paying in full now, not by check: the office should stop expecting one.
+  await admin
+    .from("job_proposals")
+    .update({ payment_path: "full", payment_path_at: new Date().toISOString() })
+    .eq("id", proposal.id);
+
+  return { ok: true, message: "Opening your bank payment…", checkoutUrl: link };
+}
+
 export async function choosePaymentPath(input: {
   token: string;
   pathId: string;
@@ -527,6 +572,8 @@ export async function choosePaymentPath(input: {
   instalments?: number;
   /** Pay over time through Klarna, which pays us in full now. Paying in full only. */
   overTime?: boolean;
+  /** Pay from their bank (ACH) on the invoice page, no fee. Paying in full only. */
+  byBank?: boolean;
   /** Set by the internal preview, which reads the client's real proposal. */
   preview?: boolean;
 }): Promise<PublicResult<{ message: string; checkoutUrl?: string; next?: string }>> {
@@ -534,6 +581,12 @@ export async function choosePaymentPath(input: {
     if (input.preview) return previewResult();
 
     const admin = createAdminClient();
+
+    // Paying from their bank without the in-page form: the invoice raised at
+    // signing is Stripe's own page, and it already takes a US bank account
+    // with no fee to the client. Allowed after "cash or check" too, because
+    // switching from a check to a bank transfer is exactly who this is for.
+    if (input.byBank) return await payByBankViaInvoice(admin, input.token);
 
     const { data: proposal } = await admin
       .from("job_proposals")

@@ -120,6 +120,7 @@ export function PayView({
         // not chosen by a client on the proposal page.
         instalments: 1,
         overTime,
+        byBank,
       });
       if (!result.ok) {
         setBusyId(null);
@@ -210,7 +211,7 @@ export function PayView({
       {/* Paying straight from their bank (ACH), free to the client, for
           somebody who would otherwise write a check and drive it over. Only on the in-page form, which is where the bank sign-in
           lives. */}
-      {canCharge && publishableKey && options.some((o) => o.id === "full") && (
+      {canCharge && options.some((o) => o.id === "full") && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
           <div>
             <p className="font-semibold">Pay from your bank</p>
