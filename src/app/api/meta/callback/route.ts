@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getCurrentProfile } from "@/lib/data/team";
-import { getMetaSecrets, saveMetaSettings, syncMetaPages } from "@/lib/data/meta";
+import { getMetaSecrets, saveMetaSettings, subscribeLeadPages, syncMetaPages } from "@/lib/data/meta";
 import { isOwnerLevel } from "@/lib/roles";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { GraphError, userTokenFromCode } from "@/lib/meta/graph";
@@ -39,6 +39,9 @@ export async function GET(request: NextRequest) {
     await saveMetaSettings(orgId, { user_token: userToken, connected_by: profile.id, connected_at: new Date().toISOString(), last_error: null });
     const pages = await syncMetaPages(orgId, userToken);
     if (pages === 0) return resultPage("Facebook gave no pages. On the Facebook screen, choose the business page and allow every permission.", false);
+    // Lead form answers come straight to the app (Jordan, Nov 30). Best
+    // effort: the every-minute check reads them anyway.
+    await subscribeLeadPages(orgId).catch((err) => log.warn("meta.leads.subscribe-failed", { error: err instanceof Error ? err.message : String(err) }));
     return resultPage(`Facebook page connected. Approved posts will be scheduled on it the next time the lead finder runs. You can close this tab.`, true);
   } catch (err) {
     const message = err instanceof GraphError ? `Facebook said: ${err.message}` : "Couldn't finish connecting.";

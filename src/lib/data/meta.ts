@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { listPages } from "@/lib/meta/graph";
+import { listPages, subscribePageToLeads } from "@/lib/meta/graph";
 
 /**
  * The business's Facebook page connection, read and written as the server.
@@ -100,4 +100,22 @@ export async function metaStatus(organizationId: string): Promise<MetaStatus> {
     pageName: page?.name ?? null,
     lastError: settings?.last_error ?? null,
   };
+}
+
+/** Every connected page, with its key: lead form answers are read from all of them. */
+export async function leadPages(organizationId: string): Promise<{ pageId: string; token: string; name: string }[]> {
+  const { data } = await db().from("meta_pages").select("page_id, access_token, name").eq("organization_id", organizationId);
+  return ((data ?? []) as { page_id: string; access_token: string; name: string }[])
+    .filter((r) => r.access_token)
+    .map((r) => ({ pageId: r.page_id, token: r.access_token, name: r.name }));
+}
+
+/** Asks Meta to send each page's new leads to the app's webhook. */
+export async function subscribeLeadPages(organizationId: string): Promise<number> {
+  let done = 0;
+  for (const page of await leadPages(organizationId)) {
+    await subscribePageToLeads(page.pageId, page.token);
+    done += 1;
+  }
+  return done;
 }
