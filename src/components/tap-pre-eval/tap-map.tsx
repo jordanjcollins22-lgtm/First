@@ -548,7 +548,7 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
       {/* Out of the way while a spot is open: the sheet asks its own question, and the spot sits where this was. */}
       <div className={cn("pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-5 pb-10 pt-5 text-center text-white", openSpot && !drawing && "hidden")}>
         <h1 className="text-2xl font-bold drop-shadow">
-          {drawing ? "Draw round the area with your finger" : spots.length === 0 ? "Tap where you want work done" : "Anything else? Tap another spot"}
+          {drawing ? "Draw round the area with your finger" : isPending ? "Pricing your spots" : spots.length === 0 ? "Tap where you want work done" : "Anything else? Tap another spot"}
         </h1>
         {drawing && <p className="mt-1 text-base drop-shadow">One loop round the edge is plenty. It doesn&apos;t have to be neat.</p>}
         {!drawing && lot?.ring?.length ? (
@@ -741,7 +741,7 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
           <Button type="button" size="xl" className="w-full shadow-lg" disabled={spots.length === 0 || isPending} onClick={send}>
             {isPending ? (
               <>
-                <Loader2 className="size-6 animate-spin" /> Working out your estimate
+                <Loader2 className="size-6 animate-spin" /> Working out your price
               </>
             ) : spots.length === 0 ? (
               "Tap the map to start"
