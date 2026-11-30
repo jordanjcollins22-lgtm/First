@@ -21,6 +21,7 @@ import { reportSaleToMeta } from "@/lib/data/meta-report";
 import { reduceScope, type ScopeLine } from "@/lib/objections";
 import { amountForPath, confirmationFor, optionById } from "@/lib/acceptance-path";
 import { OVER_TIME_METHODS, startProposalCheckout } from "@/lib/proposal-checkout";
+import { bankFeeCents } from "@/lib/bank-fee";
 import { previewResult, schedulePath } from "@/lib/proposal-flow";
 import { isSameSitting } from "@/lib/proposal-views";
 import { buildSchedule, checkPlan } from "@/lib/payment-plan";
@@ -1007,6 +1008,11 @@ export async function startProposalPayment(input: {
   instalments?: number;
   /** Pay over time through Klarna, which pays us in full now. */
   overTime?: boolean;
+  /**
+   * Pay straight from their bank (ACH): bank only, plus the small bank fee
+   * as its own amount. Paying in full only.
+   */
+  byBank?: boolean;
   preview?: boolean;
 }): Promise<PublicResult<{ clientSecret: string; amountCents: number }>> {
   try {
@@ -1070,15 +1076,26 @@ export async function startProposalPayment(input: {
     const contact = await getJobCustomerContact(proposal.job_id);
     const existing = contact?.customerId ? await stripeCustomerFor(contact.customerId) : null;
 
+    // Paying from their bank is a bank-only payment with its fee on top, so
+    // nobody pays the bank fee on a card or a card fee on a bank transfer.
+    const byBank = Boolean(input.byBank) && !input.overTime && option.id === "full";
+    const bankFee = byBank ? bankFeeCents(amountCents) : 0;
+
     const intent = await stripeClient().paymentIntents.create({
-      amount: amountCents,
+      amount: amountCents + bankFee,
       currency: "usd",
       // Lets Stripe offer the wallets and Link the browser can actually use,
       // rather than us guessing which and hiding the rest. Paying over time
-      // is the one exception: only the lender, so that is what they get.
-      ...(input.overTime && option.id === "full"
-        ? { payment_method_types: [...OVER_TIME_METHODS] }
-        : { automatic_payment_methods: { enabled: true } }),
+      // is one exception: only the lender, so that is what they get. Paying
+      // by bank is the other: only the bank form.
+      ...(byBank
+        ? {
+            payment_method_types: ["us_bank_account"],
+            payment_method_options: { us_bank_account: { verification_method: "automatic" as const } },
+          }
+        : input.overTime && option.id === "full"
+          ? { payment_method_types: [...OVER_TIME_METHODS] }
+          : { automatic_payment_methods: { enabled: true } }),
       ...(existing ? { customer: existing } : {}),
       ...(contact?.email ? { receipt_email: contact.email } : {}),
       metadata: {
@@ -1087,6 +1104,9 @@ export async function startProposalPayment(input: {
         job_id: proposal.job_id,
         ...(signing?.isDeposit ? { deposit: "1" } : {}),
         ...(input.overTime ? { over_time: "1" } : {}),
+        // What the work was, apart from the bank fee, so the fee is never
+        // read as the client paying more for the work than they were billed.
+        ...(byBank ? { by_bank: "1", work_cents: String(amountCents), bank_fee_cents: String(bankFee) } : {}),
       },
     });
 
@@ -1099,7 +1119,7 @@ export async function startProposalPayment(input: {
       .update({ checkout_session_id: intent.id })
       .eq("id", proposal.id);
 
-    return { ok: true, clientSecret: intent.client_secret, amountCents };
+    return { ok: true, clientSecret: intent.client_secret, amountCents: amountCents + bankFee };
   } catch (err) {
     return { ok: false, message: describe(err) };
   }
