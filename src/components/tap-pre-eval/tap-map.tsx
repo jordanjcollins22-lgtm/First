@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import mapboxgl from "mapbox-gl";
-import { Camera, Check, ListChecks, Loader2, MapPin, PencilLine, RotateCcw, Sprout, Sun, Trash2, X } from "lucide-react";
+import { Camera, Check, ListChecks, Loader2, MapPin, PencilLine, Plus, RotateCcw, Sprout, Sun, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { removeIntakePhoto } from "@/lib/actions/evaluation-intake-actions";
@@ -30,6 +30,38 @@ import "mapbox-gl/dist/mapbox-gl.css";
 // `key` is local only, so a photo that finishes uploading lands on the right
 // spot even if spots before it were removed meanwhile.
 type LocalSpot = TapSpot & { key: string };
+
+/** Unsent spots, per link, in this browser. Never trusted: the server checks every spot it is sent. */
+const draftKey = (token: string) => `tap-map-draft:${token}`;
+
+function readDraft(token: string): TapSpot[] {
+  try {
+    const raw = typeof window === "undefined" ? null : window.localStorage.getItem(draftKey(token));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is TapSpot => Boolean(s) && typeof s.lng === "number" && typeof s.lat === "number" && Array.isArray(s.choices) && Array.isArray(s.photos))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDraft(token: string, spots: LocalSpot[]): void {
+  try {
+    if (spots.length === 0) window.localStorage.removeItem(draftKey(token));
+    else window.localStorage.setItem(draftKey(token), JSON.stringify(spots.map(({ lng, lat, choices, photos, here, wants, outline }) => ({ lng, lat, choices, photos, here, wants, outline }))));
+  } catch {
+    // A browser that won't store it just starts over next time.
+  }
+}
+
+function forgetDraft(token: string): void {
+  try {
+    window.localStorage.removeItem(draftKey(token));
+  } catch {
+    // Nothing to do.
+  }
+}
 
 // Ignore finger jitter smaller than this, in screen pixels, while drawing.
 const DRAW_STEP_PX = 4;
@@ -84,8 +116,11 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
   const fileInputRef = useRef<HTMLInputElement>(null);
   const regions = useMemo(() => regionsFor(lot), [lot]);
 
-  const [step, setStep] = useState<"intro" | "map">(initialSpots.length > 0 ? "map" : "intro");
-  const [spots, setSpots] = useState<LocalSpot[]>(() => initialSpots.map((s) => ({ ...s, key: crypto.randomUUID() })));
+  // Spots marked on an earlier visit and not sent yet come back, so the
+  // reminder text's link (or a reopened tab) carries on rather than starting over.
+  const [startSpots] = useState<TapSpot[]>(() => (initialSpots.length > 0 ? initialSpots : readDraft(token)));
+  const [step, setStep] = useState<"intro" | "map">(startSpots.length > 0 ? "map" : "intro");
+  const [spots, setSpots] = useState<LocalSpot[]>(() => startSpots.map((s) => ({ ...s, key: crypto.randomUUID() })));
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [uploading, setUploading] = useState(0);
   const [urls, setUrls] = useState<Record<string, string>>(photoUrls);
@@ -102,7 +137,9 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
   const spotsRef = useRef(spots);
   useEffect(() => {
     spotsRef.current = spots;
-  }, [spots]);
+    // Answered spots only, kept in this browser until they're sent.
+    writeDraft(token, spots.filter((s) => s.choices.length > 0));
+  }, [spots, token]);
 
   // Read inside the map's click handler, which is bound once.
   // What they told us about the photo, if anything: one tap, then a thank-you.
@@ -401,15 +438,27 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
+  /** The answered spot's sheet straight to the price: one tap, not "Done" and then a second button. */
+  function seeMyPrice() {
+    setOpenKey(null);
+    send();
+  }
+
   function send() {
     setError(null);
+    // Only spots with an answer: one tapped and left blank is not a request.
+    const ready = spotsRef.current.filter((s) => s.choices.length > 0);
+    if (ready.length === 0) return setError("Tap a spot and pick what you want there first.");
     startTransition(async () => {
       const result = await submitTapPreEval({
         token,
-        spots: spots.map(({ lng, lat, choices, photos, outline, here, wants }) => ({ lng, lat, choices, photos, ...(outline ? { outline } : {}), ...(here ? { here, wants: wants ?? [] } : {}) })),
+        spots: ready.map(({ lng, lat, choices, photos, outline, here, wants }) => ({ lng, lat, choices, photos, ...(outline ? { outline } : {}), ...(here ? { here, wants: wants ?? [] } : {}) })),
       });
       if (!result.ok) setError(result.error);
-      else router.push(estimateHref);
+      else {
+        forgetDraft(token);
+        router.push(estimateHref);
+      }
     });
   }
 
@@ -450,7 +499,7 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
               {firstName ? `${firstName}, show us what you'd like done` : "Show us what you'd like done"}
             </h1>
             <p className="mt-2 text-muted-foreground">
-              Mark the spots on your own property and your price shows up right after. About 3 minutes.
+              Tap the spot you want done, pick what you want, and your price shows up right away. About a minute.
             </p>
           </div>
           <ul className="flex flex-col gap-3">
@@ -499,7 +548,7 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
       {/* Out of the way while a spot is open: the sheet asks its own question, and the spot sits where this was. */}
       <div className={cn("pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-5 pb-10 pt-5 text-center text-white", openSpot && !drawing && "hidden")}>
         <h1 className="text-2xl font-bold drop-shadow">
-          {drawing ? "Draw round the area with your finger" : spots.length === 0 ? "Tap where you want work done" : "Anything else? Tap another spot"}
+          {drawing ? "Draw round the area with your finger" : isPending ? "Pricing your spots" : spots.length === 0 ? "Tap where you want work done" : "Anything else? Tap another spot"}
         </h1>
         {drawing && <p className="mt-1 text-base drop-shadow">One loop round the edge is plenty. It doesn&apos;t have to be neat.</p>}
         {!drawing && lot?.ring?.length ? (
@@ -656,12 +705,35 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
               type="button"
               size="xl"
               className="flex-1"
-              disabled={openSpot.choices.length === 0 || uploading > 0}
-              onClick={() => setOpenKey(null)}
+              disabled={openSpot.choices.length === 0 || uploading > 0 || isPending}
+              onClick={seeMyPrice}
             >
-              {openSpot.choices.length > 0 ? "Done" : openNow ? "Pick at least one" : "Pick what's here"}
+              {isPending ? (
+                <>
+                  <Loader2 className="size-6 animate-spin" /> Working out your price
+                </>
+              ) : openSpot.choices.length > 0 ? (
+                "See my price"
+              ) : openNow ? (
+                "Pick at least one"
+              ) : (
+                "Pick what's here"
+              )}
             </Button>
           </div>
+          {/* The price is the next step; more spots are the side road. Most
+              people want one thing done, and the old "Done" here led to a
+              second button they never pressed. */}
+          {openSpot.choices.length > 0 && spots.length < MAX_SPOTS && (
+            <button
+              type="button"
+              disabled={uploading > 0 || isPending}
+              onClick={() => setOpenKey(null)}
+              className="-mt-1 flex items-center justify-center gap-1.5 text-base font-medium text-primary underline underline-offset-4"
+            >
+              <Plus className="size-4" /> Add another spot first
+            </button>
+          )}
         </div>
       ) : (
         <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -669,12 +741,12 @@ export function TapMap({ token, home, lot, initialSpots, photoUrls, firstName, e
           <Button type="button" size="xl" className="w-full shadow-lg" disabled={spots.length === 0 || isPending} onClick={send}>
             {isPending ? (
               <>
-                <Loader2 className="size-6 animate-spin" /> Working out your estimate
+                <Loader2 className="size-6 animate-spin" /> Working out your price
               </>
             ) : spots.length === 0 ? (
               "Tap the map to start"
             ) : (
-              `Done, see my estimate`
+              `See my price (${spots.length} ${spots.length === 1 ? "spot" : "spots"})`
             )}
           </Button>
         </div>
