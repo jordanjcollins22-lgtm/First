@@ -21,9 +21,9 @@ import { revalidateJobViews } from "@/lib/revalidate-job";
  * not be read is one to read next time, not an error on the screen of
  * somebody who has just paid.
  */
-export async function settleProposalPayment(token: string): Promise<void> {
+export async function settleProposalPayment(token: string): Promise<"processing" | null> {
   try {
-    if (!isStripeConfigured) return;
+    if (!isStripeConfigured) return null;
 
     const admin = createAdminClient();
     const { data: proposal } = await admin
@@ -32,7 +32,7 @@ export async function settleProposalPayment(token: string): Promise<void> {
       .eq("token", token)
       .maybeSingle();
 
-    if (!proposal?.checkout_session_id || proposal.paid_at) return;
+    if (!proposal?.checkout_session_id || proposal.paid_at) return null;
 
     // Two shapes live in this column now. A redirect to the hosted page
     // leaves a checkout session; paying in place leaves a payment intent.
@@ -43,6 +43,9 @@ export async function settleProposalPayment(token: string): Promise<void> {
     const verdict = reference.startsWith("pi_")
       ? await (async () => {
           const intent = await stripe.paymentIntents.retrieve(reference);
+          // A bank transfer (ACH) is authorised now and lands in a few
+          // business days. Not paid yet, but not walked away from either.
+          if (intent.status === "processing") return "processing" as const;
           return settlementFor({
             // An intent says "succeeded" where a session says "paid", so it
             // is mapped rather than passed through and quietly never matching.
@@ -58,6 +61,8 @@ export async function settleProposalPayment(token: string): Promise<void> {
           });
         })();
 
+    if (verdict === "processing") return "processing";
+
     if (verdict === "settle") {
       await admin
         .from("job_proposals")
@@ -67,7 +72,7 @@ export async function settleProposalPayment(token: string): Promise<void> {
       // Salting on it goes on the salt route, so the salt is bought ahead.
       await saltOrdersForPaidProposal(admin, proposal.id);
       revalidateJobViews(proposal.job_id);
-      return;
+      return null;
     }
 
     if (verdict === "expired") {
@@ -78,8 +83,10 @@ export async function settleProposalPayment(token: string): Promise<void> {
         .update({ checkout_session_id: null })
         .eq("id", proposal.id);
     }
+    return null;
   } catch {
     // Deliberately silent. Nothing the client can see depends on this.
+    return null;
   }
 }
 
