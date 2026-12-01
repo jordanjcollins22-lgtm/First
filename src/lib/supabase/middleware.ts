@@ -44,7 +44,7 @@ import type { Database } from "./database.types";
 // /lead is a new lead's price and draft reply, texted to the account
 // manager for a Yes or No from their phone (lib/data/lead-quote.ts). The
 // long random token in the link is the key, like /crew.
-export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead"] as const;
+export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk"] as const;
 
 export function isPublic(pathname: string): boolean {
   return PUBLIC_PREFIXES.some(
