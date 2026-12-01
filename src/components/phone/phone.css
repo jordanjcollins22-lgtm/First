@@ -214,3 +214,6 @@
 .vx-app .vx-calllog-buttons .vx-calllog-save{background:var(--teal);border-color:var(--teal);color:#fff}
 .vx-app .vx-calllog-buttons .vx-calllog-talk.on{background:#c2410c;border-color:#c2410c;color:#fff}
 .vx-app .vx-calllog-error{color:#b91c1c;font:600 14px var(--body)}
+.vx-app .vx-tab-opening{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:21;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--surface);color:var(--fg);border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.18);font:600 14px var(--body);white-space:nowrap}
+.vx-app .vx-tab-spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--teal);animation:vx-spin .7s linear infinite}
+@keyframes vx-spin{to{transform:rotate(360deg)}}
