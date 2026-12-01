@@ -7,7 +7,7 @@ import { revalidateJobViews } from "@/lib/revalidate-job";
 import { headers } from "next/headers";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createAndSendInvoice, freshInvoiceLink, openInvoiceFor, voidOpenInvoice } from "@/lib/invoicing";
+import { createAndSendInvoice, freshInvoiceLink, limitInvoiceToBank, openInvoiceFor, voidOpenInvoice } from "@/lib/invoicing";
 import { zeroPriceBlocker } from "@/lib/proposal-guard";
 import { isExpired } from "@/lib/proposal-validity";
 import { reportStripeFailure } from "@/lib/data/payments-health";
@@ -554,7 +554,14 @@ async function payByBankViaInvoice(
     );
     open = await openInvoiceFor(proposal.job_id).catch(() => null);
   }
-  const link = open ? await freshInvoiceLink(open) : null;
+  if (!open) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+  // They chose the bank, so the page offers only the bank. Left as it was,
+  // the invoice also takes a card with no surcharge, and the business eats
+  // the card fee on a payment the client meant to make for free.
+  if (!(await limitInvoiceToBank(open.stripeInvoiceId))) {
+    return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+  }
+  const link = await freshInvoiceLink(open);
   if (!link) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
 
   // Paying in full now, not by check: the office should stop expecting one.
