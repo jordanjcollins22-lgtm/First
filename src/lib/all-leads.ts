@@ -1,0 +1,241 @@
+/**
+ * Every lead in one list (Jordan, Dec 1): the app's own clients and
+ * bookings, Facebook ad leads, leads that texted in through HighLevel, and
+ * HighLevel's open opportunities. The same person from two places is one
+ * lead, matched by phone, email, HighLevel contact or app client.
+ */
+
+import { isTestLead } from "@/lib/am-home";
+
+export type LeadStage = "lost" | "new" | "visit" | "proposal" | "sold";
+
+const STAGE_RANK: Record<LeadStage, number> = { lost: 0, new: 1, visit: 2, proposal: 3, sold: 4 };
+
+export const STAGE_LABEL: Record<LeadStage, string> = {
+  lost: "Said no",
+  new: "New",
+  visit: "Visit booked",
+  proposal: "Proposal sent",
+  sold: "Sold",
+};
+
+export interface LeadBooking {
+  /** ISO instant, or a YYYY-MM-DD day for a crew work day. */
+  at: string;
+  kind: "visit" | "work";
+  what: string;
+}
+
+/** One sighting of a lead in one place. */
+export interface LeadSignal {
+  source: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  address?: string | null;
+  ghlContactId?: string | null;
+  customerId?: string | null;
+  cameIn: string;
+  stage?: LeadStage;
+  /** Words from the source itself, such as HighLevel's pipeline stage. */
+  note?: string | null;
+  bookings?: LeadBooking[];
+  href?: string | null;
+}
+
+export interface Lead {
+  key: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  cameIn: string;
+  sources: string[];
+  stage: LeadStage;
+  notes: string[];
+  /** The next booking from today on, or null. */
+  next: LeadBooking | null;
+  /** The most recent booking before today, when there is no next one. */
+  last: LeadBooking | null;
+  href: string | null;
+  ghlContactId: string | null;
+}
+
+/** The last ten digits, so +1 (443) 555-0100 and 4435550100 match. */
+export function phoneKey(phone: string | null | undefined): string | null {
+  const d = (phone ?? "").replace(/\D/g, "");
+  return d.length >= 10 ? d.slice(-10) : null;
+}
+
+const emailKey = (email: string | null | undefined) => {
+  const e = (email ?? "").trim().toLowerCase();
+  return e.includes("@") ? e : null;
+};
+
+function keysOf(s: LeadSignal): string[] {
+  const keys: string[] = [];
+  const p = phoneKey(s.phone);
+  if (p) keys.push(`p:${p}`);
+  const e = emailKey(s.email);
+  if (e) keys.push(`e:${e}`);
+  if (s.ghlContactId) keys.push(`g:${s.ghlContactId}`);
+  if (s.customerId) keys.push(`c:${s.customerId}`);
+  return keys;
+}
+
+/** "No name, (443) 602-8348" for someone we only have a number for. */
+function nameless(phone: string | null, email: string | null): string {
+  const p = phoneKey(phone);
+  if (p) return `No name, (${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}`;
+  return email ? `No name, ${email}` : "No name";
+}
+
+/** The day a booking falls on in Maryland, for comparing with today. */
+export function bookingDay(b: LeadBooking): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(b.at)) return b.at;
+  return new Date(b.at).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
+
+/**
+ * Folds the signals into one lead per person. Booked leads with a date
+ * coming up are first, soonest first; then everyone else, newest first.
+ */
+export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
+  // Union-find over the shared keys.
+  const parent = signals.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const owner = new Map<string, number>();
+  signals.forEach((s, i) => {
+    const keys = keysOf(s);
+    if (keys.length === 0) keys.push(`n:${(s.name ?? "").trim().toLowerCase() || i}`);
+    for (const k of keys) {
+      const o = owner.get(k);
+      if (o == null) owner.set(k, i);
+      else parent[find(i)] = find(o);
+    }
+  });
+  const groups = new Map<number, LeadSignal[]>();
+  signals.forEach((s, i) => {
+    const r = find(i);
+    groups.set(r, [...(groups.get(r) ?? []), s]);
+  });
+
+  const leads: Lead[] = [];
+  for (const [root, group] of groups) {
+    const first = <T,>(pick: (s: LeadSignal) => T | null | undefined): T | null => {
+      for (const s of group) {
+        const v = pick(s);
+        if (v != null && v !== "") return v;
+      }
+      return null;
+    };
+    let stage: LeadStage = "new";
+    let best = -1;
+    for (const s of group) {
+      const r = STAGE_RANK[s.stage ?? "new"];
+      if (r > best) {
+        best = r;
+        stage = s.stage ?? "new";
+      }
+    }
+    const seen = new Set<string>();
+    const bookings: LeadBooking[] = [];
+    for (const s of group)
+      for (const b of s.bookings ?? []) {
+        const k = `${b.kind}|${bookingDay(b)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        bookings.push(b);
+      }
+    bookings.sort((a, b) => a.at.localeCompare(b.at));
+    const next = bookings.find((b) => bookingDay(b) >= today) ?? null;
+    const last = next ? null : ([...bookings].reverse().find((b) => bookingDay(b) < today) ?? null);
+    // A visit on the calendar is further along than a bare "new".
+    if (next && next.kind === "visit" && STAGE_RANK[stage] < STAGE_RANK.visit) stage = "visit";
+    leads.push({
+      key: String(root),
+      name: first((s) => s.name?.trim()) ?? nameless(first((s) => s.phone), first((s) => s.email)),
+      phone: first((s) => s.phone),
+      email: first((s) => s.email),
+      address: first((s) => s.address),
+      cameIn: group.map((s) => s.cameIn).filter(Boolean).sort()[0] ?? "",
+      sources: [...new Set(group.map((s) => s.source))],
+      stage,
+      notes: [...new Set(group.map((s) => s.note).filter((n): n is string => Boolean(n)))],
+      next,
+      last,
+      href: first((s) => s.href),
+      ghlContactId: first((s) => s.ghlContactId),
+    });
+  }
+  return leads.sort((a, b) => {
+    if (a.next && b.next) return a.next.at.localeCompare(b.next.at);
+    if (a.next) return -1;
+    if (b.next) return 1;
+    return b.cameIn.localeCompare(a.cameIn);
+  });
+}
+
+type Row = Record<string, unknown>;
+const str = (x: unknown) => (typeof x === "string" ? x : "");
+
+const SOURCE_NAMES: Record<string, string> = {
+  facebook: "Facebook ad",
+  "facebook ad": "Facebook ad",
+  "booked online": "Booked online",
+  "booked by phone": "Booked by phone",
+  quickbooks: "QuickBooks",
+};
+const sourceName = (raw: string) => SOURCE_NAMES[raw.trim().toLowerCase()] ?? (raw.trim() || "In the app");
+
+/** A job row (with property.customer joined) as a lead, or null for a test, business or cancelled one. */
+export function jobSignal(j: Row): LeadSignal | null {
+  const prop = (j.property as Row | null) ?? {};
+  const c = (prop.customer as Row | null) ?? {};
+  const name = str(c.name);
+  const status = str(j.status);
+  if (status === "cancelled" || j.cancelled_at) return null;
+  if (["business", "subcontractor"].includes(str(c.contact_type))) return null;
+  if (isTestLead({ customerName: name, email: str(c.email) || null, jobName: str(j.name) || null })) return null;
+  const visitOn = Boolean(j.evaluation_date) && !["cancelled", "no_show"].includes(str(j.evaluation_status));
+  const stage: LeadStage = j.declined_at
+    ? "lost"
+    : ["approved", "in_progress", "completed"].includes(status)
+      ? "sold"
+      : status === "quoted"
+        ? "proposal"
+        : visitOn
+          ? "visit"
+          : "new";
+  const bookings: LeadBooking[] = [];
+  if (visitOn) bookings.push({ at: str(j.evaluation_date), kind: "visit", what: "Site visit" });
+  if (j.project_start_date && stage === "sold") bookings.push({ at: str(j.project_start_date).slice(0, 10), kind: "work", what: str(j.name) || "Crew work day" });
+  return {
+    source: sourceName(str(c.source)),
+    name,
+    phone: str(c.phone) || null,
+    email: str(c.email) || null,
+    address: str(prop.address) || null,
+    ghlContactId: str(c.ghl_contact_id) || null,
+    customerId: str(c.id) || null,
+    cameIn: str(j.created_at),
+    stage,
+    bookings,
+    href: c.id ? `/clients/${str(c.id)}` : `/jobs/${str(j.id)}`,
+  };
+}
+
+/** A lead that texted or called in through HighLevel and got an AI price. */
+export function textInSignal(q: Row): LeadSignal {
+  return {
+    source: "Texted in",
+    name: str(q.contact_name) || null,
+    phone: str(q.phone) || null,
+    email: null,
+    address: str(q.address) || str(q.area) || null,
+    ghlContactId: str(q.ghl_contact_id) || null,
+    cameIn: str(q.created_at),
+    stage: str(q.status) === "declined" ? "lost" : "new",
+    href: `/lead/${str(q.token)}`,
+  };
+}

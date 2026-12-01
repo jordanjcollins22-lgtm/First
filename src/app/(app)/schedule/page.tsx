@@ -38,6 +38,7 @@ import { nextWorkDay } from "@/lib/work-days";
 import { publicEnv } from "@/lib/public-env";
 import { isOwnerLevel } from "@/lib/roles";
 import { routeMapUrl } from "@/lib/route-map";
+import { monthGrid, monthKey } from "@/lib/month-grid";
 import type { Profile } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -68,46 +69,20 @@ const shortDay = (key: string) =>
     timeZone: "UTC",
   });
 
-/** This month and next, every day, in whole weeks (Monday first): the 1st's week through the last day's week. */
-function monthAhead(today: string) {
-  const first = `${today.slice(0, 8)}01`;
-  const f = new Date(`${first}T12:00:00Z`);
-  const start = addDays(first, -((f.getUTCDay() + 6) % 7));
-  const endOfNext = new Date(
-    Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + 2, 0, 12),
-  )
-    .toISOString()
-    .slice(0, 10);
-  const e = new Date(`${endOfNext}T12:00:00Z`);
-  const end = addDays(endOfNext, (7 - e.getUTCDay()) % 7);
-  const days: string[] = [];
-  for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
-  const month = (k: string) =>
-    new Date(`${k}T12:00:00Z`).toLocaleDateString("en-US", {
-      month: "long",
-      timeZone: "UTC",
-    });
-  return {
-    days,
-    from: days[0],
-    to: days[days.length - 1],
-    title: `${month(first)} and ${month(endOfNext)}`,
-  };
-}
-
 /**
- * The one Schedule app (Jordan, Nov 28): Today, the next month on a calendar
+ * The one Schedule app (Jordan, Nov 28): Today, one month on a calendar
+ * (Jordan, Dec 1: one month, not two; arrows go to the month before or after)
  * with the wait list under it, and History. Crew work days, paid site visits
  * and interviews all in one place.
  */
 export default async function SchedulePage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; role?: string }>;
+  searchParams: Promise<{ tab?: string; role?: string; month?: string }>;
 }) {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login?next=/schedule");
-  const { tab: asked, role: previewing } = await searchParams;
+  const { tab: asked, role: previewing, month: askedMonth } = await searchParams;
   const tab: Tab = TABS.some((t) => t.key === asked) ? (asked as Tab) : "today";
   // The owner looking at a role's screen ("view as technician") sees what that role sees.
   const screen = meScreenFor(profile, previewing);
@@ -138,6 +113,8 @@ export default async function SchedulePage({
         ) : tab === "calendar" ? (
           <CalendarTab
             profile={profile}
+            month={monthKey(askedMonth, today)}
+            roleParam={roleParam}
             today={today}
             everyone={everyone}
             canEdit={canEdit}
@@ -366,16 +343,20 @@ async function myJobIds(profileId: string): Promise<Set<string>> {
 
 async function CalendarTab({
   profile,
+  month,
+  roleParam,
   today,
   everyone,
   canEdit,
 }: {
   profile: Profile;
+  month: string;
+  roleParam: string;
   today: string;
   everyone: boolean;
   canEdit: boolean;
 }) {
-  const span = monthAhead(today);
+  const span = monthGrid(month);
   const [all, team, allAppts, mine] = await Promise.all([
     listBoardJobs().catch(() => [] as BoardJob[]),
     listProfiles().catch(() => [] as Profile[]),
@@ -426,6 +407,20 @@ async function CalendarTab({
       title={span.title}
       right={`${shortDay(span.from)} to ${shortDay(span.to)}`}
     >
+      <div className="vx-month-nav">
+        <Link href={`/schedule?tab=calendar&month=${span.prev}${roleParam}`} aria-label="Month before">
+          ‹ {monthName(span.prev)}
+        </Link>
+        <b>{span.title}</b>
+        <Link href={`/schedule?tab=calendar&month=${span.next}${roleParam}`} aria-label="Month after">
+          {monthName(span.next)} ›
+        </Link>
+      </div>
+      {month !== today.slice(0, 7) && (
+        <Link href={`/schedule?tab=calendar${roleParam}`} className="vx-sm">
+          Back to this month
+        </Link>
+      )}
       <div className="vx-sm">
         {booked.length} crew job{booked.length === 1 ? "" : "s"}, {appts.length}{" "}
         visit{appts.length === 1 ? "" : "s"} and interview
@@ -442,10 +437,14 @@ async function CalendarTab({
         firstOpenDay={nextWorkDay(today)}
         appointments={appts}
         canEdit={canEdit}
+        month={span.month}
       />
     </Card>
   );
 }
+
+const monthName = (m: string) =>
+  new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
 
 async function HistoryTab({ today }: { today: string }) {
   const from = addDays(today, -60);
