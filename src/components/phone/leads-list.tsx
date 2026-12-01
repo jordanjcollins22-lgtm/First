@@ -90,7 +90,11 @@ export function LeadsList({ leads, ghlLocationId, today }: { leads: Lead[]; ghlL
                 </div>
               ) : (
                 <div className="vx-lead-cal is-none">
-                  {l.stage === "sold" ? "Sold, no crew day on the calendar yet" : "Not on the calendar"}
+                  {l.stage === "sold"
+                    ? "Not on the calendar: on the wait list (sold, no crew day yet)"
+                    : l.stage === "new"
+                      ? "Not on the calendar: evaluation to book"
+                      : "Not on the calendar"}
                   {l.last ? ` (last: ${when(l.last)} · ${l.last.what})` : ""}
                 </div>
               )}

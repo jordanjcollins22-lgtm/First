@@ -39,6 +39,8 @@ import { publicEnv } from "@/lib/public-env";
 import { isOwnerLevel } from "@/lib/roles";
 import { routeMapUrl } from "@/lib/route-map";
 import { monthGrid, monthKey } from "@/lib/month-grid";
+import { loadAllLeads } from "@/lib/data/all-leads";
+import type { Lead } from "@/lib/all-leads";
 import type { Profile } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +84,11 @@ export default async function SchedulePage({
 }) {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login?next=/schedule");
-  const { tab: asked, role: previewing, month: askedMonth } = await searchParams;
+  const {
+    tab: asked,
+    role: previewing,
+    month: askedMonth,
+  } = await searchParams;
   const tab: Tab = TABS.some((t) => t.key === asked) ? (asked as Tab) : "today";
   // The owner looking at a role's screen ("view as technician") sees what that role sees.
   const screen = meScreenFor(profile, previewing);
@@ -357,13 +363,19 @@ async function CalendarTab({
   canEdit: boolean;
 }) {
   const span = monthGrid(month);
-  const [all, team, allAppts, mine] = await Promise.all([
+  const [all, team, allAppts, mine, leads] = await Promise.all([
     listBoardJobs().catch(() => [] as BoardJob[]),
     listProfiles().catch(() => [] as Profile[]),
     canEdit
       ? appointmentsBetween(profile, span.from, span.to, everyone)
       : Promise.resolve([] as Appointment[]),
     canEdit ? Promise.resolve(null) : myJobIds(profile.id),
+    // Leads with no visit booked yet (Jordan, Dec 1): they wait under the calendar, not on it.
+    canEdit
+      ? loadAllLeads(profile.organization_id)
+          .then((r) => r.leads.filter((l) => l.stage === "new" && !l.next))
+          .catch(() => [] as Lead[])
+      : Promise.resolve([] as Lead[]),
   ]);
   // A technician sees only the projects they're on: their own crew's jobs, or a crew they're part of.
   const board = mine
@@ -403,48 +415,137 @@ async function CalendarTab({
     .map((p) => ({ id: p.id, name: firstName(p) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <Card
-      title={span.title}
-      right={`${shortDay(span.from)} to ${shortDay(span.to)}`}
-    >
-      <div className="vx-month-nav">
-        <Link href={`/schedule?tab=calendar&month=${span.prev}${roleParam}`} aria-label="Month before">
-          ‹ {monthName(span.prev)}
+    <>
+      <Card
+        title={span.title}
+        right={`${shortDay(span.from)} to ${shortDay(span.to)}`}
+      >
+        <div className="vx-month-nav">
+          <Link
+            href={`/schedule?tab=calendar&month=${span.prev}${roleParam}`}
+            aria-label="Month before"
+          >
+            ‹ {monthName(span.prev)}
+          </Link>
+          <b>{span.title}</b>
+          <Link
+            href={`/schedule?tab=calendar&month=${span.next}${roleParam}`}
+            aria-label="Month after"
+          >
+            {monthName(span.next)} ›
+          </Link>
+        </div>
+        {month !== today.slice(0, 7) && (
+          <Link href={`/schedule?tab=calendar${roleParam}`} className="vx-sm">
+            Back to this month
+          </Link>
+        )}
+        <div className="vx-sm">
+          {booked.length} crew job{booked.length === 1 ? "" : "s"},{" "}
+          {appts.length} visit{appts.length === 1 ? "" : "s"} and interview
+          {appts.length === 1 ? "" : "s"}, {waitList.length} on the wait list.
+          Tap a day to jump to it.
+        </div>
+        <CrewCalendar
+          days={span.days}
+          today={today}
+          booked={booked}
+          waitList={waitList}
+          later={later}
+          crews={crews}
+          firstOpenDay={nextWorkDay(today)}
+          appointments={appts}
+          canEdit={canEdit}
+          month={span.month}
+        />
+      </Card>
+      {canEdit && <EvaluationsToBook leads={leads} today={today} />}
+    </>
+  );
+}
+
+const cameInDay = (iso: string) =>
+  iso
+    ? new Date(iso).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        timeZone: "America/New_York",
+      })
+    : "";
+
+/**
+ * Every lead with no visit on the calendar yet, newest first (Jordan, Dec 1:
+ * nothing goes on the calendar until it's booked; until then a sold job is on
+ * the wait list and a lead is here).
+ */
+function EvaluationsToBook({ leads, today }: { leads: Lead[]; today: string }) {
+  const since = addDays(today, -30);
+  const recent = leads.filter(
+    (l) => l.cameIn && l.cameIn.slice(0, 10) >= since,
+  );
+  const older = leads.filter((l) => !recent.includes(l));
+  const line = (l: Lead) => (
+    <div key={l.key} className="vx-cal-job">
+      {l.href ? (
+        <Link href={l.href} className="vx-cal-job-link">
+          <span className="vx-cal-who">{l.name}</span>
+          <span className="vx-cal-note">
+            {[
+              l.sources.join(" + "),
+              l.cameIn ? `came in ${cameInDay(l.cameIn)}` : null,
+              l.address,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         </Link>
-        <b>{span.title}</b>
-        <Link href={`/schedule?tab=calendar&month=${span.next}${roleParam}`} aria-label="Month after">
-          {monthName(span.next)} ›
-        </Link>
-      </div>
-      {month !== today.slice(0, 7) && (
-        <Link href={`/schedule?tab=calendar${roleParam}`} className="vx-sm">
-          Back to this month
-        </Link>
+      ) : (
+        <div className="vx-cal-job-link">
+          <span className="vx-cal-who">{l.name}</span>
+          <span className="vx-cal-note">
+            {[
+              l.sources.join(" + "),
+              l.cameIn ? `came in ${cameInDay(l.cameIn)}` : null,
+              l.address,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </div>
       )}
+    </div>
+  );
+  return (
+    <Card title="Evaluations to book" right={`${leads.length}`}>
       <div className="vx-sm">
-        {booked.length} crew job{booked.length === 1 ? "" : "s"}, {appts.length}{" "}
-        visit{appts.length === 1 ? "" : "s"} and interview
-        {appts.length === 1 ? "" : "s"}, {waitList.length} on the wait list. Tap
-        a day to jump to it.
+        Leads with no visit on the calendar yet. Once a visit is booked it moves
+        onto the calendar. All of them are in Sales › Leads too.
       </div>
-      <CrewCalendar
-        days={span.days}
-        today={today}
-        booked={booked}
-        waitList={waitList}
-        later={later}
-        crews={crews}
-        firstOpenDay={nextWorkDay(today)}
-        appointments={appts}
-        canEdit={canEdit}
-        month={span.month}
-      />
+      <div className="vx-cal">
+        <section className="vx-cal-agenda">
+          <h4>Last 30 days · {recent.length}</h4>
+          {recent.length ? (
+            recent.map(line)
+          ) : (
+            <p className="vx-cal-empty">None.</p>
+          )}
+        </section>
+        {older.length > 0 && (
+          <details>
+            <summary className="vx-sm">Older · {older.length}</summary>
+            <section className="vx-cal-agenda">{older.map(line)}</section>
+          </details>
+        )}
+      </div>
     </Card>
   );
 }
 
 const monthName = (m: string) =>
-  new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    timeZone: "UTC",
+  });
 
 async function HistoryTab({ today }: { today: string }) {
   const from = addDays(today, -60);
