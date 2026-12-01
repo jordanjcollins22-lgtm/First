@@ -7,18 +7,29 @@ import { Camera, CheckCircle2, Loader2, MapPin, Phone, X } from "lucide-react";
 import { searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
 import { shrinkImage } from "@/lib/shrink-image";
 import { createClient } from "@/lib/supabase/client";
-import { dropJunkPhoto, sendJunkRequest, startJunkPhoto } from "@/lib/actions/junk-actions";
+import {
+  dropJunkPhoto,
+  sendJunkRequest,
+  startJunkPhoto,
+} from "@/lib/actions/junk-actions";
 
 const BUCKET = "canvas-images";
 const MAX_PHOTOS = 10;
 const LIME = "#8dc63f";
 
-type Photo = { key: string; preview: string; path: string | null; error: string | null };
+type Photo = {
+  key: string;
+  preview: string;
+  path: string | null;
+  error: string | null;
+};
 
 function newDraftId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
-    : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (Math.random() * 16) >> (Number(c) / 4)).toString(16));
+    : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+        (Number(c) ^ ((Math.random() * 16) >> (Number(c) / 4))).toString(16),
+      );
 }
 
 const field =
@@ -39,11 +50,16 @@ export function JunkForm() {
   const [website, setWebsite] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ status: string; link?: string } | null>(null);
+  const [done, setDone] = useState<{ status: string; link?: string } | null>(
+    null,
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.preview)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => photos.forEach((p) => URL.revokeObjectURL(p.preview)),
+    [],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploading = photos.some((p) => !p.path && !p.error);
   const ready = photos.filter((p) => p.path);
@@ -52,24 +68,41 @@ export function JunkForm() {
     if (!list) return;
     const room = MAX_PHOTOS - photos.length;
     const files = Array.from(list).slice(0, Math.max(0, room));
-    const added = files.map((f) => ({ key: newDraftId(), preview: URL.createObjectURL(f), path: null, error: null }));
+    const added = files.map((f) => ({
+      key: newDraftId(),
+      preview: URL.createObjectURL(f),
+      path: null,
+      error: null,
+    }));
     setPhotos((was) => [...was, ...added]);
     await Promise.all(
       files.map(async (original, i) => {
         const key = added[i].key;
-        const set = (patch: Partial<Photo>) => setPhotos((was) => was.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+        const set = (patch: Partial<Photo>) =>
+          setPhotos((was) =>
+            was.map((p) => (p.key === key ? { ...p, ...patch } : p)),
+          );
         try {
           const file = await shrinkImage(original).catch(() => original);
-          const type = /^image\/(png|webp)$/.test(file.type) ? file.type : "image/jpeg";
+          const type = /^image\/(png|webp)$/.test(file.type)
+            ? file.type
+            : "image/jpeg";
           const slot = await startJunkPhoto({ draftId, type, size: file.size });
           if (!slot.ok) return set({ error: slot.error });
-          const sent = await createClient().storage.from(BUCKET).uploadToSignedUrl(slot.path, slot.uploadToken, file, { contentType: type });
-          if (sent.error) return set({ error: "Didn't upload. Tap to remove and try again." });
+          const sent = await createClient()
+            .storage.from(BUCKET)
+            .uploadToSignedUrl(slot.path, slot.uploadToken, file, {
+              contentType: type,
+            });
+          if (sent.error)
+            return set({
+              error: "Didn't upload. Tap to remove and try again.",
+            });
           set({ path: slot.path });
         } catch {
           set({ error: "Didn't upload. Tap to remove and try again." });
         }
-      })
+      }),
     );
   }
 
@@ -95,8 +128,14 @@ export function JunkForm() {
 
   async function submit() {
     setError(null);
-    if (what.trim().length < 3) return setError("Tell us what you want removed.");
-    if (!ready.length) return setError(uploading ? "Hang on, your photos are still uploading." : "Add at least one photo of what you want removed.");
+    if (what.trim().length < 3)
+      return setError("Tell us what you want removed.");
+    if (!ready.length)
+      return setError(
+        uploading
+          ? "Hang on, your photos are still uploading."
+          : "Add at least one photo of what you want removed.",
+      );
     if (uploading) return setError("Hang on, your photos are still uploading.");
     let place = picked;
     if (!place && address.trim()) {
@@ -108,13 +147,25 @@ export function JunkForm() {
     }
     if (!place) return setError("Pick your address from the list.");
     setSending(true);
-    const result = await sendJunkRequest({ draftId, name, phone, email, address: place, what, website, test }).catch(() => ({
+    const result = await sendJunkRequest({
+      draftId,
+      name,
+      phone,
+      email,
+      address: place,
+      what,
+      website,
+      test,
+    }).catch(() => ({
       ok: false as const,
       error: "Something went wrong. Please try again, or call (443) 819-1521.",
     }));
     setSending(false);
     if (!result.ok) return setError(result.error);
-    setDone({ status: result.status, link: "link" in result ? result.link : undefined });
+    setDone({
+      status: result.status,
+      link: "link" in result ? result.link : undefined,
+    });
     window.scrollTo({ top: 0 });
   }
 
@@ -123,8 +174,13 @@ export function JunkForm() {
     return (
       <Shell>
         <div className="rounded-2xl bg-white p-6 text-center text-neutral-900 shadow-xl">
-          <CheckCircle2 className="mx-auto h-12 w-12" style={{ color: outside ? "#a3a3a3" : LIME }} />
-          <h2 className="mt-3 text-2xl font-bold">{outside ? "Thanks for reaching out" : "Got it!"}</h2>
+          <CheckCircle2
+            className="mx-auto h-12 w-12"
+            style={{ color: outside ? "#a3a3a3" : LIME }}
+          />
+          <h2 className="mt-3 text-2xl font-bold">
+            {outside ? "Thanks for reaching out" : "Got it!"}
+          </h2>
           <p className="mt-2 text-neutral-600">
             {outside
               ? "We only work in Harford County, so your address is just outside our area. Sorry we can't help this time."
@@ -133,11 +189,18 @@ export function JunkForm() {
                 : "We're putting your price together now. You'll get it by text and email shortly."}
           </p>
           {done.link && (
-            <a href={done.link} className="mt-5 inline-flex h-12 items-center justify-center rounded-full bg-[#0d4f5b] px-6 font-bold text-white">
+            <a
+              href={done.link}
+              className="mt-5 inline-flex h-12 items-center justify-center rounded-full bg-[#0d4f5b] px-6 font-bold text-white"
+            >
               See my price
             </a>
           )}
-          {test && <p className="mt-4 text-xs font-semibold uppercase text-amber-600">Test run: nothing was sent</p>}
+          {test && (
+            <p className="mt-4 text-xs font-semibold uppercase text-amber-600">
+              Test run: nothing was sent
+            </p>
+          )}
         </div>
       </Shell>
     );
@@ -152,7 +215,11 @@ export function JunkForm() {
         }}
         className="space-y-5 rounded-2xl bg-white p-5 text-neutral-900 shadow-xl sm:p-6"
       >
-        {test && <p className="rounded-lg bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-800">Test run: the proposal is built but nothing is sent.</p>}
+        {test && (
+          <p className="rounded-lg bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-800">
+            Test run: the proposal is built but nothing is sent.
+          </p>
+        )}
 
         <div>
           <label htmlFor="what" className="mb-1.5 block text-sm font-bold">
@@ -180,9 +247,19 @@ export function JunkForm() {
                 className="relative aspect-square overflow-hidden rounded-xl bg-neutral-100"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.path ? "" : "opacity-50"}`} />
-                {!p.path && !p.error && <Loader2 className="absolute inset-0 m-auto h-6 w-6 animate-spin text-white" />}
-                {p.error && <span className="absolute inset-x-0 bottom-0 bg-red-600/90 px-1 py-0.5 text-[10px] font-semibold text-white">{p.error}</span>}
+                <img
+                  src={p.preview}
+                  alt=""
+                  className={`h-full w-full object-cover ${p.path ? "" : "opacity-50"}`}
+                />
+                {!p.path && !p.error && (
+                  <Loader2 className="absolute inset-0 m-auto h-6 w-6 animate-spin text-white" />
+                )}
+                {p.error && (
+                  <span className="absolute inset-x-0 bottom-0 bg-red-600/90 px-1 py-0.5 text-[10px] font-semibold text-white">
+                    {p.error}
+                  </span>
+                )}
                 <span className="absolute right-1 top-1 rounded-full bg-black/60 p-0.5 text-white">
                   <X className="h-3.5 w-3.5" />
                 </span>
@@ -195,7 +272,9 @@ export function JunkForm() {
                 className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#0d4f5b]/40 text-[#0d4f5b] hover:bg-[#0d4f5b]/5"
               >
                 <Camera className="h-7 w-7" />
-                <span className="text-xs font-bold">{photos.length ? "Add more" : "Add photos"}</span>
+                <span className="text-xs font-bold">
+                  {photos.length ? "Add more" : "Add photos"}
+                </span>
               </button>
             )}
           </div>
@@ -210,7 +289,9 @@ export function JunkForm() {
               e.target.value = "";
             }}
           />
-          <p className="mt-1.5 text-xs text-neutral-500">A photo of each area is plenty. We price it from these.</p>
+          <p className="mt-1.5 text-xs text-neutral-500">
+            A photo of each area is plenty. We price it from these.
+          </p>
         </div>
 
         <div className="relative">
@@ -251,14 +332,53 @@ export function JunkForm() {
         </div>
 
         <div className="space-y-2.5">
-          <p className="text-sm font-bold">4. Where should we send your price?</p>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" aria-label="Your name" className={field} />
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile phone" type="tel" inputMode="tel" autoComplete="tel" aria-label="Mobile phone" className={field} />
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" inputMode="email" autoComplete="email" aria-label="Email" className={field} />
-          <input value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" name="website" />
+          <p className="text-sm font-bold">
+            4. Where should we send your price?
+          </p>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Your name"
+            autoComplete="name"
+            aria-label="Your name"
+            className={field}
+          />
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="Mobile phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            aria-label="Mobile phone"
+            className={field}
+          />
+          <input
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            aria-label="Email"
+            className={field}
+          />
+          <input
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="hidden"
+            name="website"
+          />
         </div>
 
-        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{error}</p>}
+        {error && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {error}
+          </p>
+        )}
 
         <button
           type="submit"
@@ -268,14 +388,16 @@ export function JunkForm() {
         >
           {sending ? (
             <>
-              <Loader2 className="h-5 w-5 animate-spin" /> Pricing your photos...
+              <Loader2 className="h-5 w-5 animate-spin" /> Pricing your
+              photos...
             </>
           ) : (
             "Get my price"
           )}
         </button>
         <p className="text-center text-xs text-neutral-500">
-          By sending this you agree we can text and email you about your request. Reply STOP anytime.
+          By sending this you agree we can text and email you about your
+          request. Reply STOP anytime.
         </p>
       </form>
     </Shell>
@@ -284,28 +406,43 @@ export function JunkForm() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-lg px-4 pb-10 pt-6">
-      <header className="mb-5 flex items-center gap-3 text-white">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/junk/mark-white.png" alt="" className="h-14 w-14" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xl font-extrabold leading-tight tracking-wide">JS JUNK</p>
-          <p className="text-sm font-bold tracking-[0.3em]" style={{ color: LIME }}>
-            REMOVAL
-          </p>
-        </div>
-        <a href="tel:+14438191521" className="flex h-10 items-center gap-1.5 rounded-full bg-white/10 px-3 text-sm font-semibold text-white">
-          <Phone className="h-4 w-4" /> Call
-        </a>
-      </header>
-      <h1 className="text-3xl font-extrabold leading-tight text-white">Send a photo. Get your price.</h1>
-      <p className="mb-5 mt-2 text-white/80">We do all the lifting, loading and hauling in Harford County. Send a few photos and your price comes by text and email.</p>
-      {children}
-      <ul className="mt-6 grid grid-cols-3 gap-2 text-center text-xs font-semibold text-white/80">
-        <li>Furniture &amp; appliances</li>
-        <li>Garage &amp; basement cleanouts</li>
-        <li>Yard debris &amp; sheds</li>
-      </ul>
-    </main>
+    <div className="min-h-screen w-full" style={{ backgroundColor: "#0d4f5b" }}>
+      <main className="mx-auto w-full max-w-lg px-4 pb-10 pt-6">
+        <header className="mb-5 flex items-center gap-3 text-white">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/junk/mark-white.png" alt="" className="h-14 w-14" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xl font-extrabold leading-tight tracking-wide">
+              JS JUNK
+            </p>
+            <p
+              className="text-sm font-bold tracking-[0.3em]"
+              style={{ color: LIME }}
+            >
+              REMOVAL
+            </p>
+          </div>
+          <a
+            href="tel:+14438191521"
+            className="flex h-10 items-center gap-1.5 rounded-full bg-white/10 px-3 text-sm font-semibold text-white"
+          >
+            <Phone className="h-4 w-4" /> Call
+          </a>
+        </header>
+        <h1 className="text-3xl font-extrabold leading-tight text-white">
+          Send a photo. Get your price.
+        </h1>
+        <p className="mb-5 mt-2 text-white/80">
+          We do all the lifting, loading and hauling in Harford County. Send a
+          few photos and your price comes by text and email.
+        </p>
+        {children}
+        <ul className="mt-6 grid grid-cols-3 gap-2 text-center text-xs font-semibold text-white/80">
+          <li>Furniture &amp; appliances</li>
+          <li>Garage &amp; basement cleanouts</li>
+          <li>Yard debris &amp; sheds</li>
+        </ul>
+      </main>
+    </div>
   );
 }
