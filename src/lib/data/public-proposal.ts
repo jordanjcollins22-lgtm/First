@@ -92,7 +92,7 @@ export async function getProposalByToken(token: string): Promise<PublicProposal 
     ),
     propertyAddress: property.address,
     customerName: customer?.name ?? "",
-    organizationName: customer?.organizations?.name ?? "",
+    organizationName: brandName(proposal, customer?.organizations?.name ?? ""),
   };
 }
 
@@ -175,6 +175,13 @@ async function chainedLookup(token: string): Promise<PublicProposal | null> {
     ),
     propertyAddress: property.address,
     customerName: customer?.name ?? "",
-    organizationName: org?.name ?? "",
+    organizationName: brandName(proposal, org?.name ?? ""),
   };
+}
+
+/** The name a client sees at the top: JS Junk Removal's proposals carry their own brand (options.brand). */
+function brandName(proposal: unknown, orgName: string): string {
+  const options = (proposal as { options?: unknown } | null)?.options;
+  const brand = options && typeof options === "object" ? (options as { brand?: unknown }).brand : null;
+  return brand === "junk" ? "JS Junk Removal" : orgName;
 }

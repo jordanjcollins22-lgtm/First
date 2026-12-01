@@ -133,7 +133,7 @@ async function adSignals(org: string): Promise<LeadSignal[] | "missing"> {
   const admin = createAdminClient() as unknown as SupabaseClient;
   const { data, error } = await admin
     .from("ad_leads")
-    .select("name,phone,email,address,status,ghl_contact_id,customer_id,job_id,created_at,submitted_at,form_name,is_test")
+    .select("name,phone,email,address,status,ghl_contact_id,customer_id,job_id,created_at,submitted_at,form_name,is_test,source")
     .eq("organization_id", org)
     .order("created_at", { ascending: false })
     .limit(1000);
@@ -141,7 +141,7 @@ async function adSignals(org: string): Promise<LeadSignal[] | "missing"> {
   return ((data ?? []) as Row[])
     .filter((a) => !a.is_test && str(a.status) !== "duplicate")
     .map((a) => ({
-      source: "Facebook ad",
+      source: str(a.source) === "junk" ? "Junk removal booking" : "Facebook ad",
       weak: true,
       name: str(a.name) || null,
       phone: str(a.phone) || null,

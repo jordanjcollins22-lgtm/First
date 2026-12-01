@@ -80,7 +80,7 @@ function alertContacts(): string[] {
   return set.length ? set : DEFAULT_ALERT_CONTACTS;
 }
 
-function appBase(): string {
+export function appBase(): string {
   return normalizeBaseUrl(env.appUrl) || "https://app.jslandscapingmd.com";
 }
 
@@ -104,7 +104,7 @@ export async function alertTeam(body: string): Promise<number> {
   return sent;
 }
 
-async function note(db: Db, id: string, patch: Record<string, unknown>, line?: string): Promise<void> {
+export async function note(db: Db, id: string, patch: Record<string, unknown>, line?: string): Promise<void> {
   const update: Record<string, unknown> = { ...patch, updated_at: new Date().toISOString() };
   if (line) {
     const { data } = await db.from("ad_leads").select("log").eq("id", id).maybeSingle();
@@ -116,7 +116,7 @@ async function note(db: Db, id: string, patch: Record<string, unknown>, line?: s
 
 /* ------------------------------------------------------------ sending */
 
-interface SendResult {
+export interface SendResult {
   sms: boolean;
   email: boolean;
   smsError: string | null;
@@ -127,7 +127,7 @@ interface SendResult {
  * Jordan Nov 28). A landline gets the email only: HighLevel marks a number
  * it can't text (Twilio 30006) on the contact.
  */
-async function deliver(contactId: string, msg: Outgoing, hasEmail: boolean): Promise<SendResult> {
+export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "emailSubject" | "emailBody">, hasEmail: boolean): Promise<SendResult> {
   const contact = (await getContactRaw(contactId).catch(() => null)) ?? {};
   const dnd = JSON.stringify((contact as Record<string, unknown>).dndSettings ?? {});
   const landline = /30006|landline/i.test(dnd);
@@ -391,7 +391,7 @@ export interface AdLeadResult {
 }
 
 /** Whether HighLevel has known this person for a while (then no "this is Jace" intro). */
-async function knownBefore(contactId: string | null): Promise<boolean> {
+export async function knownBefore(contactId: string | null): Promise<boolean> {
   if (!contactId) return false;
   const contact = await getContactRaw(contactId).catch(() => null);
   const added = typeof contact?.dateAdded === "string" ? new Date(contact.dateAdded).getTime() : Date.now();
@@ -530,7 +530,7 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
   }
 }
 
-function channels(sent: SendResult): string {
+export function channels(sent: SendResult): string {
   if (sent.sms && sent.email) return "text and email";
   if (sent.sms) return "text";
   if (sent.email) return sent.smsError === "landline" ? "email (landline, no text)" : "email";
@@ -655,6 +655,13 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     }
   }
 
+  // Junk removal (app/junk): the saved answers are about lights and cleanups, so no draft.
+  if (lead.kind === "junk") {
+    const junkLink = lead.proposal_token ? `${appBase()}/proposal/${lead.proposal_token}?preview=1` : null;
+    await alertTeam(`JUNK REMOVAL reply from ${who}: "${body.slice(0, 300)}"\n\nPlease reply by hand.${junkLink ? `\n\nTheir proposal: ${junkLink}` : ""}`);
+    return true;
+  }
+
   const negative = isNegativeReply(body);
   const thread = await threadFor(contactId);
   if (!thread.some((m) => m.from === "them" && m.text === body)) thread.push({ from: "them", text: body });
@@ -736,12 +743,12 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
 async function announceOutcomes(db: Db): Promise<void> {
   const { data } = await db
     .from("ad_leads")
-    .select("id, name, job_id, proposal_token, price_cents, status, accepted_notified_at, paid_notified_at, address")
+    .select("id, name, kind, job_id, proposal_token, price_cents, status, accepted_notified_at, paid_notified_at, address")
     .eq("organization_id", JS_ORG_ID)
     .in("status", ["proposal_sent", "accepted"])
     .not("job_id", "is", null)
     .gte("created_at", new Date(Date.now() - 45 * 86_400_000).toISOString());
-  for (const lead of (data ?? []) as { id: string; name: string | null; job_id: string; proposal_token: string | null; price_cents: number | null; status: string; accepted_notified_at: string | null; paid_notified_at: string | null; address: string | null }[]) {
+  for (const lead of (data ?? []) as { id: string; name: string | null; kind: string | null; job_id: string; proposal_token: string | null; price_cents: number | null; status: string; accepted_notified_at: string | null; paid_notified_at: string | null; address: string | null }[]) {
     const { data: proposal } = await db.from("job_proposals").select("status, paid_at, total_cost").eq("job_id", lead.job_id).maybeSingle();
     const p = proposal as { status: string; paid_at: string | null; total_cost: number | null } | null;
     if (!p) continue;
@@ -755,7 +762,7 @@ async function announceOutcomes(db: Db): Promise<void> {
     }
     if (paid && !lead.paid_notified_at) {
       await db.from("ad_leads").update({ status: "paid", paid_notified_at: new Date().toISOString() }).eq("id", lead.id);
-      await alertTeam(`PAID: ${who} paid ${amount}. Order their lights and put them on the schedule.\n\n${appBase()}/jobs/${lead.job_id}`);
+      await alertTeam(`PAID: ${who} paid ${amount}. ${lead.kind === "junk" ? "Junk removal: put them on the schedule." : lead.kind === "lights" ? "Order their lights and put them on the schedule." : "Put them on the schedule."}\n\n${appBase()}/jobs/${lead.job_id}`);
     }
     if (p.status === "declined" && lead.status === "proposal_sent") {
       await db.from("ad_leads").update({ status: "not_interested", updated_at: new Date().toISOString() }).eq("id", lead.id);
