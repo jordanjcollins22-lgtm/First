@@ -70,7 +70,7 @@ const A = {
   agentMap: { label: "Agent map", glyph: "map", color: "teal", what: "The 8 departments and what each agent did today.", go: soon },
   payments: { label: "Payments", glyph: "payout", color: "forest", what: "Payments in, payout requests to approve and mark sent.", go: { page: "/admin/payments" } },
   hiring: { label: "Hiring", glyph: "people", color: "plum", what: "New applicants, interviews and check-ins due.", go: { page: "/admin/hiring" } },
-  salesApp: { label: "Sales", glyph: "pin", color: "teal", what: "Every lead and whether they are on the calendar; evaluations to book, go and price; proposals to send and follow up; projects closed.", go: { page: "/sales" } },
+  salesApp: { label: "Sales", glyph: "pin", color: "teal", what: "Leads (most action first, and whether each is on the calendar), evaluations to price, book and go, and proposals to send and follow up, with closed projects at the bottom.", go: { page: "/sales" } },
   scheduleApp: { label: "Schedule", glyph: "cal", color: "sky", what: "Today (route map, the job list and clock in), the calendar with the wait list, and history: crew jobs, site visits and interviews.", go: { page: "/schedule" } },
   ownerToday: { label: "My day", glyph: "clock", color: "lime", what: "Your jobs today in order, with crew maps.", go: { page: "/me/full?role=technician&app=s-today" } },
   ownerAllJobs: { label: "All jobs", glyph: "truck", color: "teal", what: "Every job on today, crew by crew.", go: { page: "/me/full?role=technician&app=s-all-jobs-today" } },

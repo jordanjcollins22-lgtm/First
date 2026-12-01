@@ -12,11 +12,12 @@ import { meScreenFor } from "@/lib/me-screen";
 
 export const dynamic = "force-dynamic";
 
+// Three tabs (Jordan, Dec 1): Leads, Evaluations, Proposals. Closed projects
+// need no action, so they sit at the bottom of Proposals.
 const TABS = [
-  { key: "leads", label: "Leads", card: "s-every-lead" },
-  { key: "evaluations", label: "Evaluations", card: "s-evaluations" },
-  { key: "proposals", label: "Proposals", card: "s-proposals" },
-  { key: "closed", label: "Closed", card: "s-closed-projects" },
+  { key: "leads", label: "Leads", cards: ["s-every-lead"] },
+  { key: "evaluations", label: "Evaluations", cards: ["s-evaluations"] },
+  { key: "proposals", label: "Proposals", cards: ["s-proposals", "s-closed-projects"] },
 ] as const;
 
 /**
@@ -30,7 +31,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login?next=/sales");
   const { tab: asked } = await searchParams;
-  const tab = TABS.find((t) => t.key === asked) ?? TABS[0];
+  const tab = TABS.find((t) => t.key === (asked === "closed" ? "proposals" : asked)) ?? TABS[0];
   const screen = meScreenFor(profile, "account-manager");
   if (screen !== "account-manager") {
     return (
@@ -44,8 +45,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="vx-only vx-with-tabs">
-      <style>{`.vx-only .vx-screen > :not(#${tab.card}) { display: none; }`}</style>
-      <OnlyApp id={tab.card} home="/me" />
+      <style>{`.vx-only .vx-screen > :not(${tab.cards.map((c) => `#${c}`).join(", ")}) { display: none; }`}</style>
+      <OnlyApp id={tab.cards[0]} home="/me" />
       {tab.key === "leads" ? <EveryLead organizationId={profile.organization_id} /> : <AccountManagerPhone profile={profile} />}
       <div className="vx-app vx-tabs-wrap">
         <nav className="vx-tabs is-fixed" aria-label="Sales">
@@ -69,7 +70,7 @@ async function EveryLead({ organizationId }: { organizationId: string }) {
       <Card title="Every lead" right={`${leads.length}`}>
         <Sm>
           From the app (booked online, by phone, added by hand), Facebook ad forms, leads that texted in, and HighLevel&apos;s open opportunities. One row
-          a person. Booked ones are first, soonest first.
+          a person. The ones that need action soonest are at the top; no action at the bottom.
         </Sm>
         {missing.length > 0 && <Sm>Couldn&apos;t read just now: {missing.join(", ")}.</Sm>}
         <LeadsList leads={leads} ghlLocationId={ghlLocationId} today={dateKeyIn(now)} />

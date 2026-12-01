@@ -7,9 +7,16 @@
 
 import { isTestLead } from "@/lib/am-home";
 
-export type LeadStage = "lost" | "new" | "visit" | "proposal" | "sold";
+export type LeadStage = "lost" | "new" | "visit" | "proposal" | "sold" | "done";
 
-const STAGE_RANK: Record<LeadStage, number> = { lost: 0, new: 1, visit: 2, proposal: 3, sold: 4 };
+const STAGE_RANK: Record<LeadStage, number> = {
+  lost: 0,
+  new: 1,
+  visit: 2,
+  proposal: 3,
+  sold: 4,
+  done: 5,
+};
 
 export const STAGE_LABEL: Record<LeadStage, string> = {
   lost: "Said no",
@@ -17,6 +24,7 @@ export const STAGE_LABEL: Record<LeadStage, string> = {
   visit: "Visit booked",
   proposal: "Proposal sent",
   sold: "Sold",
+  done: "Job done",
 };
 
 export interface LeadBooking {
@@ -93,21 +101,46 @@ function nameless(phone: string | null, email: string | null): string {
 /** The day a booking falls on in Maryland, for comparing with today. */
 export function bookingDay(b: LeadBooking): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(b.at)) return b.at;
-  return new Date(b.at).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  return new Date(b.at).toLocaleDateString("en-CA", {
+    timeZone: "America/New_York",
+  });
 }
 
 /**
- * Folds the signals into one lead per person. Booked leads with a date
- * coming up are first, soonest first; then everyone else, newest first.
+ * How soon a lead needs someone to act, smallest first (Jordan, Dec 1: the
+ * ones that need the most action, soonest, at the top; no action at the
+ * bottom). 0 a visit today, 1 nobody has booked them yet, 2 a proposal is out
+ * waiting on an answer, 3 a visit coming up, 4 sold with no crew day yet,
+ * 5 sold and on the calendar or already done, 6 said no.
+ */
+export function actionRank(
+  l: Pick<Lead, "stage" | "next">,
+  today: string,
+): number {
+  if (l.next && l.next.kind === "visit" && bookingDay(l.next) === today)
+    return 0;
+  if (l.stage === "lost") return 6;
+  if (l.stage === "done") return 5;
+  if (l.stage === "sold") return l.next ? 5 : 4;
+  if (l.stage === "proposal") return 2;
+  if (l.next) return 3;
+  return 1;
+}
+
+/**
+ * Folds the signals into one lead per person, the ones that need action
+ * soonest first (see actionRank).
  */
 export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
   // Union-find over the shared keys.
   const parent = signals.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const find = (i: number): number =>
+    parent[i] === i ? i : (parent[i] = find(parent[i]));
   const owner = new Map<string, number>();
   signals.forEach((s, i) => {
     const keys = keysOf(s);
-    if (keys.length === 0) keys.push(`n:${(s.name ?? "").trim().toLowerCase() || i}`);
+    if (keys.length === 0)
+      keys.push(`n:${(s.name ?? "").trim().toLowerCase() || i}`);
     for (const k of keys) {
       const o = owner.get(k);
       if (o == null) owner.set(k, i);
@@ -122,7 +155,9 @@ export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
 
   const leads: Lead[] = [];
   for (const [root, group] of groups) {
-    const first = <T,>(pick: (s: LeadSignal) => T | null | undefined): T | null => {
+    const first = <T>(
+      pick: (s: LeadSignal) => T | null | undefined,
+    ): T | null => {
       for (const s of group) {
         const v = pick(s);
         if (v != null && v !== "") return v;
@@ -149,19 +184,35 @@ export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
       }
     bookings.sort((a, b) => a.at.localeCompare(b.at));
     const next = bookings.find((b) => bookingDay(b) >= today) ?? null;
-    const last = next ? null : ([...bookings].reverse().find((b) => bookingDay(b) < today) ?? null);
+    const last = next
+      ? null
+      : ([...bookings].reverse().find((b) => bookingDay(b) < today) ?? null);
     // A visit on the calendar is further along than a bare "new".
-    if (next && next.kind === "visit" && STAGE_RANK[stage] < STAGE_RANK.visit) stage = "visit";
+    if (next && next.kind === "visit" && STAGE_RANK[stage] < STAGE_RANK.visit)
+      stage = "visit";
     leads.push({
       key: String(root),
-      name: first((s) => s.name?.trim()) ?? nameless(first((s) => s.phone), first((s) => s.email)),
+      name:
+        first((s) => s.name?.trim()) ??
+        nameless(
+          first((s) => s.phone),
+          first((s) => s.email),
+        ),
       phone: first((s) => s.phone),
       email: first((s) => s.email),
       address: first((s) => s.address),
-      cameIn: group.map((s) => s.cameIn).filter(Boolean).sort()[0] ?? "",
+      cameIn:
+        group
+          .map((s) => s.cameIn)
+          .filter(Boolean)
+          .sort()[0] ?? "",
       sources: [...new Set(group.map((s) => s.source))],
       stage,
-      notes: [...new Set(group.map((s) => s.note).filter((n): n is string => Boolean(n)))],
+      notes: [
+        ...new Set(
+          group.map((s) => s.note).filter((n): n is string => Boolean(n)),
+        ),
+      ],
       next,
       last,
       href: first((s) => s.href),
@@ -169,9 +220,12 @@ export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
     });
   }
   return leads.sort((a, b) => {
+    const r = actionRank(a, today) - actionRank(b, today);
+    if (r) return r;
+    // Within a group: the soonest booking first; else new leads newest first
+    // (speed to lead) and proposals longest-waiting first.
     if (a.next && b.next) return a.next.at.localeCompare(b.next.at);
-    if (a.next) return -1;
-    if (b.next) return 1;
+    if (a.stage === "proposal") return a.cameIn.localeCompare(b.cameIn);
     return b.cameIn.localeCompare(a.cameIn);
   });
 }
@@ -186,7 +240,8 @@ const SOURCE_NAMES: Record<string, string> = {
   "booked by phone": "Booked by phone",
   quickbooks: "QuickBooks",
 };
-const sourceName = (raw: string) => SOURCE_NAMES[raw.trim().toLowerCase()] ?? (raw.trim() || "In the app");
+const sourceName = (raw: string) =>
+  SOURCE_NAMES[raw.trim().toLowerCase()] ?? (raw.trim() || "In the app");
 
 /** A job row (with property.customer joined) as a lead, or null for a test, business or cancelled one. */
 export function jobSignal(j: Row): LeadSignal | null {
@@ -196,20 +251,41 @@ export function jobSignal(j: Row): LeadSignal | null {
   const status = str(j.status);
   if (status === "cancelled" || j.cancelled_at) return null;
   if (["business", "subcontractor"].includes(str(c.contact_type))) return null;
-  if (isTestLead({ customerName: name, email: str(c.email) || null, jobName: str(j.name) || null })) return null;
-  const visitOn = Boolean(j.evaluation_date) && !["cancelled", "no_show"].includes(str(j.evaluation_status));
+  if (
+    isTestLead({
+      customerName: name,
+      email: str(c.email) || null,
+      jobName: str(j.name) || null,
+    })
+  )
+    return null;
+  const visitOn =
+    Boolean(j.evaluation_date) &&
+    !["cancelled", "no_show"].includes(str(j.evaluation_status));
   const stage: LeadStage = j.declined_at
     ? "lost"
-    : ["approved", "in_progress", "completed"].includes(status)
-      ? "sold"
-      : status === "quoted"
-        ? "proposal"
-        : visitOn
-          ? "visit"
-          : "new";
+    : status === "completed"
+      ? "done"
+      : ["approved", "in_progress"].includes(status)
+        ? "sold"
+        : status === "quoted"
+          ? "proposal"
+          : visitOn
+            ? "visit"
+            : "new";
   const bookings: LeadBooking[] = [];
-  if (visitOn) bookings.push({ at: str(j.evaluation_date), kind: "visit", what: "Site visit" });
-  if (j.project_start_date && stage === "sold") bookings.push({ at: str(j.project_start_date).slice(0, 10), kind: "work", what: str(j.name) || "Crew work day" });
+  if (visitOn)
+    bookings.push({
+      at: str(j.evaluation_date),
+      kind: "visit",
+      what: "Site visit",
+    });
+  if (j.project_start_date && stage === "sold")
+    bookings.push({
+      at: str(j.project_start_date).slice(0, 10),
+      kind: "work",
+      what: str(j.name) || "Crew work day",
+    });
   return {
     source: sourceName(str(c.source)),
     name,

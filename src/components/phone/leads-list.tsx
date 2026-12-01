@@ -3,7 +3,18 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { STAGE_LABEL, bookingDay, type Lead, type LeadBooking } from "@/lib/all-leads";
+import { STAGE_LABEL, actionRank, bookingDay, type Lead, type LeadBooking } from "@/lib/all-leads";
+
+/** The heading over each group, most action first. */
+const GROUPS = [
+  "Visit today",
+  "Book a visit",
+  "Proposal out, follow up",
+  "Visit coming up",
+  "Sold, needs a crew day",
+  "Sold and scheduled, or done",
+  "Said no",
+];
 
 const TZ = "America/New_York";
 
@@ -21,7 +32,8 @@ const cameIn = (iso: string) =>
 type Show = "all" | "booked" | "waiting";
 
 /**
- * Every lead, one row each: who, whether they're on the calendar (and
+ * Every lead, one row each, grouped by how soon they need someone to act
+ * (most first, no action last): who, whether they're on the calendar (and
  * when), where they came from and how far along. Search by name, phone or
  * address; the chips narrow to booked or not booked yet.
  */
@@ -34,14 +46,14 @@ export function LeadsList({ leads, ghlLocationId, today }: { leads: Lead[]; ghlL
     const digits = q.replace(/\D/g, "");
     return leads.filter((l) => {
       if (show === "booked" && !l.next) return false;
-      if (show === "waiting" && (l.next || l.stage === "sold" || l.stage === "lost")) return false;
+      if (show === "waiting" && (l.next || l.stage === "sold" || l.stage === "done" || l.stage === "lost")) return false;
       if (!words.length) return true;
       const hay = `${l.name} ${l.address ?? ""} ${l.email ?? ""} ${l.sources.join(" ")}`.toLowerCase();
       if (digits.length >= 3 && (l.phone ?? "").replace(/\D/g, "").includes(digits)) return true;
       return words.every((w) => hay.includes(w));
     });
   }, [leads, q, show]);
-  const waiting = leads.filter((l) => !l.next && l.stage !== "sold" && l.stage !== "lost").length;
+  const waiting = leads.filter((l) => !l.next && l.stage !== "sold" && l.stage !== "done" && l.stage !== "lost").length;
 
   return (
     <div className="vx-leads">
@@ -62,7 +74,9 @@ export function LeadsList({ leads, ghlLocationId, today }: { leads: Lead[]; ghlL
       {rows.length === 0 ? (
         <p className="vx-cal-empty">No leads match.</p>
       ) : (
-        rows.map((l) => {
+        rows.map((l, i) => {
+          const rank = actionRank(l, today);
+          const heading = i === 0 || actionRank(rows[i - 1], today) !== rank ? GROUPS[rank] : null;
           const tel = (l.phone ?? "").replace(/[^\d+]/g, "");
           const ghl = !l.href && l.ghlContactId && ghlLocationId ? `https://app.gohighlevel.com/v2/location/${ghlLocationId}/contacts/detail/${l.ghlContactId}` : null;
           const name = l.href ? (
@@ -75,7 +89,9 @@ export function LeadsList({ leads, ghlLocationId, today }: { leads: Lead[]; ghlL
             l.name
           );
           return (
-            <div key={l.key} className="vx-lead">
+            <div key={l.key}>
+              {heading && <h4 className="vx-leads-h">{heading} · {rows.filter((r) => actionRank(r, today) === rank).length}</h4>}
+            <div className="vx-lead">
               <div className="vx-lead-top">
                 <b className="vx-lead-name">{name}</b>
                 {tel && (
@@ -90,21 +106,24 @@ export function LeadsList({ leads, ghlLocationId, today }: { leads: Lead[]; ghlL
                 </div>
               ) : (
                 <div className="vx-lead-cal is-none">
-                  {l.stage === "sold"
+                  {l.stage === "done"
+                    ? "Job done"
+                    : l.stage === "sold"
                     ? "Not on the calendar: on the wait list (sold, no crew day yet)"
-                    : l.stage === "new"
+                    : l.stage === "new" || l.stage === "visit"
                       ? "Not on the calendar: evaluation to book"
                       : "Not on the calendar"}
                   {l.last ? ` (last: ${when(l.last)} · ${l.last.what})` : ""}
                 </div>
               )}
               <div className="vx-lead-meta">
-                <span className={`vx-lead-stage is-${l.stage}`}>{STAGE_LABEL[l.stage]}</span>
+                <span className={`vx-lead-stage is-${l.stage}`}>{l.stage === "visit" && !l.next ? "Visit date passed" : STAGE_LABEL[l.stage]}</span>
                 {l.notes.length > 0 && <span>{l.notes.join(" · ")}</span>}
                 <span>{l.sources.join(" + ")}</span>
                 {l.cameIn && <span>came in {cameIn(l.cameIn)}</span>}
               </div>
               {l.address && <div className="vx-lead-addr">{l.address}</div>}
+            </div>
             </div>
           );
         })

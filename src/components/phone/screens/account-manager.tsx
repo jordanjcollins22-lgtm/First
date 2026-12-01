@@ -362,7 +362,22 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
         ) : (
           <Row a="No visits today" />
         )}
-        <Sub title="To book" sum={toBook.length} open={toBook.length > 0 && evals.today.length === 0}>
+        <Sub title="Visited, to price" sum={evals.toWriteUp.length} open={evals.toWriteUp.length > 0}>
+          {evals.toWriteUp.length ? (
+            evals.toWriteUp.map((v) => (
+              <div key={v.id}>
+                <Row a={`${shortDay(dateKeyIn(new Date(v.evaluationDate)))} · ${v.name}`} b={v.what} href={`/jobs/${v.id}`} />
+                <div className="vx-2b">
+                  <EstimateButton jobId={v.id} label="Price it on the map" />
+                  <FinishVisit jobId={v.id} />
+                </div>
+              </div>
+            ))
+          ) : (
+            <Row a="Nothing waiting" />
+          )}
+        </Sub>
+        <Sub title="To book" sum={toBook.length} open={toBook.length > 0}>
           {toBook.length ? (
             toBook.map((l) => (
               <div key={l.jobId}>
@@ -384,21 +399,6 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
             ))
           ) : (
             <Row a="None booked" />
-          )}
-        </Sub>
-        <Sub title="Visited, to price" sum={evals.toWriteUp.length}>
-          {evals.toWriteUp.length ? (
-            evals.toWriteUp.map((v) => (
-              <div key={v.id}>
-                <Row a={`${shortDay(dateKeyIn(new Date(v.evaluationDate)))} · ${v.name}`} b={v.what} href={`/jobs/${v.id}`} />
-                <div className="vx-2b">
-                  <EstimateButton jobId={v.id} label="Price it on the map" />
-                  <FinishVisit jobId={v.id} />
-                </div>
-              </div>
-            ))
-          ) : (
-            <Row a="Nothing waiting" />
           )}
         </Sub>
       </Card>
