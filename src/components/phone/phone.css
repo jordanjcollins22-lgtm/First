@@ -189,3 +189,28 @@
 .vx-app .vx-month-nav b{font:800 18px var(--display)}
 .vx-app .vx-cal-day.is-out{visibility:hidden}
 .vx-app .vx-leads-h{margin:14px 0 0;font:800 16px var(--display);border-bottom:2px solid var(--line);padding-bottom:4px}
+/* Sales > Leads: the whole journey and call notes (Dec 1). */
+.vx-app .vx-journey{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:4px 0 8px}
+.vx-app .vx-journey-step{display:flex;align-items:center;gap:8px;text-align:left;padding:7px 9px;border:2px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);font:600 13px var(--body);line-height:1.2}
+.vx-app .vx-journey-step b{font:800 18px var(--display);min-width:24px;color:var(--teal)}
+.vx-app .vx-journey-step.is-lost b{color:#b91c1c}
+.vx-app .vx-journey-step.on{border-color:var(--fg);background:var(--fg);color:var(--bg)}
+.vx-app .vx-journey-step.on b{color:var(--bg)}
+.vx-app .vx-journey-clear{align-self:flex-start;font:700 13px var(--body);color:var(--teal);background:none;border:0;padding:0 0 6px;text-decoration:underline}
+.vx-app .vx-lead-call{display:flex;flex-direction:column;gap:2px;font-size:14px;background:var(--bg);border-left:3px solid var(--teal);padding:4px 8px;border-radius:4px}
+.vx-app .vx-lead-call.is-due{border-left-color:#c2410c}
+.vx-app .vx-lead-call small{color:var(--muted)}
+.vx-app .vx-lead-stage.is-happy,.vx-app .vx-lead-stage.is-paid,.vx-app .vx-lead-stage.is-scheduled,.vx-app .vx-lead-stage.is-working,.vx-app .vx-lead-stage.is-won{color:var(--teal)}
+.vx-app .vx-lead-log{align-self:flex-start;font:600 13px var(--body);color:var(--teal);background:none;border:0;padding:2px 0;text-decoration:underline}
+.vx-app .vx-calllog{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:10px;border:2px solid var(--teal);border-radius:10px;background:var(--surface)}
+.vx-app .vx-calllog.is-saved{font-weight:700;color:var(--teal)}
+.vx-app .vx-calllog-outcomes{display:flex;flex-wrap:wrap;gap:6px}
+.vx-app .vx-calllog-outcomes button,.vx-app .vx-calllog-buttons button{font:700 14px var(--body);padding:7px 11px;border-radius:999px;border:2px solid var(--line);background:var(--surface);color:var(--fg)}
+.vx-app .vx-calllog-outcomes button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.vx-app .vx-calllog textarea{width:100%;font:500 16px var(--body);padding:8px;border:2px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg)}
+.vx-app .vx-calllog-day{font:600 14px var(--body)}
+.vx-app .vx-calllog-day input{font:600 15px var(--body);margin-left:6px;padding:4px;border:2px solid var(--line);border-radius:6px}
+.vx-app .vx-calllog-buttons{display:flex;gap:6px;flex-wrap:wrap}
+.vx-app .vx-calllog-buttons .vx-calllog-save{background:var(--teal);border-color:var(--teal);color:#fff}
+.vx-app .vx-calllog-buttons .vx-calllog-talk.on{background:#c2410c;border-color:#c2410c;color:#fff}
+.vx-app .vx-calllog-error{color:#b91c1c;font:600 14px var(--body)}
