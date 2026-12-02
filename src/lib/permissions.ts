@@ -129,6 +129,10 @@ export const UNGOVERNED_ROUTES: Record<string, string> = {
   "/admin/hiring/[id]":
     "One applicant, opened from the Hiring list. Checks the hiring tab itself, and its actions check it again " +
     "before rating, moving or emailing anyone.",
+  "/admin/automations":
+    "Every automation and everyone who went through it. Owner only: checks the signed-in account is an admin itself " +
+    "(not a tab, so viewing as somebody never hides or opens it), then reads with the service key.",
+  "/admin/automations/[id]": "One automation from the Automations page, gated the same way: the signed-in account must be an admin.",
   "/login": "Sign-in page, nobody is signed in yet, so there are no roles to check.",
   "/admin/view-as":
     "See the app as another team member. Gated on the account actually signed in being an admin, " +
