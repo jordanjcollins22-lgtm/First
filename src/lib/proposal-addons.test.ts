@@ -199,3 +199,14 @@ describe("standard prices", () => {
     expect(standardAreas([{ addons: [lights] }, null])).toBeNull();
   });
 });
+
+describe("add-on pictures", () => {
+  it("keeps an https picture and drops anything else", () => {
+    const withPic = readAddons({ addons: [{ ...lights, imageUrl: "https://example.com/canes.jpg" }] });
+    expect(withPic[0].imageUrl).toBe("https://example.com/canes.jpg");
+    const bad = readAddons({ addons: [{ ...lights, imageUrl: "javascript:alert(1)" }] });
+    expect(bad[0].imageUrl).toBeUndefined();
+    const plain = readAddons({ addons: [lights] });
+    expect(plain[0].imageUrl).toBeUndefined();
+  });
+});

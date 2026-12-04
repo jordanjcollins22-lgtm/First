@@ -719,14 +719,17 @@ export async function saveProposalAddon(
     return { ok: false, error: "The client already answered this proposal, so it can't change now." };
   }
 
+  const existing = readAddons(current.options);
   let next: ProposalAddon | null = null;
   if (form) {
     const made = addonFromForm({ key, ...form });
     if (typeof made === "string") return { ok: false, error: made };
+    // The form has no picture field, so a picture already on this add-on stays.
+    const imageUrl = existing.find((a) => a.key === key)?.imageUrl;
     // Stamped so the newest saved prices become the standard on the next proposal.
-    next = { ...made, savedAt: new Date().toISOString() };
+    next = { ...made, ...(imageUrl ? { imageUrl } : {}), savedAt: new Date().toISOString() };
   }
-  const options = withAddons(current.options, setAddon(readAddons(current.options), key, next));
+  const options = withAddons(current.options, setAddon(existing, key, next));
 
   const { error } = await supabase
     .from("job_proposals")

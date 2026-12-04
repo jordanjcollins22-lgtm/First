@@ -53,6 +53,11 @@ export interface ProposalAddon {
   takedown: AddonTakedown | null;
   /** Anything else the client should know. */
   note: string;
+  /**
+   * A picture of what this add-on looks like on their property, shown beside
+   * it so the client sees what they are ticking. Only https links are kept.
+   */
+  imageUrl?: string;
   /** When the account manager last saved it; the newest one sets the standard prices. */
   savedAt?: string;
   /** Set when the client accepted with it ticked. */
@@ -97,6 +102,12 @@ const sumAreas = (areas: AddonArea[]) => areas.reduce((sum, a) => sum + a.priceC
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
+/** An https link, or "" for anything else, so a bad value never reaches an img tag. */
+const httpsUrl = (v: unknown) => {
+  const s = text(v);
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : "";
+};
+
 /** The add-ons on a proposal. Anything malformed is dropped, never a reason to break the page. */
 export function readAddons(rawOptions: unknown): ProposalAddon[] {
   if (!rawOptions || typeof rawOptions !== "object") return [];
@@ -122,6 +133,7 @@ export function readAddons(rawOptions: unknown): ProposalAddon[] {
       lights: r.lights === "ours" || r.lights === "theirs" ? r.lights : null,
       takedown: r.takedown === "included" || r.takedown === "not_included" ? r.takedown : null,
       note: text(r.note),
+      ...(httpsUrl(r.imageUrl) ? { imageUrl: httpsUrl(r.imageUrl) } : {}),
       ...(text(r.savedAt) ? { savedAt: text(r.savedAt) } : {}),
       ...(r.chosen === true ? { chosen: true } : {}),
     });
