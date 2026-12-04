@@ -169,23 +169,27 @@ export function BookingWizard({
   const [locating, setLocating] = useState(false);
   const visitIdRef = useRef<string | null>(null);
   const visitRecordedRef = useRef(false);
+  const [visitReady, setVisitReady] = useState(false);
   useEffect(() => {
     if (visitRecordedRef.current || preview || test) return;
     visitRecordedRef.current = true;
     recordBookingVisit({ organizationId, variant, referralCode, linkRef })
       .then((r) => {
         visitIdRef.current = r.visitId;
+        setVisitReady(Boolean(r.visitId));
       })
       .catch(() => {});
   }, [organizationId, variant, referralCode, linkRef, preview, test]);
 
-  // Reaching the details page, once, for the admin Funnel page.
+  // Reaching the details page, once, for the owner's Funnels page. Waits for
+  // the visit to be written: from the front page the address is already in,
+  // so the details page is up before the visit's id comes back.
   const detailsRecordedRef = useRef(false);
   useEffect(() => {
-    if (step !== 1 || preview || detailsRecordedRef.current || !visitIdRef.current) return;
+    if (step !== 1 || preview || detailsRecordedRef.current || !visitReady || !visitIdRef.current) return;
     detailsRecordedRef.current = true;
     void recordDetailsShown(visitIdRef.current).catch(() => {});
-  }, [step, preview]);
+  }, [step, preview, visitReady]);
 
   // The ad they came from, if any. Kept for the tab, because a landing page
   // can send them here without the click id on the address.
