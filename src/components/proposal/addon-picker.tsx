@@ -36,6 +36,15 @@ export function AddonPicker({
   );
 }
 
+/** The add-on's picture, when it has one: what it will look like on their property. */
+function AddonImage({ addon }: { addon: ProposalAddon }) {
+  if (!addon.imageUrl) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={addon.imageUrl} alt={`${addon.name} on your property`} loading="lazy" className="mb-2 w-full rounded-xl border object-cover" />
+  );
+}
+
 type Props = { addon: ProposalAddon; selected: string[]; onToggle: (key: string) => void; locked: boolean };
 
 function Tick({ id, on, locked, onToggle, className, children }: { id: string; on: boolean; locked: boolean; onToggle: (key: string) => void; className: string; children: ReactNode }) {
@@ -65,6 +74,7 @@ function WholeAddon({ addon, selected, onToggle, locked }: Props) {
       onToggle={onToggle}
       className={cn("flex w-full items-start gap-3 rounded-2xl border p-4 text-left", on ? "border-primary bg-primary/5" : "border-border")}
     >
+      <AddonImage addon={addon} />
       <div className="flex items-baseline justify-between gap-2">
         <p className="font-semibold">{addon.name}</p>
         <p className="shrink-0 font-semibold text-primary">+{dollars(addon.priceCents)}</p>
@@ -90,6 +100,7 @@ function AreaAddon({ addon, selected, onToggle, locked }: Props) {
   const lines = addonLines({ ...addon, decorate: "", areas: undefined });
   return (
     <div className={cn("flex flex-col gap-2 rounded-2xl border p-4", picked.length ? "border-primary bg-primary/5" : "border-border")}>
+      <AddonImage addon={addon} />
       <div className="flex items-baseline justify-between gap-2">
         <p className="font-semibold">{addon.name}</p>
         {picked.length > 0 && <p className="shrink-0 font-semibold text-primary">+{dollars(pickedCents)}</p>}

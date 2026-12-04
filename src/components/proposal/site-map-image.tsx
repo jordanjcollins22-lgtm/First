@@ -23,6 +23,7 @@ export function SiteMapImage({
   dimSurroundings = false,
   onZoneClick,
   showLegend = true,
+  layers = [],
   className,
 }: {
   imagePath: string;
@@ -57,6 +58,12 @@ export function SiteMapImage({
    * satellite photo into the only lit part of the picture, which is what a
    * crew need glancing at a phone in sunlight. */
   dimSurroundings?: boolean;
+  /**
+   * See-through pictures the same size as the photo, drawn over it in order
+   * with the same placement: the add-ons the client has ticked, so the photo
+   * shows everything they picked together.
+   */
+  layers?: string[];
   className?: string;
 }) {
   // The original, at its own resolution, and deliberately not a resized copy.
@@ -160,6 +167,9 @@ export function SiteMapImage({
 
         <g transform={`translate(${transform.x} ${transform.y}) rotate(${transform.rotation})`}>
           <image href={url} x={-w / 2} y={-h / 2} width={w} height={h} preserveAspectRatio="none" />
+          {layers.map((layer) => (
+            <image key={layer} href={layer} x={-w / 2} y={-h / 2} width={w} height={h} preserveAspectRatio="none" />
+          ))}
         </g>
 
         {dimSurroundings && (
