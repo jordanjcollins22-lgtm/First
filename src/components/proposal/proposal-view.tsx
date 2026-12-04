@@ -41,7 +41,7 @@ import { payPath, PREVIEW_BLOCKED } from "@/lib/proposal-flow";
 import { readOptions } from "@/lib/proposal-options";
 import { OptionCards } from "@/components/proposal/option-cards";
 import { AddonPicker } from "@/components/proposal/addon-picker";
-import { addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
+import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
 import { RenderingGallery } from "@/components/proposal/rendering-gallery";
 import { MhicContractBlock } from "@/components/proposal/mhic-contract-block";
 import type { MhicBlock } from "@/lib/data/mhic-contract";
@@ -232,6 +232,8 @@ function ProposalBody({
             imagePath={proposal.site_image_path}
             transform={proposal.site_image_transform}
             zones={proposal.scope_snapshot}
+            // What they have ticked below is drawn on their photo as they tick it.
+            layers={addonLayers(addons, addonKeys, status !== "sent" && status !== "needs_approval")}
           />
         </Watched>
       )}

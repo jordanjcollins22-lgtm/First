@@ -58,6 +58,13 @@ export interface ProposalAddon {
    * it so the client sees what they are ticking. Only https links are kept.
    */
   imageUrl?: string;
+  /**
+   * A see-through picture (PNG) of just this add-on, the same size as the
+   * proposal's main property picture. When the client ticks the add-on it is
+   * laid over that picture, so the top of the page shows everything they
+   * picked together. Only https links are kept.
+   */
+  layerUrl?: string;
   /** When the account manager last saved it; the newest one sets the standard prices. */
   savedAt?: string;
   /** Set when the client accepted with it ticked. */
@@ -134,6 +141,7 @@ export function readAddons(rawOptions: unknown): ProposalAddon[] {
       takedown: r.takedown === "included" || r.takedown === "not_included" ? r.takedown : null,
       note: text(r.note),
       ...(httpsUrl(r.imageUrl) ? { imageUrl: httpsUrl(r.imageUrl) } : {}),
+      ...(httpsUrl(r.layerUrl) ? { layerUrl: httpsUrl(r.layerUrl) } : {}),
       ...(text(r.savedAt) ? { savedAt: text(r.savedAt) } : {}),
       ...(r.chosen === true ? { chosen: true } : {}),
     });
@@ -209,6 +217,19 @@ export function pickAddons(addons: ProposalAddon[], keys: readonly string[] | nu
 export function chosenCents(addon: ProposalAddon): number {
   if (!addon.areas) return addon.chosen ? addon.priceCents : 0;
   return sumAreas(addon.areas.filter((a) => a.chosen));
+}
+
+/**
+ * The see-through pictures to lay over the main property picture, in the
+ * add-ons' order: every add-on (or any of its areas) the client has ticked
+ * in `keys`, or, once answered, every one they chose.
+ */
+export function addonLayers(addons: ProposalAddon[], keys: readonly string[] | null | undefined, answered = false): string[] {
+  const want = new Set(keys ?? []);
+  return addons
+    .filter((a) => a.layerUrl)
+    .filter((a) => (answered ? a.chosen : want.has(a.key) || (a.areas ?? []).some((x) => want.has(areaPick(a.key, x.key)))))
+    .map((a) => a.layerUrl as string);
 }
 
 export function addonsCents(addons: ProposalAddon[]): number {

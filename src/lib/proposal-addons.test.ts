@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readOptions } from "./proposal-options";
 import {
   addonFromForm,
+  addonLayers,
   addonLines,
   addonsCents,
   areaPick,
@@ -208,5 +209,28 @@ describe("add-on pictures", () => {
     expect(bad[0].imageUrl).toBeUndefined();
     const plain = readAddons({ addons: [lights] });
     expect(plain[0].imageUrl).toBeUndefined();
+  });
+});
+
+describe("add-on layers on the main picture", () => {
+  const canes: ProposalAddon = { ...lights, key: "canes", name: "Candy canes", layerUrl: "https://example.com/canes.png" };
+  const santa: ProposalAddon = { ...lights, key: "santa", name: "Santa", layerUrl: "https://example.com/santa.png" };
+  const plain: ProposalAddon = { ...lights, key: "plain", name: "No layer" };
+  const zoned: ProposalAddon = { ...lights, key: "zoned", name: "Areas", layerUrl: "https://example.com/zoned.png", areas: [{ key: "a", name: "A", priceCents: 100 }] };
+
+  it("keeps an https layer and drops anything else", () => {
+    expect(readAddons({ addons: [canes] })[0].layerUrl).toBe("https://example.com/canes.png");
+    expect(readAddons({ addons: [{ ...canes, layerUrl: "data:image/png;base64,xx" }] })[0].layerUrl).toBeUndefined();
+  });
+
+  it("shows only what is ticked, in the add-ons' order", () => {
+    expect(addonLayers([canes, santa, plain], [])).toEqual([]);
+    expect(addonLayers([canes, santa, plain], ["santa", "plain"])).toEqual(["https://example.com/santa.png"]);
+    expect(addonLayers([canes, santa], ["santa", "canes"])).toEqual(["https://example.com/canes.png", "https://example.com/santa.png"]);
+    expect(addonLayers([zoned], [areaPick("zoned", "a")])).toEqual(["https://example.com/zoned.png"]);
+  });
+
+  it("shows what they chose once the proposal is answered", () => {
+    expect(addonLayers([{ ...canes, chosen: true }, santa], [], true)).toEqual(["https://example.com/canes.png"]);
   });
 });

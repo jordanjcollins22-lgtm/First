@@ -724,10 +724,15 @@ export async function saveProposalAddon(
   if (form) {
     const made = addonFromForm({ key, ...form });
     if (typeof made === "string") return { ok: false, error: made };
-    // The form has no picture field, so a picture already on this add-on stays.
-    const imageUrl = existing.find((a) => a.key === key)?.imageUrl;
+    // The form has no picture fields, so pictures already on this add-on stay.
+    const was = existing.find((a) => a.key === key);
     // Stamped so the newest saved prices become the standard on the next proposal.
-    next = { ...made, ...(imageUrl ? { imageUrl } : {}), savedAt: new Date().toISOString() };
+    next = {
+      ...made,
+      ...(was?.imageUrl ? { imageUrl: was.imageUrl } : {}),
+      ...(was?.layerUrl ? { layerUrl: was.layerUrl } : {}),
+      savedAt: new Date().toISOString(),
+    };
   }
   const options = withAddons(current.options, setAddon(existing, key, next));
 
