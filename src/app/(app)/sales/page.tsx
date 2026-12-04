@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { TabBar } from "@/components/phone/tab-bar";
 import { OnlyApp } from "@/components/phone/only-app";
 import { LeadsList } from "@/components/phone/leads-list";
 import { Card, Screen, Sm } from "@/components/phone/parts";
@@ -49,13 +49,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       <OnlyApp id={tab.cards[0]} home="/me" />
       {tab.key === "leads" ? <EveryLead organizationId={profile.organization_id} /> : <AccountManagerPhone profile={profile} />}
       <div className="vx-app vx-tabs-wrap">
-        <nav className="vx-tabs is-fixed" aria-label="Sales">
-          {TABS.map((t) => (
-            <Link key={t.key} href={`/sales?tab=${t.key}`} className={t.key === tab.key ? "on" : ""} aria-current={t.key === tab.key ? "page" : undefined}>
-              {t.label}
-            </Link>
-          ))}
-        </nav>
+        <TabBar label="Sales" current={tab.key} fixed tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/sales?tab=${t.key}` }))} />
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeLeads, phoneKey, type LeadSignal } from "./all-leads";
+import { journeyOf, mergeLeads, phoneKey, type LeadSignal } from "./all-leads";
 
 const base = (s: Partial<LeadSignal>): LeadSignal => ({ source: "App", name: null, phone: null, email: null, cameIn: "2026-11-30T12:00:00Z", ...s });
 
@@ -47,6 +47,58 @@ describe("mergeLeads", () => {
   it("keeps the furthest stage", () => {
     const [l] = mergeLeads([base({ phone: "4435550009", stage: "proposal" }), base({ phone: "4435550009", stage: "new" })], "2026-12-01");
     expect(l.stage).toBe("proposal");
+  });
+});
+
+describe("the journey", () => {
+  const one = (signals: LeadSignal[]) => mergeLeads(signals, "2026-12-01")[0];
+  it("goes from new lead to happy", () => {
+    expect(journeyOf(one([base({ phone: "4435550101" })]))).toBe("new");
+    expect(journeyOf(one([base({ phone: "4435550102", bookings: [{ at: "2026-12-04T15:00:00Z", kind: "visit", what: "Site visit" }] })]))).toBe("booked");
+    expect(journeyOf(one([base({ phone: "4435550103", stage: "visit", bookings: [{ at: "2026-11-20T15:00:00Z", kind: "visit", what: "Site visit" }] })]))).toBe("visited");
+    expect(journeyOf(one([base({ phone: "4435550104", stage: "proposal" })]))).toBe("proposal");
+    expect(journeyOf(one([base({ phone: "4435550105", stage: "sold" })]))).toBe("won");
+    expect(journeyOf(one([base({ phone: "4435550106", stage: "sold", bookings: [{ at: "2026-12-09", kind: "work", what: "Lights" }] })]))).toBe("scheduled");
+    expect(journeyOf(one([base({ phone: "4435550107", stage: "sold", working: true })]))).toBe("working");
+    expect(journeyOf(one([base({ phone: "4435550108", stage: "done" })]))).toBe("done");
+    expect(journeyOf(one([base({ phone: "4435550109", stage: "done", paid: true })]))).toBe("paid");
+    expect(journeyOf(one([base({ phone: "4435550110", stage: "done", paid: true, happy: true })]))).toBe("happy");
+    expect(journeyOf(one([base({ phone: "4435550111", stage: "lost" })]))).toBe("lost");
+  });
+
+  it("a stale HighLevel opportunity doesn't pull a finished client back to new", () => {
+    const l = one([
+      base({ phone: "4435550120", stage: "done", cameIn: "2026-11-01T00:00:00Z" }),
+      base({ source: "HighLevel", phone: "4435550120", stage: "new", weak: true, cameIn: "2026-10-01T00:00:00Z" }),
+    ]);
+    expect(journeyOf(l)).toBe("done");
+  });
+
+  it("a past client asking again in HighLevel is a new lead", () => {
+    const l = one([
+      base({ phone: "4435550121", stage: "done", cameIn: "2026-09-01T00:00:00Z" }),
+      base({ source: "HighLevel", phone: "4435550121", stage: "new", weak: true, cameIn: "2026-11-25T00:00:00Z" }),
+    ]);
+    expect(journeyOf(l)).toBe("new");
+  });
+});
+
+describe("calls", () => {
+  it("puts a call back that's due at the top and a not interested at the bottom", () => {
+    const leads = mergeLeads(
+      [
+        base({ name: "Plain new", phone: "4435550201", cameIn: "2026-11-30T00:00:00Z" }),
+        base({ name: "Call back", phone: "4435550202", cameIn: "2026-11-01T00:00:00Z" }),
+        base({ source: "Call", callsOnly: true, name: "Call back", phone: "4435550202", cameIn: "2026-11-28T00:00:00Z", calls: [{ at: "2026-11-28T15:00:00Z", outcome: "call_back", note: "Busy, call Tuesday", callbackOn: "2026-12-01", by: "Jace" }] }),
+        base({ name: "Nope", phone: "4435550203" }),
+        base({ source: "Call", callsOnly: true, phone: "4435550203", name: null, calls: [{ at: "2026-11-29T15:00:00Z", outcome: "not_interested", note: "Went with someone else", callbackOn: null, by: "Jace" }] }),
+        base({ source: "Call", callsOnly: true, phone: "4435550299", name: "Only a call", calls: [{ at: "2026-11-29T15:00:00Z", outcome: "no_answer", note: null, callbackOn: null, by: null }] }),
+      ],
+      "2026-12-01"
+    );
+    expect(leads.map((l) => l.name)).toEqual(["Call back", "Plain new", "Nope"]);
+    expect(leads[0].sources).toEqual(["App"]);
+    expect(leads[0].calls[0].note).toBe("Busy, call Tuesday");
   });
 });
 
