@@ -43,3 +43,14 @@ describe("areaMaterials", () => {
     expect(areaMaterials([{ priceCents: 30000 }], null)).toEqual([0]);
   });
 });
+
+describe("readCrewView", () => {
+  it("reads the areas to leave off and the sheet title", async () => {
+    const { readCrewView } = await import("./crew-job");
+    const v = readCrewView({ crewHideAreas: ["Driveway and walkways", 3], crewTitle: " Leaf removal " });
+    expect([...v.hideAreas]).toEqual(["Driveway and walkways"]);
+    expect(v.title).toBe("Leaf removal");
+    expect(readCrewView(null).hideAreas.size).toBe(0);
+    expect(readCrewView(null).title).toBeNull();
+  });
+});
