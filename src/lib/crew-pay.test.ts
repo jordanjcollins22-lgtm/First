@@ -38,6 +38,20 @@ describe("crewPay", () => {
   });
 });
 
+describe("set pay", () => {
+  it("pays what the office set for an area, the rest at 38%", async () => {
+    const { readSetPay } = await import("./crew-pay");
+    const set = readSetPay({ crewPayByArea: { "Whole yard": 10000, bad: "x" } });
+    expect([...set]).toEqual([["Whole yard", 10000]]);
+    const pay = crewPay([
+      { priceCents: 22500, materialsCents: 900 },
+      { priceCents: 20000, materialsCents: 0, setCents: set.get("Whole yard") },
+    ]);
+    expect(pay?.areaCents).toEqual([8208, 10000]);
+    expect(pay?.poolCents).toBe(18208);
+  });
+});
+
 describe("payLabel", () => {
   it("drops cents on whole dollars", () => {
     expect(payLabel(20330)).toBe("$203.30");

@@ -1,4 +1,4 @@
-import { crewPay, type CrewPay } from "@/lib/crew-pay";
+import { crewPay, readSetPay, type CrewPay } from "@/lib/crew-pay";
 import { hazardLines, pickVisit, workOnly } from "@/lib/crew-route";
 import { readCrewMap, type CrewMap } from "@/lib/crew-map-areas";
 import { addonLines, readAddons } from "@/lib/proposal-addons";
@@ -122,8 +122,9 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
   const snapshot = (Array.isArray(chosen?.scope_snapshot) ? chosen?.scope_snapshot : []) as unknown as (ProposalZoneSnapshot & { lines?: Line[] })[];
 
   const materials = areaMaterials(snapshot, chosen?.estimate);
+  const setPay = readSetPay(chosen?.options);
   const pay = crewPay(
-    snapshot.map((z, i) => ({ priceCents: z.priceCents, materialsCents: materials[i], performedBy: z.performedBy })),
+    snapshot.map((z, i) => ({ priceCents: z.priceCents, materialsCents: materials[i], performedBy: z.performedBy, setCents: setPay.get(z.zoneName) ?? null })),
     chosen?.total_cost != null ? Math.round(Number(chosen.total_cost) * 100) : null
   );
 

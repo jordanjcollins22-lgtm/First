@@ -10,6 +10,8 @@ export interface CrewPayArea {
   materialsCents: number;
   /** A partner business doing the area is not paid out of our crew's pool. */
   performedBy?: "own" | "partner";
+  /** What the office set this area to pay the crew, in cents, in place of the 38%. */
+  setCents?: number | null;
 }
 
 export interface CrewPay {
@@ -31,7 +33,8 @@ export interface CrewPay {
  * The crew shares 38% of the labor part of each area: the area's price less
  * what its materials cost. Materials are never part of their pay. When the
  * client was given a discount, the areas are scaled down to what was actually
- * agreed, so the crew is paid on the real price. Returns null when no area of
+ * agreed, so the crew is paid on the real price. An area the office set a
+ * pay for by hand pays exactly that. Returns null when no area of
  * ours has a price, so the page says nothing rather than "$0".
  *
  * Only ever the crew's number: nothing here is the client's price.
@@ -39,13 +42,14 @@ export interface CrewPay {
 export function crewPay(areas: CrewPayArea[], agreedTotalCents?: number | null): CrewPay | null {
   const own = areas.map((a) => (a.performedBy === "partner" || !a.priceCents || a.priceCents <= 0 ? 0 : a.priceCents));
   const quoted = own.reduce((s, c) => s + c, 0);
-  if (quoted <= 0) return null;
+  if (quoted <= 0 && !areas.some((a) => a.setCents != null)) return null;
 
   // A discount on the whole proposal comes off every area alike.
   const allQuoted = areas.reduce((s, a) => s + Math.max(0, a.priceCents ?? 0), 0);
   const scale = agreedTotalCents != null && agreedTotalCents > 0 && agreedTotalCents < allQuoted ? agreedTotalCents / allQuoted : 1;
 
   const areaCents = areas.map((a, i) => {
+    if (a.setCents != null && a.setCents >= 0) return Math.round(a.setCents);
     if (!own[i]) return 0;
     const labor = Math.max(0, own[i] * scale - Math.max(0, a.materialsCents));
     return Math.round(labor * CREW_SPLIT);
@@ -68,4 +72,18 @@ export function crewPay(areas: CrewPayArea[], agreedTotalCents?: number | null):
 export function payLabel(cents: number): string {
   const dollars = cents / 100;
   return `$${dollars.toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Crew pay the office set by hand, by area name, from the proposal's options
+ * (`crewPayByArea: { "Whole yard": 10000 }`, in cents).
+ */
+export function readSetPay(rawOptions: unknown): Map<string, number> {
+  const out = new Map<string, number>();
+  const raw = rawOptions && typeof rawOptions === "object" ? (rawOptions as { crewPayByArea?: unknown }).crewPayByArea : null;
+  if (!raw || typeof raw !== "object") return out;
+  for (const [name, cents] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof cents === "number" && Number.isFinite(cents) && cents >= 0) out.set(name, Math.round(cents));
+  }
+  return out;
 }
