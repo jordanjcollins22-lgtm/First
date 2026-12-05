@@ -26,3 +26,20 @@ describe("photo taps", () => {
     expect(readPhotoTaps(null).size).toBe(0);
   });
 });
+
+describe("areaMaterials", () => {
+  it("takes salt off the salting area and line materials off their own area", async () => {
+    const { areaMaterials } = await import("./crew-job");
+    const zones = [
+      { priceCents: 22500, serviceLabel: "Salting (prepaid)" },
+      { priceCents: 20000, serviceLabel: "Leaf cleanup", lines: [{ materialCents: 500 }] },
+    ];
+    expect(areaMaterials(zones, { salting: [{ materialCents: 300, treatments: 3 }] })).toEqual([900, 500]);
+  });
+
+  it("shares estimate materials by price when no area carries its own", async () => {
+    const { areaMaterials } = await import("./crew-job");
+    expect(areaMaterials([{ priceCents: 30000 }, { priceCents: 10000 }], { costs: { materialsCents: 4000 } })).toEqual([3000, 1000]);
+    expect(areaMaterials([{ priceCents: 30000 }], null)).toEqual([0]);
+  });
+});

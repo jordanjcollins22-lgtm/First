@@ -5,6 +5,7 @@ import { CrewPhoto } from "@/components/crew/crew-photo";
 import { LotPicker } from "@/components/intake/lot-picker";
 import { canvasImageUrl } from "@/lib/canvas-image-url";
 import { crewZoneLabel, jobIdFromCrewToken } from "@/lib/crew-link";
+import { BUDGET_TECHS, payLabel } from "@/lib/crew-pay";
 import { loadCrewJob } from "@/lib/data/crew-job";
 import { fetchLotFromCounty } from "@/lib/data/lot-map";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -28,7 +29,8 @@ function dayLabel(day: string): string {
 /**
  * The crew's page for one job, opened from a texted link with no login:
  * the address, what's left to do on this visit and any hazard, the scope area by area, the site map and the photos.
- * Nothing about price or payments: the office's project notes stay off it (hazards are still picked out of them).
+ * and what the job pays the crew. Nothing about the client's price or payments: the office's project notes stay off it
+ * (hazards are still picked out of them).
  */
 export default async function CrewPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -70,6 +72,18 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
           Directions
         </a>
       </header>
+
+      {job.pay && (
+        <section className="flex flex-col gap-1 rounded-lg border-2 border-emerald-600 bg-emerald-50 p-4 text-emerald-950">
+          <h2 className="text-sm font-bold uppercase tracking-wider">Crew pay</h2>
+          <p className="text-2xl font-bold">{payLabel(job.pay.poolCents)}</p>
+          <p className="text-sm leading-relaxed">
+            For the crew, split between the techs by hours worked. Budgeted for {BUDGET_TECHS} techs, about {job.pay.budgetCrewHours} hours on site. Finish
+            faster and the same pay comes to more an hour. Every tech still gets at least ${job.pay.floorPerHour} an hour.
+          </p>
+          {job.zones.some((z) => z.payCents == null) && <p className="text-xs">Pay for any add-on is set by the office.</p>}
+        </section>
+      )}
 
       {job.hazards.length > 0 && (
         <section className="flex flex-col gap-1 rounded-lg border-2 border-amber-500 bg-amber-50 p-4 text-amber-950">
@@ -130,6 +144,9 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
                   {crewZoneLabel(z.zoneName, i + 1)}
                   {z.serviceLabel ? <span className="font-normal text-muted-foreground"> · {z.serviceLabel}</span> : null}
                 </h3>
+                {job.pay && job.zones.length > 1 && z.payCents ? (
+                  <span className="ml-auto shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-900">Crew pay {payLabel(z.payCents)}</span>
+                ) : null}
               </div>
               <p className="text-sm leading-relaxed">{z.scopeText}</p>
               {z.details.length > 0 && (
