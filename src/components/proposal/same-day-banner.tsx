@@ -45,7 +45,8 @@ function Tile({ value, label }: { value: string; label: string }) {
  *
  * mode "offer": the card right above the price, before they accept.
  * mode "kept": on the pay page, once accepted with the offer.
- * mode "strip": one line at the top of the proposal, tapping down to the card.
+ * mode "strip": one line at the top of the proposal, tapping down to the price.
+ * mode "inline": a short block inside the price box, with today's price.
  */
 export function SameDayBanner({
   endsAt,
@@ -58,12 +59,32 @@ export function SameDayBanner({
   todayCents: number | null;
   /** The price without it. */
   fullCents: number | null;
-  mode?: "offer" | "kept" | "strip";
+  mode?: "offer" | "kept" | "strip" | "inline";
 }) {
   const left = useLeft(Date.parse(endsAt));
   if (left?.over) return null;
   const clock = left ? `${left.h}:${pad(left.m)}:${pad(left.s)}` : "";
   const saveCents = todayCents != null && fullCents != null ? fullCents - todayCents : null;
+
+  if (mode === "inline") {
+    return (
+      <div id="same-day-offer" className="mt-3 w-full scroll-mt-4 rounded-xl bg-amber-50 px-3 py-2.5 text-left text-emerald-950 ring-1 ring-amber-300">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-base font-bold">
+            {todayCents != null ? `${money(todayCents)} if you book today` : `Book today: ${SAME_DAY_PERCENT}% off`}
+          </p>
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 font-mono text-xs font-bold tabular-nums">
+            <Timer className="h-3.5 w-3.5" />
+            {clock || "Today"}
+          </span>
+        </div>
+        <p className="mt-0.5 text-sm text-emerald-900/80">
+          {SAME_DAY_PERCENT}% off{saveCents != null && saveCents > 0 ? ` (you save ${money(saveCents)})` : ""} plus a free salting this winter. Accept and pay online by
+          midnight.
+        </p>
+      </div>
+    );
+  }
 
   if (mode === "strip") {
     return (

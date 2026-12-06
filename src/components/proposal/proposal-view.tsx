@@ -164,6 +164,10 @@ function ProposalBody({
       ? null
       : Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) + addedCents;
   const [status, setStatus] = useState<ProposalStatus>(proposal.status);
+  // The same-day offer: on the client's page while it is live, and on the
+  // office's preview of one not sent yet, to see what the client will get.
+  const showSameDay = Boolean(sameDayEndsAt) && (status === "sent" || (preview && status === "needs_approval"));
+  const sameDayTodayCents = sameDayFullCents == null ? null : sameDayFullCents - sameDayDiscountCents(sameDayFullCents);
   const [respondedAt, setRespondedAt] = useState(proposal.responded_at);
   const [decliningNote, setDecliningNote] = useState("");
   const [showDeclineForm, setShowDeclineForm] = useState(false);
@@ -242,7 +246,7 @@ function ProposalBody({
 
       {/* A short line at the top so the offer is seen before the scroll; the
           full banner sits right above the price. */}
-      {sameDayEndsAt && status === "sent" && <SameDayBanner mode="strip" endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
+      {showSameDay && <SameDayBanner mode="strip" endsAt={sameDayEndsAt!} todayCents={null} fullCents={null} />}
 
       {proposal.site_image_path && proposal.site_image_transform && (
         <Watched section="property-map">
@@ -405,17 +409,6 @@ function ProposalBody({
         )}
       </Watched>
 
-      {/* The same-day bonus, right above the price it takes 10% off. */}
-      {sameDayEndsAt && status === "sent" && (
-        <Watched section="same-day">
-          <SameDayBanner
-            endsAt={sameDayEndsAt}
-            fullCents={sameDayFullCents}
-            todayCents={sameDayFullCents == null ? null : sameDayFullCents - sameDayDiscountCents(sameDayFullCents)}
-          />
-        </Watched>
-      )}
-
       {/* The price. Nearly always the most read thing on the page, and the
           one whose reading time is worth the most: a client sitting on this
           for ninety seconds is deciding, and can be rung while they are. */}
@@ -430,6 +423,7 @@ function ProposalBody({
             }}
             locked={status !== "sent" && status !== "needs_approval"}
           />
+          {showSameDay && <SameDayBanner mode="inline" endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
         </Watched>
       ) : (
       <Watched
@@ -453,11 +447,7 @@ function ProposalBody({
             <p className="text-4xl font-bold text-primary">{formatTotal(proposal.total_cost)}</p>
           </>
         )}
-        {sameDayEndsAt && status === "sent" && proposal.total_cost != null && (
-          <a href="#same-day-offer" className="mt-2 rounded-full bg-amber-400 px-3 py-1 text-sm font-bold text-emerald-950">
-            {formatTotal((Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) - sameDayDiscountCents(Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100))) / 100)} if you book today
-          </a>
-        )}
+        {showSameDay && <SameDayBanner mode="inline" endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
       </Watched>
       )}
 
