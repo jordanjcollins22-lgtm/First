@@ -453,6 +453,11 @@ function ProposalBody({
             <p className="text-4xl font-bold text-primary">{formatTotal(proposal.total_cost)}</p>
           </>
         )}
+        {sameDayEndsAt && status === "sent" && proposal.total_cost != null && (
+          <a href="#same-day-offer" className="mt-2 rounded-full bg-amber-400 px-3 py-1 text-sm font-bold text-emerald-950">
+            {formatTotal((Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) - sameDayDiscountCents(Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100))) / 100)} if you book today
+          </a>
+        )}
       </Watched>
       )}
 
