@@ -1,3 +1,4 @@
+import { crewPay, readSetPay, type CrewPay } from "@/lib/crew-pay";
 import { hazardLines, pickVisit, workOnly } from "@/lib/crew-route";
 import { readCrewMap, type CrewMap } from "@/lib/crew-map-areas";
 import { addonLines, readAddons } from "@/lib/proposal-addons";
@@ -17,6 +18,8 @@ export interface CrewZone {
   points: { x: number; y: number }[];
   shapes?: { x: number; y: number }[][];
   color: string;
+  /** This area's share of the crew's pay, in cents (null for an add-on, whose pay the office sets). */
+  payCents: number | null;
 }
 
 export interface CrewJob {
@@ -38,17 +41,20 @@ export interface CrewJob {
   hazards: string[];
   /** The parts of the lot the crew works, when no site map was drawn. */
   crewMap: CrewMap | null;
+  /** What the job pays the crew (38% of the labor, never materials). Never the client's price. */
+  pay: CrewPay | null;
 }
 
 
-type Line = { note?: string | null };
+type Line = { note?: string | null; materialCents?: number | null };
 
 /**
  * One job as the crew sees it: where, what, the map and the photos.
  *
  * Read with the service key, because the person opening it has no login, so
- * this picks its fields by hand and leaves out everything about money: no
- * totals, no area prices, no invoices, no phone or email. The scope comes from
+ * this picks its fields by hand and leaves out the client's money: no
+ * totals, no area prices, no invoices, no phone or email. The one number it
+ * does work out is the crew's own pay (38% of the labor, never materials). The scope comes from
  * the signed proposal where there is one, else the latest proposal.
  */
 type ProposalRow = { status: string | null; scope_snapshot: unknown };
@@ -93,7 +99,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
 
   const { data: proposals } = await admin
     .from("job_proposals")
-    .select("status, scope_snapshot, site_image_path, site_image_transform, created_at, options")
+    .select("status, scope_snapshot, site_image_path, site_image_transform, created_at, options, total_cost, estimate")
     .eq("job_id", jobId)
     .order("created_at", { ascending: false });
   const { data: visits } = await admin
@@ -115,6 +121,13 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
   const place = (job as unknown as { properties: { address: string; lat: number | null; lng: number | null; customers: { name: string } | null } | null }).properties;
   const snapshot = (Array.isArray(chosen?.scope_snapshot) ? chosen?.scope_snapshot : []) as unknown as (ProposalZoneSnapshot & { lines?: Line[] })[];
 
+  const materials = areaMaterials(snapshot, chosen?.estimate);
+  const setPay = readSetPay(chosen?.options);
+  const pay = crewPay(
+    snapshot.map((z, i) => ({ priceCents: z.priceCents, materialsCents: materials[i], performedBy: z.performedBy, setCents: setPay.get(z.zoneName) ?? null })),
+    chosen?.total_cost != null ? Math.round(Number(chosen.total_cost) * 100) : null
+  );
+
   return {
     jobId,
     title: cleanTitle(job.name ?? "", place?.address ?? ""),
@@ -128,7 +141,8 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
     visitDay: visit?.starts_on ?? null,
     hazards: hazardLines(visit?.purpose, job.client_notes),
     crewMap: readCrewMap(chosen?.options),
-    zones: [...snapshot.map((z) => ({
+    pay,
+    zones: [...snapshot.map((z, i) => ({
       zoneName: z.zoneName,
       serviceLabel: z.serviceLabel,
       scopeText: z.scopeText,
@@ -138,6 +152,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
       points: z.points ?? [],
       shapes: z.shapes,
       color: z.color,
+      payCents: pay ? pay.areaCents[i] : null,
     })),
     // Add-ons the client ticked when they signed (Christmas lights, say), so
     // the crew sees them as part of the job. No outline: they are not an area.
@@ -151,10 +166,42 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
       points: [] as { x: number; y: number }[],
       shapes: undefined,
       color: "#c0392b",
+      payCents: null,
     }))],
     siteImagePath: chosen?.site_image_path ?? null,
     siteImageTransform: (chosen?.site_image_transform as unknown as ProposalSiteImageTransform | null) ?? null,
   };
+}
+
+type EstimateMaterials = {
+  costs?: { materialsCents?: number } | null;
+  salting?: { materialCents?: number; treatments?: number }[] | null;
+} | null;
+
+/**
+ * What each area's materials cost us, in cents, so the crew is never paid on them.
+ *
+ * An area priced line by line carries its own material costs. Salt comes off
+ * the estimate's salting rows (cost per application times applications),
+ * shared over the salting areas. Any other materials the estimate counted,
+ * where the areas carry none, are shared over the areas by price.
+ */
+export function areaMaterials(zones: { priceCents?: number | null; serviceLabel?: string; lines?: Line[] }[], rawEstimate: unknown): number[] {
+  const est = (rawEstimate && typeof rawEstimate === "object" ? rawEstimate : null) as EstimateMaterials;
+  const own = zones.map((z) => (z.lines ?? []).reduce((s, l) => s + Math.max(0, Number(l.materialCents) || 0), 0));
+
+  const isSalt = zones.map((z) => /salt/i.test(z.serviceLabel ?? ""));
+  const saltCents = (est?.salting ?? []).reduce((s, r) => s + Math.max(0, Number(r.materialCents) || 0) * Math.max(1, Number(r.treatments) || 1), 0);
+  const saltAreas = isSalt.filter(Boolean).length;
+  const out = own.map((c, i) => c + (isSalt[i] && saltAreas ? Math.round(saltCents / saltAreas) : 0));
+
+  const lined = own.reduce((s, c) => s + c, 0);
+  const rest = Math.max(0, Number(est?.costs?.materialsCents) || 0);
+  if (!lined && rest) {
+    const total = zones.reduce((s, z) => s + Math.max(0, z.priceCents ?? 0), 0);
+    if (total) zones.forEach((z, i) => (out[i] += Math.round((rest * Math.max(0, z.priceCents ?? 0)) / total)));
+  }
+  return out;
 }
 
 /** "1792 Cosner Road, Forest Hill, ..., Retaining wall repair" reads as "Retaining wall repair". */

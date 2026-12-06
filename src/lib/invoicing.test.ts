@@ -21,6 +21,7 @@ const stripe = {
     retrieve: vi.fn(),
     finalizeInvoice: vi.fn(),
     del: vi.fn(),
+    update: vi.fn(),
   },
   invoiceItems: { create: vi.fn() },
 };
@@ -68,7 +69,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const { createAndSendInvoice } = await import("@/lib/invoicing");
+const { createAndSendInvoice, limitInvoiceToBank } = await import("@/lib/invoicing");
 
 /** A Stripe that behaves: the draft prices up once the line is added. */
 function stripeThatPrices(totalCents: number) {
@@ -149,5 +150,27 @@ describe("billing a job", () => {
   it("does nothing at all for an amount of nothing", async () => {
     await createAndSendInvoice("job-1", "prop-1", 0);
     expect(stripe.invoices.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("paying from the bank", () => {
+  it("takes the card off the invoice, so no card is paid without its fee", async () => {
+    stripe.invoices.retrieve.mockResolvedValue({ id: "in_1", status: "open" });
+    stripe.invoices.update.mockResolvedValue({ id: "in_1" });
+    expect(await limitInvoiceToBank("in_1")).toBe(true);
+    const settings = stripe.invoices.update.mock.calls[0][1].payment_settings;
+    expect(settings.payment_method_types).toEqual(["us_bank_account"]);
+  });
+
+  it("leaves a paid or void invoice alone and says so", async () => {
+    stripe.invoices.retrieve.mockResolvedValue({ id: "in_1", status: "paid" });
+    expect(await limitInvoiceToBank("in_1")).toBe(false);
+    expect(stripe.invoices.update).not.toHaveBeenCalled();
+  });
+
+  it("reports a refusal instead of throwing", async () => {
+    stripe.invoices.retrieve.mockResolvedValue({ id: "in_1", status: "open" });
+    stripe.invoices.update.mockRejectedValue(new Error("ACH not enabled"));
+    expect(await limitInvoiceToBank("in_1")).toBe(false);
   });
 });

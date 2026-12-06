@@ -28,7 +28,8 @@ function dayLabel(day: string): string {
 /**
  * The crew's page for one job, opened from a texted link with no login:
  * the address, what's left to do on this visit and any hazard, the scope area by area, the site map and the photos.
- * Nothing about price or payments: the office's project notes stay off it (hazards are still picked out of them).
+ * Nothing about money: no client price and no crew pay (the link gets forwarded to contractors, whose fee only the
+ * office knows). The office's project notes stay off it (hazards are still picked out of them).
  */
 export default async function CrewPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -70,6 +71,7 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
           Directions
         </a>
       </header>
+
 
       {job.hazards.length > 0 && (
         <section className="flex flex-col gap-1 rounded-lg border-2 border-amber-500 bg-amber-50 p-4 text-amber-950">

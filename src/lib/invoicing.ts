@@ -194,6 +194,37 @@ export async function freshInvoiceLink(invoice: { id: string; hostedUrl: string 
 }
 
 /**
+ * Narrows an open invoice to US bank account (ACH) only.
+ *
+ * For the client who tapped "Pay from your bank". The invoice raised at
+ * signing takes a card as well, and a card paid there carries no surcharge:
+ * the business would absorb about 3% on a payment the client chose to make
+ * by bank. So once they have chosen the bank, the page they land on offers
+ * only the bank.
+ *
+ * Returns false when Stripe refuses (ACH not switched on, or the invoice is
+ * no longer open), so the caller can decide; it never throws.
+ */
+export async function limitInvoiceToBank(stripeInvoiceId: string | null): Promise<boolean> {
+  if (!isStripeConfigured || !stripeInvoiceId) return false;
+  try {
+    const stripe = getStripeClient();
+    const live = await stripe.invoices.retrieve(stripeInvoiceId);
+    if (live.status !== "open") return false;
+    await stripe.invoices.update(stripeInvoiceId, {
+      payment_settings: {
+        payment_method_types: ["us_bank_account"],
+        payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS },
+      },
+    });
+    return true;
+  } catch (err) {
+    console.error("could not limit the invoice to bank only:", err);
+    return false;
+  }
+}
+
+/**
  * Voids the job's open invoice.
  *
  * For a client who signed, got an invoice for the whole amount, and then
