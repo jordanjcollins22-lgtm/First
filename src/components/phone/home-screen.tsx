@@ -40,6 +40,7 @@ const GLYPH = {
   off: "M6 5h12a2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2z M4 10h16 M9.5 13.5l5 4 M14.5 13.5l-5 4",
   trophy: "M8 4h8v5a4 4 0 01-8 0z M8 6H5c0 3 1.5 4.5 3 4.5 M16 6h3c0 3-1.5 4.5-3 4.5 M12 13v4 M8.5 20h7",
   payout: "M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z M14.5 12a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z",
+  bolt: "M13 3L5 13.5h6L10 21l8-10.5h-6z",
   eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z M15 12a3 3 0 11-6 0 3 3 0 016 0z",
 } as const;
 
@@ -76,6 +77,7 @@ const A = {
   ownerAllJobs: { label: "All jobs", glyph: "truck", color: "teal", what: "Every job on today, crew by crew.", go: { page: "/me/full?role=technician&app=s-all-jobs-today" } },
   ownerCrew: { label: "Crew", glyph: "truck", color: "forest", what: "Crew schedule for this month and the wait list.", go: { page: "/me/full?role=account-manager&app=s-crew-schedule" } },
   ownerReview: { label: "Project review", glyph: "chart", color: "slate", what: "Profit on projects and money in and out.", go: { page: "/me/full?role=account-manager&app=s-business" } },
+  automations: { label: "Automations", glyph: "bolt", color: "teal", what: "Every automation, whether it's working, and everyone who went through each step.", go: { page: "/admin/automations" } },
   viewAs: { label: "View as", glyph: "eye", color: "sky", what: "See each role's screen, or open the app as one person on the team.", go: { page: "/admin/view-as" } },
   doNow: { label: "Do now", glyph: "check", color: "lime", what: "One task at a time: replies, follow-ups, new leads, proposals, payouts.", go: { full: "s-do-now" } },
   evals: { label: "Evaluations", glyph: "pin", color: "teal", what: "Paid visits: book them, go, price them on the map, then approve and send the proposal.", go: { full: "s-evaluations" } },
@@ -119,7 +121,7 @@ const A = {
 type Key = keyof typeof A;
 // First version (Jordan, Nov 26): only what each role has to have. Dock = all the time.
 const LAYOUT: Record<MeScreen, { title: string; dock: Key[]; apps: Key[] }> = {
-  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["scheduleApp", "salesApp", "payments", "viewAs"] },
+  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["scheduleApp", "salesApp", "payments", "automations", "viewAs"] },
   "account-manager": { title: "Account manager", dock: ["doNow", "clients", "scheduleApp", "hlMsgs"], apps: ["sendLink", "wallet", "salesApp", "amHiring", "business"] },
   technician: { title: "Technician", dock: ["scheduleApp", "receipt", "ask", "wallet"], apps: ["plants", "weeds"] },
   partner: { title: "Location partner", dock: ["needsYou", "locMoney", "partnerSchedule", "msgs"], apps: ["partnerCrew", "partnerHiring"] },
