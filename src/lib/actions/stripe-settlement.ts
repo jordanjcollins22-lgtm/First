@@ -14,6 +14,7 @@ import { settleGroupPass } from "@/lib/actions/public-group-pass-actions";
 import { settleTip } from "@/lib/actions/public-tip-actions";
 import { settleSaltOrder } from "@/lib/actions/public-salt-actions";
 import { settleMowOrder } from "@/lib/actions/public-mow-actions";
+import { settleOvernightTree } from "@/lib/actions/overnight-tree-actions";
 import { recordStripePayment } from "@/lib/actions/payment-plan-actions";
 import { getCurrentProfile } from "@/lib/data/team";
 import { outboundBaseUrl } from "@/lib/base-url";
@@ -53,6 +54,15 @@ export async function recordCheckoutSession(session: Stripe.Checkout.Session): P
   const planId = session.metadata?.plan_id ?? null;
   const instalmentId = session.metadata?.instalment_id ?? null;
   const jobId = session.metadata?.job_id || null;
+
+  // The overnight Christmas tree is booked by somebody with no account, so
+  // it settles before the Stripe-customer check below, which it doesn't need.
+  const overnightTreeId = session.metadata?.overnight_tree_id ?? null;
+  if (overnightTreeId) {
+    await settleOvernightTree(overnightTreeId).catch((err) =>
+      console.error("settleOvernightTree failed:", err)
+    );
+  }
 
   const stripeCustomerId =
     typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
