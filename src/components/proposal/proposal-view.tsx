@@ -42,6 +42,8 @@ import { readOptions } from "@/lib/proposal-options";
 import { OptionCards } from "@/components/proposal/option-cards";
 import { AddonPicker } from "@/components/proposal/addon-picker";
 import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
+import { SameDayBanner } from "@/components/proposal/same-day-banner";
+import { sameDayDiscountCents } from "@/lib/same-day-offer";
 import { RenderingGallery } from "@/components/proposal/rendering-gallery";
 import { MhicContractBlock } from "@/components/proposal/mhic-contract-block";
 import type { MhicBlock } from "@/lib/data/mhic-contract";
@@ -84,6 +86,8 @@ export function ProposalView(props: {
   lot?: LotData | null;
   /** The Maryland home-improvement contract wording, for work that needs it. */
   mhic?: MhicBlock | null;
+  /** When the same-day bonus ends (midnight Eastern), or null when there is none to offer. */
+  sameDayEndsAt?: string | null;
 }) {
   return (
     <AttentionProvider token={props.token} preview={props.preview}>
@@ -99,6 +103,7 @@ function ProposalBody({
   preview = false,
   lot = null,
   mhic = null,
+  sameDayEndsAt = null,
 }: {
   data: PublicProposal;
   token: string;
@@ -106,6 +111,7 @@ function ProposalBody({
   preview?: boolean;
   lot?: LotData | null;
   mhic?: MhicBlock | null;
+  sameDayEndsAt?: string | null;
 }) {
   const { click } = useAttention();
   const { proposal, propertyAddress, customerName, organizationName, serviceNames } = data;
@@ -148,6 +154,15 @@ function ProposalBody({
     !!proposal.options && typeof proposal.options === "object" && (proposal.options as { digitalEstimate?: unknown }).digitalEstimate === true;
   const [addonKeys, setAddonKeys] = useState<string[]>([]);
   const addedCents = addonsCents(pickAddons(addons, addonKeys));
+  // What they would pay at the full price with what they have picked so far,
+  // for the same-day banner's "today" figure. Null until an option is picked.
+  const sameDayFullCents = offered
+    ? picked
+      ? picked.totalCents + addedCents
+      : null
+    : proposal.total_cost == null
+      ? null
+      : Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) + addedCents;
   const [status, setStatus] = useState<ProposalStatus>(proposal.status);
   const [respondedAt, setRespondedAt] = useState(proposal.responded_at);
   const [decliningNote, setDecliningNote] = useState("");
@@ -224,6 +239,10 @@ function ProposalBody({
           </p>
         )}
       </div>
+
+      {/* A short line at the top so the offer is seen before the scroll; the
+          full banner sits right above the price. */}
+      {sameDayEndsAt && status === "sent" && <SameDayBanner mode="strip" endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
 
       {proposal.site_image_path && proposal.site_image_transform && (
         <Watched section="property-map">
@@ -385,6 +404,17 @@ function ProposalBody({
           })
         )}
       </Watched>
+
+      {/* The same-day bonus, right above the price it takes 10% off. */}
+      {sameDayEndsAt && status === "sent" && (
+        <Watched section="same-day">
+          <SameDayBanner
+            endsAt={sameDayEndsAt}
+            fullCents={sameDayFullCents}
+            todayCents={sameDayFullCents == null ? null : sameDayFullCents - sameDayDiscountCents(sameDayFullCents)}
+          />
+        </Watched>
+      )}
 
       {/* The price. Nearly always the most read thing on the page, and the
           one whose reading time is worth the most: a client sitting on this

@@ -22,6 +22,7 @@ import { requestMeasurements } from "@/lib/data/measurement-request";
 import { deliverApproval, queueApproval } from "@/lib/data/outbound-approvals";
 import { isOwnerLevel } from "@/lib/roles";
 import { isAccountManager } from "@/lib/affiliate-roles";
+import { readSameDay, withSameDay } from "@/lib/same-day-offer";
 import { staleAfter } from "@/lib/outbound-approval";
 import { proposalReadyEmail } from "@/lib/proposal-ready-email";
 import { proposalPath } from "@/lib/proposal-flow";
@@ -740,6 +741,28 @@ export async function saveProposalAddon(
     .from("job_proposals")
     .update({ options: (Object.keys(options).length ? options : null) as unknown as Json })
     .eq("job_id", jobId);
+  if (error) return { ok: false, error: "Couldn't save it. Try again." };
+  revalidateJobViews(jobId);
+  return { ok: true };
+}
+
+/**
+ * The same-day booking bonus's free salting is done (or used up): it stops
+ * showing as owed on the client's file and the account manager's home.
+ */
+export async function markFreeSaltingUsed(jobId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { ok: false, error: "Not signed in." };
+  if (!(isOwnerLevel(profile.roles) || profile.roles.includes("admin") || isAccountManager(profile.roles))) {
+    return { ok: false, error: "Only the account manager or owner can change this." };
+  }
+  const supabase = await createClient();
+  const { data: current } = await supabase.from("job_proposals").select("options").eq("job_id", jobId).maybeSingle();
+  const record = readSameDay(current?.options);
+  if (!record || record.status !== "pending") return { ok: false, error: "There is no free salting on this job." };
+  if (record.saltingUsedAt) return { ok: true };
+  const options = withSameDay(current?.options, { ...record, saltingUsedAt: new Date().toISOString() });
+  const { error } = await supabase.from("job_proposals").update({ options: options as unknown as Json }).eq("job_id", jobId);
   if (error) return { ok: false, error: "Couldn't save it. Try again." };
   revalidateJobViews(jobId);
   return { ok: true };

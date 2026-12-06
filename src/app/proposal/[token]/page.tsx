@@ -14,6 +14,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchLotFromCounty } from "@/lib/data/lot-map";
 import { mhicBlockForProposal } from "@/lib/data/mhic-contract";
 import type { LotData } from "@/lib/lot-map";
+import { offerLive } from "@/lib/same-day-offer";
 
 /** Their lot from the county, for a proposal with no site map drawn. Nothing at all when the county can't be reached. */
 async function lotForJob(jobId: string): Promise<LotData | null> {
@@ -64,6 +65,8 @@ export default async function ProposalPage({
   ]);
 
   const previewing = isPreview(preview);
+  // The same-day bonus: live only on the calendar day it was sent.
+  const sameDay = offerLive(data.proposal, new Date());
 
   // The office's preview, once the price is accepted: Send to client at the
   // bottom, for whoever may send it. The client's own page never has it.
@@ -80,7 +83,7 @@ export default async function ProposalPage({
       {/* Internal only, and invisible. Not rendered for the office's own
           preview, which would otherwise count as the client reading it. */}
       {!previewing && <ViewBeacon token={token} />}
-      <ProposalView data={data} token={token} messages={messages} preview={previewing} lot={lot} mhic={mhic} />
+      <ProposalView data={data} token={token} messages={messages} preview={previewing} lot={lot} mhic={mhic} sameDayEndsAt={sameDay?.endsAt.toISOString() ?? null} />
       {/* Shown inside the price card, which has its own Send to client. */}
       {sendBar && embed !== "1" && <PreviewSendBar jobId={proposalRow.job_id} sendTo={sendBar.sendTo} sentAt={sendBar.sentAt} />}
     </>
