@@ -6,6 +6,7 @@ import {
   CrewCalendar,
 } from "@/components/phone/crew-calendar";
 import { OnlyApp } from "@/components/phone/only-app";
+import { TabBar } from "@/components/phone/tab-bar";
 import { Card, Row, Screen } from "@/components/phone/parts";
 import { type CrewOption } from "@/components/phone/schedule-job";
 import { ClockControl } from "@/components/crew/clock-control";
@@ -128,18 +129,7 @@ export default async function SchedulePage({
         ) : (
           <HistoryTab today={today} />
         )}
-        <nav className="vx-tabs" aria-label="Schedule">
-          {TABS.map((t) => (
-            <Link
-              key={t.key}
-              href={`/schedule?tab=${t.key}${roleParam}`}
-              className={t.key === tab ? "on" : ""}
-              aria-current={t.key === tab ? "page" : undefined}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
+        <TabBar label="Schedule" current={tab} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/schedule?tab=${t.key}${roleParam}` }))} />
       </Screen>
     </>
   );

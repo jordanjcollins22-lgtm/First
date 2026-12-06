@@ -420,3 +420,8 @@ export async function pipelineStageNames(): Promise<Map<string, string>> {
   for (const p of result.pipelines ?? []) for (const s of p.stages ?? []) if (s.id && s.name) map.set(s.id, s.name);
   return map;
 }
+
+/** A note on the contact in HighLevel, so the call shows there too. */
+export async function addContactNote(contactId: string, body: string): Promise<void> {
+  await call("POST", `/contacts/${encodeURIComponent(contactId)}/notes`, { body });
+}
