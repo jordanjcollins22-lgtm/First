@@ -171,3 +171,87 @@ export function countdown(endsAtMs: number, nowMs: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return h > 0 ? `${h}h ${pad(m)}m ${pad(s)}s` : `${m}m ${pad(s)}s`;
 }
+
+// ---------------------------------------------------------------------------
+// The price bump that pays for the 10% (Jordan, Dec 6: "raise price by 10% so
+// that we don't lose money on the discount"). Applied once, when a proposal
+// is approved to go out: every price becomes old / 0.9, rounded up to $5, so the
+// same-day price lands back on what it was priced at and anyone who books
+// later pays the higher one. Marked in options.sameDayMarkup so it is never
+// applied twice, and skipped on a proposal someone already raised by hand
+// (the same mark).
+// ---------------------------------------------------------------------------
+
+export interface SameDayMarkup {
+  percent: number;
+  appliedAt: string;
+  /** The total before the bump, in dollars. */
+  fromTotal: number;
+}
+
+/** One price, bumped: old / 0.9, rounded up to $5. Zero or less stays as it is. */
+export function markUpCents(cents: number): number {
+  if (!Number.isFinite(cents) || cents <= 0) return cents;
+  // Rounded up, so 10% off never lands below the old price.
+  return Math.ceil(cents / (1 - SAME_DAY_PERCENT / 100) / 500 - 1e-9) * 500;
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const bumpPrice = <T extends Obj>(o: T, key = "priceCents"): T =>
+  typeof o[key] === "number" ? { ...o, [key]: markUpCents(o[key] as number) } : o;
+
+/**
+ * Every price on a proposal bumped for the same-day offer: the areas, the
+ * total, packages and add-ons. Null when it was already done.
+ */
+export function markUpProposal(
+  proposal: { total_cost: number | null; scope_snapshot: unknown; options: unknown },
+  now: Date
+): { total_cost: number | null; scope_snapshot: unknown; options: Obj } | null {
+  const options: Obj = isObj(proposal.options) ? { ...proposal.options } : {};
+  if (options.sameDayMarkup) return null;
+
+  const zones = Array.isArray(proposal.scope_snapshot) ? (proposal.scope_snapshot as unknown[]) : [];
+  const oldZoneSum = zones.reduce<number>((s, z) => s + (isObj(z) && typeof z.priceCents === "number" ? z.priceCents : 0), 0);
+  const newZones = zones.map((z) => (isObj(z) ? bumpPrice(z) : z));
+  const newZoneSum = newZones.reduce<number>((s, z) => s + (isObj(z) && typeof z.priceCents === "number" ? z.priceCents : 0), 0);
+
+  const oldTotalCents = proposal.total_cost == null ? null : Math.round(Number(proposal.total_cost) * 100);
+  // A total that is the sum of its areas stays the sum, so the lines add up.
+  const newTotalCents =
+    oldTotalCents == null ? null : oldZoneSum > 0 && Math.abs(oldZoneSum - oldTotalCents) < 1 ? newZoneSum : markUpCents(oldTotalCents);
+
+  if (Array.isArray(options.options)) {
+    options.options = (options.options as unknown[]).map((o) =>
+      isObj(o)
+        ? {
+            ...bumpPrice(o, "totalCents"),
+            ...(Array.isArray(o.areas) ? { areas: (o.areas as unknown[]).map((a) => (isObj(a) ? bumpPrice(a) : a)) } : {}),
+          }
+        : o
+    );
+  }
+  if (Array.isArray(options.addons)) {
+    options.addons = (options.addons as unknown[]).map((a) => {
+      if (!isObj(a)) return a;
+      if (Array.isArray(a.areas)) {
+        const areas = (a.areas as unknown[]).map((x) => (isObj(x) ? bumpPrice(x) : x));
+        const sum = areas.reduce<number>((s, x) => s + (isObj(x) && typeof x.priceCents === "number" ? x.priceCents : 0), 0);
+        // The prices before the bump stay as the standard the next proposal
+        // starts from, or every proposal would be bumped on top of the last.
+        return { ...a, areas, priceCents: sum, areasBeforeBump: a.areas };
+      }
+      return bumpPrice(a);
+    });
+  }
+  const mark: SameDayMarkup = { percent: SAME_DAY_PERCENT, appliedAt: now.toISOString(), fromTotal: proposal.total_cost == null ? 0 : Number(proposal.total_cost) };
+  options.sameDayMarkup = mark;
+
+  return { total_cost: newTotalCents == null ? null : newTotalCents / 100, scope_snapshot: newZones, options };
+}
+
+/** Whether a proposal's prices were already bumped for the same-day offer. */
+export function readSameDayMarkup(rawOptions: unknown): boolean {
+  return isObj(rawOptions) && Boolean(rawOptions.sameDayMarkup);
+}

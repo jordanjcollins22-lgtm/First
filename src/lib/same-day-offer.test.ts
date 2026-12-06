@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   countdown,
+  markUpCents,
+  markUpProposal,
   dropOffer,
   endOfBusinessDay,
   freeSaltingOwed,
@@ -70,5 +72,49 @@ describe("same-day offer", () => {
     expect(countdown(10_000_000, 0)).toBe("2h 46m 40s");
     expect(countdown(65_000, 0)).toBe("1m 05s");
     expect(countdown(0, 1)).toBe("");
+  });
+});
+
+describe("same-day price bump", () => {
+  it("bumps each price to old / 0.9, rounded up to $5", () => {
+    expect(markUpCents(119500)).toBe(133000);
+    expect(markUpCents(24500)).toBe(27500);
+    expect(markUpCents(19500)).toBe(22000);
+    expect(markUpCents(17500)).toBe(19500);
+    expect(markUpCents(0)).toBe(0);
+  });
+
+  it("bumps areas, total, packages and add-ons once", () => {
+    const now = new Date("2026-12-07T15:00:00Z");
+    const out = markUpProposal(
+      {
+        total_cost: 1195,
+        scope_snapshot: [{ zoneName: "Roof", priceCents: 119500 }],
+        options: { addons: [{ key: "a", priceCents: 24500 }, { key: "b", areas: [{ key: "x", priceCents: 10000 }, { key: "y", priceCents: 5000 }] }] },
+      },
+      now
+    )!;
+    expect(out.total_cost).toBe(1330);
+    expect((out.scope_snapshot as { priceCents: number }[])[0].priceCents).toBe(133000);
+    const addons = out.options.addons as { priceCents: number }[];
+    expect(addons[0].priceCents).toBe(27500);
+    expect(addons[1].priceCents).toBe(11500 + 6000);
+    expect(markUpProposal({ total_cost: 1330, scope_snapshot: [], options: out.options }, now)).toBeNull();
+  });
+
+  it("keeps a hand-entered total that is not the sum of its areas", () => {
+    const out = markUpProposal({ total_cost: 900, scope_snapshot: [{ priceCents: 50000 }, { priceCents: 50000 }], options: null }, new Date())!;
+    expect(out.total_cost).toBe(1000);
+  });
+});
+
+describe("standard light prices after a bump", () => {
+  it("carry over from before the bump", async () => {
+    const { standardAreas } = await import("./proposal-addons");
+    const out = markUpProposal(
+      { total_cost: 500, scope_snapshot: [], options: { addons: [{ key: "christmas-lights", name: "Christmas lights", savedAt: "2026-12-07", areas: [{ key: "roof", name: "Roofline", priceCents: 45000 }] }] } },
+      new Date()
+    )!;
+    expect(standardAreas([out.options])?.[0].priceCents).toBe(45000);
   });
 });
