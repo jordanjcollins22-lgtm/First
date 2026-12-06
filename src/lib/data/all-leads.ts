@@ -81,7 +81,7 @@ async function adSignals(org: string): Promise<LeadSignal[] | "missing"> {
   return ((data ?? []) as Row[])
     .filter((a) => !a.is_test && str(a.status) !== "duplicate")
     .map((a) => ({
-      source: str(a.source) === "junk" ? "Junk removal booking" : "Facebook ad",
+      source: str(a.source) === "junk" ? "Junk removal booking" : str(a.source) === "partner" ? "Partner lights link" : "Facebook ad",
       name: str(a.name) || null,
       phone: str(a.phone) || null,
       email: str(a.email) || null,
