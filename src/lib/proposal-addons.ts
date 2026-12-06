@@ -155,9 +155,26 @@ export function readAddons(rawOptions: unknown): ProposalAddon[] {
  * when none has been priced by area yet. Ties and undated ones go to the
  * earlier entry, so pass the newest proposal first.
  */
+function unbumped(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const list = (raw as { addons?: unknown }).addons;
+  if (!Array.isArray(list)) return raw;
+  return {
+    ...(raw as Record<string, unknown>),
+    addons: list.map((a) =>
+      a && typeof a === "object" && Array.isArray((a as { areasBeforeBump?: unknown }).areasBeforeBump)
+        ? { ...(a as Record<string, unknown>), areas: (a as { areasBeforeBump: unknown[] }).areasBeforeBump }
+        : a
+    ),
+  };
+}
+
 export function standardAreas(optionsList: readonly unknown[]): AddonArea[] | null {
   let best: { at: string; areas: AddonArea[] } | null = null;
-  for (const options of optionsList) {
+  for (const raw of optionsList) {
+    // A proposal whose prices were bumped for the same-day offer keeps the
+    // prices from before it as the standard (see same-day-offer.ts).
+    const options = unbumped(raw);
     const lights = readAddons(options).find((a) => a.key === CHRISTMAS_LIGHTS_KEY && a.areas);
     if (!lights?.areas) continue;
     const at = lights.savedAt ?? "";

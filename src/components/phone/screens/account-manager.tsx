@@ -24,6 +24,7 @@ import { POSITIONS, positionFor } from "@/lib/hiring/positions";
 import { stageLabel } from "@/lib/hiring/screening";
 import type { BoardJob } from "@/lib/job-board";
 import { loadSaltPrices } from "@/lib/data/salt-prices";
+import { loadFreeSaltingsOwed, type FreeSaltingOwed } from "@/lib/data/same-day-offer";
 import { loadClosedProjects, type ClosedProject } from "@/lib/data/sales";
 import { listOpenLeadQuotes, type LeadQuoteRow } from "@/lib/data/lead-quote";
 import { MINIMUM_TREATMENTS, type SaltPriceRow } from "@/lib/salt";
@@ -128,7 +129,7 @@ const STATUS: Record<string, string> = { completed: "Completed", in_progress: "I
 export async function AccountManagerPhone({ profile }: { profile: Profile }) {
   const now = new Date();
   const weeks = thisMonth(now);
-  const [accounts, sales, applicants, board, visits, finance, lw, followUps, team, evals, saltPrices, closed, leadQuotes] = await Promise.all([
+  const [accounts, sales, applicants, board, visits, finance, lw, followUps, team, evals, saltPrices, closed, leadQuotes, freeSaltings] = await Promise.all([
     loadAmAccounts(profile, now).catch(() => null),
     loadAmSales(profile, now).catch(() => null),
     listApplicants(profile.organization_id).catch(() => [] as ApplicantRow[]),
@@ -142,6 +143,7 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
     loadSaltPrices(profile.organization_id).catch(() => [] as SaltPriceRow[]),
     loadClosedProjects(90, now).catch(() => [] as ClosedProject[]),
     listOpenLeadQuotes(profile.organization_id).catch(() => [] as LeadQuoteRow[]),
+    loadFreeSaltingsOwed().catch(() => [] as FreeSaltingOwed[]),
   ]);
 
   /* Do now ------------------------------------------------------------ */
@@ -451,6 +453,7 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
       </Card>
 
       {saltPrices.length > 0 && <SaltPrices rows={saltPrices} />}
+      {freeSaltings.length > 0 && <FreeSaltings rows={freeSaltings} />}
 
       {finance || unpaid.length ? (
         <Card title="Business">
@@ -498,6 +501,24 @@ function SaltPrices({ rows }: { rows: SaltPriceRow[] }) {
     </Card>
   );
 }
+
+/**
+ * Free saltings earned with the same-day booking bonus and not done yet.
+ * Put them on the first salting run when snow comes; mark each done on the
+ * client's file.
+ */
+function FreeSaltings({ rows }: { rows: FreeSaltingOwed[] }) {
+  return (
+    <Card title="Free saltings owed" right={`${rows.length}`}>
+      {rows.map((r) => (
+        <Row key={r.jobId} a={r.name} b={r.address ? townOrStreet(r.address) : "Open"} href={r.customerId ? `/clients/${r.customerId}` : `/jobs/${r.jobId}`} />
+      ))}
+      <Sm>Same-day booking bonus: one driveway and walks salting each, on the first run when snow comes.</Sm>
+    </Card>
+  );
+}
+
+const townOrStreet = (address: string) => address.split(",")[0]?.trim() || address;
 
 const hhmm = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });
