@@ -83,9 +83,23 @@ type Row = {
   channel: string;
   body: string;
   received_at: string;
+  ghl_message_id: string | null;
 };
 
-type Msg = { id: string | null; direction: "inbound" | "outbound"; body: string; at: string };
+type Msg = { id: string | null; direction: "inbound" | "outbound"; body: string; at: string; status: string; isCall: boolean };
+
+/**
+ * A reply from a person: an outbound text or call that went through. Not a
+ * text that failed (a landline), and not HighLevel's own "we missed your
+ * call" text-back, which answers nobody's question.
+ */
+function isRealReply(m: Msg): boolean {
+  if (m.direction !== "outbound") return false;
+  if (/^(failed|undelivered|no-answer|busy|canceled)$/i.test(m.status)) return false;
+  return !/we missed your call/i.test(m.body);
+}
+
+const MISSED = /^(no-answer|busy|voicemail|missed|failed|canceled)$/i;
 
 function readMessages(payload: unknown): Msg[] {
   const p = (payload ?? {}) as Record<string, unknown>;
@@ -99,7 +113,9 @@ function readMessages(payload: unknown): Msg[] {
     const body = typeof m.body === "string" && m.body.trim() ? m.body.trim() : Array.isArray(m.attachments) && m.attachments.length ? "(photo)" : channelName(kind) === "Call" ? "(phone call)" : "";
     if (!body) continue;
     const at = typeof m.dateAdded === "string" ? m.dateAdded : new Date(Number(m.dateAdded) || 0).toISOString();
-    out.push({ id: typeof m.id === "string" ? m.id : null, direction, body, at });
+    const call = (m.meta as { call?: { status?: string } } | undefined)?.call;
+    const status = String(call?.status ?? m.status ?? "");
+    out.push({ id: typeof m.id === "string" ? m.id : null, direction, body, at, status, isCall: channelName(kind) === "Call" || Boolean(call) });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -162,7 +178,7 @@ export async function runAutoReplies(now = new Date(), budgetMs = 30_000): Promi
   const db = createAdminClient() as unknown as Db;
   const { data, error } = await db
     .from("ghl_inbound_messages")
-    .select("id, contact_id, conversation_id, customer_id, contact_name, channel, body, received_at")
+    .select("id, contact_id, conversation_id, customer_id, contact_name, channel, body, received_at, ghl_message_id")
     .eq("organization_id", JS_ORG_ID)
     .is("auto_reply_status", null)
     .gte("received_at", new Date(now.getTime() - LOOK_BACK_MINUTES * 60_000).toISOString())
@@ -227,7 +243,7 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
 
   const channel = latest.channel;
   if (channel === "Email") return skip("email");
-  if (channel === "Call") return skip("call");
+  if (channel === "Call") return missedCall(db, rows, now);
   if (channel !== "SMS") {
     // Facebook, Instagram, Google chat: the app can't answer there yet, so a person is texted now.
     await mark(db, ids, { auto_reply_status: "held", auto_reply_note: `${channel}: needs a person` });
@@ -244,7 +260,7 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
 
   // Already answered by a person or a HighLevel workflow since they wrote: leave it.
   const conversation = latest.conversation_id ? readMessages(await getConversationMessages(latest.conversation_id, 25).catch(() => null)) : [];
-  if (conversation.some((m) => m.direction === "outbound" && m.at > rows[0].received_at)) return skip("human_replied");
+  if (conversation.some((m) => isRealReply(m) && m.at > rows[0].received_at)) return skip("human_replied");
 
   const facts = await clientFacts(db, latest.customer_id);
   if (facts.lines.includes("DO NOT CONTACT")) return skip("do_not_contact");
@@ -305,7 +321,7 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
     note = "daily answer limit reached";
   }
 
-  const midConversation = conversation.some((m) => m.direction === "outbound" && now.getTime() - Date.parse(m.at) < 24 * 3600_000);
+  const midConversation = conversation.some((m) => isRealReply(m) && now.getTime() - Date.parse(m.at) < 24 * 3600_000);
   if (held && !heldLately) reply = holdingReply({ firstName, newContact, now, midConversation });
   const sentId = reply ? await sendSmsMessage(contactId, reply) : null;
   await mark(db, ids, {
@@ -327,6 +343,35 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
     if (sent && held) await mark(db, [latest.id], { staff_texted_at: now.toISOString() });
   }
   return held ? "held" : "answered";
+}
+
+/**
+ * A call nobody picked up: the team is texted to call back (HighLevel's own
+ * "we missed your call" text can't reach a landline, and answers nothing),
+ * and again at 5 minutes if nobody has. An answered call needs nothing.
+ */
+async function missedCall(db: Db, rows: Row[], now: Date): Promise<"held" | "skipped"> {
+  const latest = rows[rows.length - 1];
+  const ids = rows.map((r) => r.id);
+  const conversation = latest.conversation_id ? readMessages(await getConversationMessages(latest.conversation_id, 15).catch(() => null)) : [];
+  const call = conversation.find((m) => m.id === latest.ghl_message_id);
+  if (!call || !MISSED.test(call.status)) {
+    await mark(db, ids, { auto_reply_status: "call", auto_reply_note: call?.status || null });
+    return "skipped";
+  }
+  if (conversation.some((m) => isRealReply(m) && m.at > latest.received_at)) {
+    await mark(db, ids, { auto_reply_status: "call", auto_reply_note: "missed, already called or texted back" });
+    return "skipped";
+  }
+  await mark(db, ids, { auto_reply_status: "held", auto_reply_note: "missed call | Call them back" });
+  await mark(db, [latest.id], { auto_replied_at: now.toISOString() });
+  if (!isNight(now) && latest.contact_id) {
+    const sent = await textStaff(
+      staffAlertText({ who: latest.contact_name || "Someone", said: "(missed phone call)", weReplied: null, forTeam: "Call them back", link: ghlContactUrl(env.ghlLocationId, latest.contact_id) })
+    );
+    if (sent) await mark(db, [latest.id], { staff_texted_at: now.toISOString() });
+  }
+  return "held";
 }
 
 /**
@@ -371,7 +416,7 @@ export async function runStaffRetexts(now = new Date()): Promise<number> {
     if (!firstAlert && now.getTime() - Date.parse(row.staff_texted_at!) < RETEXT_AFTER_MINUTES * 60_000) continue;
 
     const conversation = row.conversation_id ? readMessages(await getConversationMessages(row.conversation_id, 15).catch(() => null)) : [];
-    const answered = conversation.some((m) => m.direction === "outbound" && m.at > row.auto_replied_at && m.id !== row.auto_reply_message_id);
+    const answered = conversation.some((m) => isRealReply(m) && m.at > row.received_at && m.id !== row.auto_reply_message_id);
     if (answered) {
       await db.from("ghl_inbound_messages").update({ human_replied_at: now.toISOString() }).eq("contact_id", row.contact_id).eq("auto_reply_status", "held").is("human_replied_at", null);
       continue;
