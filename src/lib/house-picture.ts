@@ -71,13 +71,28 @@ const AREA_WORDS: Record<LightArea, string> = {
 };
 
 /** What to ask the image model for: the same house at dusk with only the lights they picked. */
+/** What stays dark: every area they didn't ask for, named so the model doesn't add it anyway. */
+function unlit(areas: LightArea[]): string[] {
+  const has = (a: LightArea) => areas.includes(a) || (a === "roofline" && areas.length === 0);
+  const dark: string[] = [];
+  if (!has("trees")) dark.push("trees");
+  if (!has("bushes")) dark.push("bushes and shrubs");
+  if (!has("door")) dark.push("the front door, porch and windows");
+  if (!has("walkway")) dark.push("the walkway and driveway");
+  if (!has("sides")) dark.push("the side rooflines");
+  return dark.length ? [`Leave these exactly as they are, with no lights: ${dark.join(", ")}.`] : [];
+}
+
 export function litUpPrompt(areas: LightArea[]): string {
   const picked = (areas.length ? areas : (["roofline"] as LightArea[])).map((a) => AREA_WORDS[a]);
   return [
     "Edit this photo. The customer's house is the one in the center of the photo. Keep every building, its shape, the camera angle, the yard, the driveway and everything else exactly as it is.",
     "Make it a clear December evening just after sunset, deep blue sky, windows glowing softly.",
     `Add professionally installed Christmas lights to the center house only: ${picked.join("; ")}.`,
-    "Bulbs evenly spaced and neatly straight, following the real lines of the house. No lights on any other house, no other decorations, no people, no text, no snow, no watermark.",
+    "Bulbs evenly spaced and neatly straight, following the real lines of the house.",
+    "Add ONLY those lights and nothing else. Do not add a wreath, garland, bows, candles in the windows, inflatables, figures, lit-up yard decorations, a lit porch or door frame, or any other holiday decoration.",
+    ...unlit(areas),
+    "No lights on any other house, no people, no text, no snow, no watermark.",
     "Photorealistic, like a real photo taken from the street.",
   ].join(" ");
 }

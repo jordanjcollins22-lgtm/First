@@ -25,7 +25,7 @@ describe("lit-up picture", () => {
     const p = litUpPrompt(["roofline", "bushes"]);
     expect(p).toContain("C9");
     expect(p).toContain("net lights");
-    expect(p).not.toContain("walkway");
+    expect(p).not.toContain("stake lights");
     expect(litUpPrompt([])).toContain("roofline");
   });
 
@@ -51,5 +51,11 @@ describe("aiming at the house", () => {
   it("finds the middle of the house outline", () => {
     expect(houseCenter([[-76, 39], [-76.2, 39.2]])).toEqual({ lng: -76.1, lat: 39.1 });
     expect(houseCenter(null)).toBeNull();
+  });
+  it("names what stays dark and bans extra decorations (Dec 7: a wreath showed up)", () => {
+    const p = litUpPrompt(["roofline", "trees"]);
+    expect(p).toMatch(/Do not add a wreath/);
+    expect(p).toMatch(/no lights: bushes and shrubs, the front door/);
+    expect(p).not.toMatch(/no lights: trees/);
   });
 });
