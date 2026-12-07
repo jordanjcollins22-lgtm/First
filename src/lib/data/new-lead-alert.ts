@@ -3,6 +3,9 @@ import { sendOutbound } from "@/lib/email/outbound";
 import { env } from "@/lib/env";
 import { log } from "@/lib/log";
 import { buildNewLeadEmail, type NewLeadDetails } from "@/lib/new-lead-email";
+import { bookingClientText, bookingStaffText, firstNameOf } from "@/lib/auto-reply";
+import { sendSmsMessage, upsertContact } from "@/lib/ghl/client";
+import { textStaff } from "@/lib/data/auto-reply";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -28,7 +31,12 @@ export async function alertNewLead(
     referredByProfileId: string | null;
   }
 ): Promise<number> {
+  // Texts first (Jordan, Dec 7): the client hears from us within seconds,
+  // and Jace and Jordan get a text, not only an email they may not see.
   const recipients = await whoHears(admin, input.organizationId, input.customerId);
+  await textNewBooking(admin, input, recipients[0]?.id ?? null).catch((err) =>
+    log.warn("lead.text_failed", { jobId: input.jobId, error: err instanceof Error ? err.message : String(err) })
+  );
   if (recipients.length === 0) {
     log.warn("lead.alert_nobody", { jobId: input.jobId });
     return 0;
@@ -132,4 +140,57 @@ async function personName(admin: Admin, profileId: string): Promise<string | nul
   const { data } = await admin.from("profiles").select("full_name, first_name").eq("id", profileId).maybeSingle();
   const name = (data?.full_name || data?.first_name || "").trim();
   return name ? name.replace(/\b\w/g, (c) => c.toUpperCase()) : null;
+}
+
+/**
+ * A thank-you text to the person who just asked for an estimate, from the
+ * business line through HighLevel (so their reply lands in the same
+ * conversation, where the auto-reply picks it up), and a text to Jace and
+ * Jordan. Once per job.
+ */
+async function textNewBooking(
+  admin: Admin,
+  input: Omit<NewLeadDetails, "referrer" | "clientUrl" | "managerFirstName"> & { organizationId: string; jobId: string; customerId: string },
+  claimAs: string | null
+): Promise<void> {
+  if (!env.ghlApiKey || !env.ghlLocationId) return;
+  if (claimAs) {
+    // Claimed before sending, so a retried booking doesn't text twice.
+    const { error } = await admin.from("notification_log").insert({ profile_id: claimAs, kind: "new_lead_text", reference_id: input.jobId });
+    if (error) return;
+  }
+
+  let weTexted = false;
+  let contactId: string | null = null;
+  if (input.phone) {
+    const { data: customer } = await admin.from("customers").select("ghl_contact_id").eq("id", input.customerId).maybeSingle();
+    contactId = customer?.ghl_contact_id ?? null;
+    if (!contactId) {
+      const [firstName, ...rest] = input.name.trim().split(/\s+/);
+      contactId = await upsertContact({ firstName: firstName || input.name, lastName: rest.join(" "), email: input.email || null, phone: input.phone, address: input.address || null });
+      await admin.from("customers").update({ ghl_contact_id: contactId }).eq("id", input.customerId).is("ghl_contact_id", null);
+    }
+    const text = bookingClientText({ firstName: firstNameOf(input.name), kind: input.kind, visitWhen: input.visitWhen });
+    const sentId = await sendSmsMessage(contactId, text).catch((err) => {
+      log.warn("lead.client_text_failed", { jobId: input.jobId, error: err instanceof Error ? err.message : String(err) });
+      return undefined;
+    });
+    weTexted = sentId !== undefined;
+  }
+
+  const base = env.appUrl.replace(/\/$/, "") || "https://app.jslandscapingmd.com";
+  const sent = await textStaff(
+    bookingStaffText({
+      name: input.name,
+      phone: input.phone,
+      address: input.address,
+      kind: input.kind,
+      visitWhen: input.visitWhen,
+      services: input.services,
+      source: input.source,
+      clientUrl: `${base}/clients/${input.customerId}`,
+      weTexted,
+    })
+  );
+  log.info("lead.texted", { jobId: input.jobId, client: weTexted, staff: sent });
 }
