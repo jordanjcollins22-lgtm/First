@@ -89,6 +89,8 @@ export function ProposalView(props: {
   mhic?: MhicBlock | null;
   /** When the same-day bonus ends (midnight Eastern), or null when there is none to offer. */
   sameDayEndsAt?: string | null;
+  /** The office's Send bar is pinned under the page, so the Accept bar sits above it. */
+  hasSendBar?: boolean;
 }) {
   return (
     <AttentionProvider token={props.token} preview={props.preview}>
@@ -105,6 +107,7 @@ function ProposalBody({
   lot = null,
   mhic = null,
   sameDayEndsAt = null,
+  hasSendBar = false,
 }: {
   data: PublicProposal;
   token: string;
@@ -113,6 +116,7 @@ function ProposalBody({
   lot?: LotData | null;
   mhic?: MhicBlock | null;
   sameDayEndsAt?: string | null;
+  hasSendBar?: boolean;
 }) {
   const { click } = useAttention();
   const { proposal, propertyAddress, customerName, organizationName, serviceNames } = data;
@@ -741,7 +745,7 @@ function ProposalBody({
             needsOption={offered != null && !picked}
             pending={isPending}
             error={error}
-            liftForPreview={preview}
+            liftForPreview={hasSendBar}
             onAccept={() => {
               click("accept-sticky");
               respond("accepted");

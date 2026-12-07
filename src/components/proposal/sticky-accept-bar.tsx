@@ -41,7 +41,7 @@ export function StickyAcceptBar({
   needsOption: boolean;
   pending: boolean;
   error: string | null;
-  /** The office's preview has its own Send bar at the bottom; sit above it. */
+  /** The office preview's Send bar is pinned at the bottom; sit above it. */
   liftForPreview: boolean;
   onAccept: () => void;
   onChooseOption: () => void;

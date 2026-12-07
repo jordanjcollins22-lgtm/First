@@ -87,7 +87,7 @@ export default async function ProposalPage({
       {/* Internal only, and invisible. Not rendered for the office's own
           preview, which would otherwise count as the client reading it. */}
       {!previewing && <ViewBeacon token={token} />}
-      <ProposalView data={data} token={token} messages={messages} preview={previewing} lot={lot} mhic={mhic} sameDayEndsAt={sameDay?.endsAt.toISOString() ?? null} />
+      <ProposalView data={data} token={token} messages={messages} preview={previewing} lot={lot} mhic={mhic} sameDayEndsAt={sameDay?.endsAt.toISOString() ?? null} hasSendBar={Boolean(sendBar && embed !== "1")} />
       {/* Shown inside the price card, which has its own Send to client. */}
       {sendBar && embed !== "1" && <PreviewSendBar jobId={proposalRow.job_id} sendTo={sendBar.sendTo} sentAt={sendBar.sentAt} />}
     </>
