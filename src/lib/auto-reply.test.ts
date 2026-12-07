@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   autoReplyMode,
   bookingClientText,
+  looksLikeAsk,
   firstNameOf,
   holdingReply,
   isAckOnly,
@@ -113,5 +114,22 @@ describe("texts", () => {
   });
   it("thanks a website booking with the visit time", () => {
     expect(bookingClientText({ firstName: "Sam", kind: "visit", visitWhen: "Tue Dec 9 at 10 AM" })).toContain("free evaluation Tue Dec 9 at 10 AM");
+  });
+});
+
+describe("closing messages get no holding reply", () => {
+  it("treats a closing or a no as nothing to answer", () => {
+    expect(looksLikeAsk(["We have it taken care of. Thank you."])).toBe(false);
+    expect(looksLikeAsk(["Ok. Thank you."])).toBe(false);
+    expect(looksLikeAsk(["We went with another company, thanks"])).toBe(false);
+    expect(looksLikeAsk(["Tree removal $1500 without stump, $1800 with stump"])).toBe(false);
+  });
+  it("still holds a real question or request", () => {
+    expect(looksLikeAsk(["When are you coming out?"])).toBe(true);
+    expect(looksLikeAsk(["Can you send me the payment link"])).toBe(true);
+    expect(looksLikeAsk(["Need a quote for leaf removal"])).toBe(true);
+  });
+  it("reads the team action", () => {
+    expect(readAutoReply('{"action":"team","reply":"","topic":"declined","for_team":"close it"}')?.action).toBe("team");
   });
 });

@@ -50,6 +50,18 @@ export function isAckOnly(body: string): boolean {
 }
 
 /** "We got it" for when a person needs to answer. First person, no promises we can't keep. */
+/**
+ * Without the AI's read: does this look like the client asked for something
+ * (a question or a request), so a "we'll get back to you" fits? A closing
+ * ("We have it taken care of. Thank you.") or an FYI gets no holding reply.
+ */
+export function looksLikeAsk(texts: string[]): boolean {
+  const t = texts.join(" \n ").toLowerCase();
+  if (t.includes("?")) return true;
+  if (/\b(taken care of|took care of|went with|all set|no thanks|not interested|never ?mind|we'?re good|hired someone|found someone)\b/.test(t)) return false;
+  return /\b(can you|could you|would you|can we|please|need|want|looking for|interested in|quote|estimate|price|how much|when|call me|give me a call|send me|let me know)\b/.test(t);
+}
+
 export function holdingReply(input: { firstName: string | null; newContact: boolean; now: Date; midConversation?: boolean }): string {
   const when0 = isNight(input.now) ? "We'll get back to you first thing in the morning." : "We'll get back to you shortly.";
   // Mid-conversation, no name and no "Hi" (Jordan, Dec 5: the name every time "sounds weird").
@@ -88,11 +100,12 @@ RULES:
 
 WHAT TO DO (pick one action):
 - "answer": you can fully answer from the facts above and CLIENT FACTS. Typical: a new lead asking for an estimate or a price (ask for their address, what they need and photos, and give the booking link), "when are you coming" when the date is in CLIENT FACTS, how to pay, lights questions the facts cover, "can you do X" for a service we offer.
-- "hold": a person has to answer. Typical: any no, decline or "not now" (a person handles it, never answer it yourself), complaints or anything upset, a problem with work we did, price pushback or asking for a discount, reschedule or cancel requests, a question the facts don't cover, a date/price we don't have, anything legal, money owed disputes, hiring or vendor questions.
+- "team": the client is wrapping up or just telling us something, and nothing should be texted back automatically, but a person should see it. Typical: any no, decline or "not now", "we have it taken care of", "went with someone else", "all set", "thanks, we'll let you know", an FYI or update with no question in it, a subcontractor or vendor sending us a quote or info. The client gets NO reply; the team is texted. When unsure between "team" and "hold", pick "team" if the client didn't ask for anything.
+- "hold": the client asked something or wants something done, and a person has to answer it. Typical: complaints or anything upset, a problem with work we did, price pushback or asking for a discount, reschedule or cancel requests, a question the facts don't cover, a date/price we don't have, anything legal, money owed disputes, hiring or vendor questions.
 - "none": nothing to answer (a thank-you, "ok", a reaction, an automated message, spam, or a message clearly meant for someone else).
 ${mode === "all" ? '\nThis business has chosen to have you ANSWER as much as possible. Use "hold" only for complaints, money disputes, cancellations and legal matters; for everything else write the best answer you can from the facts, and say a person will confirm anything you cannot.\n' : ""}
 Answer with JSON only:
-{"action":"answer"|"hold"|"none","reply":"the text to send (empty for none)","topic":"2-5 words","for_team":"one short line on what a person needs to do, or empty"}`;
+{"action":"answer"|"hold"|"team"|"none","reply":"the text to send (empty for none)","topic":"2-5 words","for_team":"one short line on what a person needs to do, or empty"}`;
 }
 
 export interface AutoReplyFacts {
@@ -120,7 +133,7 @@ ${f.latest.join("\n")}`;
 }
 
 export interface AutoReplyAnswer {
-  action: "answer" | "hold" | "none";
+  action: "answer" | "hold" | "team" | "none";
   reply: string;
   topic: string;
   forTeam: string;
@@ -133,7 +146,7 @@ export function readAutoReply(raw: string): AutoReplyAnswer | null {
   if (start < 0 || end <= start) return null;
   try {
     const o = JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
-    const action = o.action === "answer" || o.action === "hold" || o.action === "none" ? o.action : null;
+    const action = o.action === "answer" || o.action === "hold" || o.action === "team" || o.action === "none" ? o.action : null;
     if (!action) return null;
     const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
     return { action, reply: s(o.reply), topic: s(o.topic).slice(0, 60), forTeam: s(o.for_team).slice(0, 200) };

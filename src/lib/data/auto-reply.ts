@@ -18,6 +18,7 @@ import {
   isNight,
   newLeadText,
   readAutoReply,
+  looksLikeAsk,
   replyProblem,
   staffAlertText,
   type AutoReplyFacts,
@@ -282,6 +283,8 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
 
   let reply: string | null = null;
   let held = true;
+  // Only a question or request gets "we'll get back to you"; a closing, a no or an FYI gets nothing.
+  let wantsHolding = looksLikeAsk(bodies);
   let forTeam: string | null = null;
   let note = "";
 
@@ -307,6 +310,8 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
       } else {
         forTeam = answer.forTeam || null;
         note = answer.topic;
+        wantsHolding = answer.action !== "team";
+        if (answer.action === "team") note = `${answer.topic}; no reply sent (closing/FYI)`;
         if (answer.action === "answer") {
           const problem = replyProblem(answer.reply, facts.lines.join("\n"));
           if (problem) note = `${answer.topic}; held: ${problem}`;
@@ -324,7 +329,7 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
   }
 
   const midConversation = conversation.some((m) => isRealReply(m) && now.getTime() - Date.parse(m.at) < 24 * 3600_000);
-  if (held && !heldLately) reply = holdingReply({ firstName, newContact, now, midConversation });
+  if (held && wantsHolding && !heldLately) reply = holdingReply({ firstName, newContact, now, midConversation });
   const sentId = reply ? await sendSmsMessage(contactId, reply) : null;
   await mark(db, ids, {
     auto_reply_status: held ? "held" : "answered",
