@@ -7,6 +7,7 @@ import {
   holdingReply,
   isAckOnly,
   isNight,
+  leadStage,
   readAutoReply,
   replyProblem,
   staffAlertText,
@@ -82,6 +83,24 @@ describe("replyProblem", () => {
     expect(replyProblem("Book here: https://calendly.com/xyz thanks", facts)).toMatch(/link/);
     expect(replyProblem("Jace will get right back to them.", facts)).toBe("third person");
     expect(replyProblem("We can pull the weeds this week, sure.", facts)).toBe("says weed");
+  });
+});
+
+describe("leadStage", () => {
+  const base = { totalCents: null, depositCents: null, paid: false, visitBooked: false };
+  it("says where somebody stopped", () => {
+    expect(leadStage({ ...base, steps: ["lead", "map_opened", "map_tapped"] }).words).toBe("marked the map but didn't get a price");
+    expect(leadStage({ ...base, steps: ["lead", "map_opened"] }).words).toBe("left their details but didn't mark the map");
+    expect(leadStage({ ...base, steps: ["lead", "map_sent", "estimate_viewed"], totalCents: 40000, depositCents: 13400 }).words).toBe(
+      "saw their price ($400) and didn't pay a deposit"
+    );
+    expect(leadStage({ ...base, steps: ["lead", "estimate_viewed", "pay_started"], totalCents: 40000, depositCents: 13400 }).words).toBe(
+      "started to pay the $134 deposit and didn't finish"
+    );
+  });
+  it("is done once paid or booked", () => {
+    expect(leadStage({ ...base, steps: ["lead"], paid: true }).done).toBe(true);
+    expect(leadStage({ ...base, steps: ["lead"], visitBooked: true }).done).toBe(true);
   });
 });
 

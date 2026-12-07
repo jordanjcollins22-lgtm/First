@@ -5,7 +5,7 @@ import { log } from "@/lib/log";
 import { buildNewLeadEmail, type NewLeadDetails } from "@/lib/new-lead-email";
 import { bookingClientText, bookingStaffText, firstNameOf } from "@/lib/auto-reply";
 import { sendSmsMessage, upsertContact } from "@/lib/ghl/client";
-import { textStaff } from "@/lib/data/auto-reply";
+import { textStaff, watchLead } from "@/lib/data/auto-reply";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -161,21 +161,26 @@ async function textNewBooking(
   }
 
   let weTexted = false;
+  let ourTextId: string | null = null;
   let contactId: string | null = null;
-  if (input.phone) {
+  if (input.phone || input.email) {
+    // Into HighLevel too, so the lead shows up where the team texts from.
     const { data: customer } = await admin.from("customers").select("ghl_contact_id").eq("id", input.customerId).maybeSingle();
     contactId = customer?.ghl_contact_id ?? null;
     if (!contactId) {
       const [firstName, ...rest] = input.name.trim().split(/\s+/);
-      contactId = await upsertContact({ firstName: firstName || input.name, lastName: rest.join(" "), email: input.email || null, phone: input.phone, address: input.address || null });
+      contactId = await upsertContact({ firstName: firstName || input.name, lastName: rest.join(" "), email: input.email || null, phone: input.phone || null, address: input.address || null });
       await admin.from("customers").update({ ghl_contact_id: contactId }).eq("id", input.customerId).is("ghl_contact_id", null);
     }
+  }
+  if (input.phone && contactId) {
     const text = bookingClientText({ firstName: firstNameOf(input.name), kind: input.kind, visitWhen: input.visitWhen });
     const sentId = await sendSmsMessage(contactId, text).catch((err) => {
       log.warn("lead.client_text_failed", { jobId: input.jobId, error: err instanceof Error ? err.message : String(err) });
       return undefined;
     });
     weTexted = sentId !== undefined;
+    ourTextId = sentId ?? null;
   }
 
   const base = env.appUrl.replace(/\/$/, "") || "https://app.jslandscapingmd.com";
@@ -192,5 +197,19 @@ async function textNewBooking(
       weTexted,
     })
   );
+  // Texted again at 5 minutes until somebody calls or texts them (Jordan, Dec 7).
+  if (contactId) {
+    await watchLead({
+      key: `booking:${input.jobId}`,
+      organizationId: input.organizationId,
+      contactId,
+      name: input.name,
+      phone: input.phone || null,
+      customerId: input.customerId,
+      said: `Asked for an estimate on the website (${input.address})`,
+      ourTextId,
+      staffTexted: sent > 0,
+    });
+  }
   log.info("lead.texted", { jobId: input.jobId, client: weTexted, staff: sent });
 }

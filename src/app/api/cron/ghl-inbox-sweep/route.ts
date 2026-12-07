@@ -11,6 +11,7 @@ import { captureInbound, JS_ORG_ID } from "@/lib/ghl/capture";
 import { syncActiveProjectTags } from "@/lib/data/active-project-tags";
 import { adLeadSweep } from "@/lib/data/ad-lead-autopilot";
 import { runAutoReplies, runStaffRetexts, textStaff } from "@/lib/data/auto-reply";
+import { runStalledLeadAlerts } from "@/lib/data/stalled-leads";
 
 export const maxDuration = 60;
 
@@ -84,6 +85,11 @@ export async function GET(request: NextRequest) {
     log.error("auto-reply.run-failed", error);
     return null;
   });
+  // Somebody who stopped partway through the instant estimate: the team is
+  // texted 20 minutes after their last step (lib/data/stalled-leads.ts).
+  if (started.getUTCMinutes() % 2 === 0) {
+    await runStalledLeadAlerts(started).catch((error) => log.error("stalled-lead.run-failed", error));
+  }
   await runStaffRetexts(started).catch((error) => log.error("auto-reply.retext-failed", error));
 
   // Every 10 minutes: the "active-project" tag in HighLevel follows the
