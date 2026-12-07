@@ -22,6 +22,7 @@ import { requestMeasurements } from "@/lib/data/measurement-request";
 import { deliverApproval, queueApproval } from "@/lib/data/outbound-approvals";
 import { isOwnerLevel } from "@/lib/roles";
 import { isAccountManager } from "@/lib/affiliate-roles";
+import { markUpProposal, readSameDay, readSameDayMarkup, withSameDay } from "@/lib/same-day-offer";
 import { staleAfter } from "@/lib/outbound-approval";
 import { proposalReadyEmail } from "@/lib/proposal-ready-email";
 import { proposalPath } from "@/lib/proposal-flow";
@@ -464,12 +465,23 @@ export async function approveProposal(jobId: string): Promise<ApproveOutcome> {
 
   // The clock starts now. Seven or fourteen days, whichever was chosen on
   // the draft, and after that it closes on its own.
-  const { data: life } = await supabase.from("job_proposals").select("valid_days").eq("job_id", jobId).maybeSingle();
+  const { data: life } = await supabase.from("job_proposals").select("valid_days, total_cost, scope_snapshot, options").eq("job_id", jobId).maybeSingle();
   const validDays = isValidDays(life?.valid_days) ? life.valid_days : DEFAULT_VALID_DAYS;
   const now = new Date();
+  // Every proposal going out carries the same-day offer, so its prices go up
+  // 10% first (old / 0.9): booking the same day lands back on the price it
+  // was worked out at, and the discount costs nothing (Jordan, Dec 6). Once
+  // only, and not on one already raised by hand.
+  const bumped = life ? markUpProposal(life, now) : null;
   const { error } = await supabase
     .from("job_proposals")
-    .update({ status: "sent", approved_at: now.toISOString(), valid_days: validDays, expires_at: expiryOf(now, validDays).toISOString() })
+    .update({
+      status: "sent",
+      approved_at: now.toISOString(),
+      valid_days: validDays,
+      expires_at: expiryOf(now, validDays).toISOString(),
+      ...(bumped ? { total_cost: bumped.total_cost, scope_snapshot: bumped.scope_snapshot as Json, options: bumped.options as unknown as Json } : {}),
+    })
     .eq("job_id", jobId)
     .eq("status", "needs_approval");
   if (error) throw error;
@@ -731,7 +743,9 @@ export async function saveProposalAddon(
       ...made,
       ...(was?.imageUrl ? { imageUrl: was.imageUrl } : {}),
       ...(was?.layerUrl ? { layerUrl: was.layerUrl } : {}),
-      savedAt: new Date().toISOString(),
+      // Prices typed on a proposal already bumped for the same-day offer are
+      // client prices, not the standard, so they are not stamped as one.
+      ...(readSameDayMarkup(current.options) ? {} : { savedAt: new Date().toISOString() }),
     };
   }
   const options = withAddons(current.options, setAddon(existing, key, next));
@@ -740,6 +754,28 @@ export async function saveProposalAddon(
     .from("job_proposals")
     .update({ options: (Object.keys(options).length ? options : null) as unknown as Json })
     .eq("job_id", jobId);
+  if (error) return { ok: false, error: "Couldn't save it. Try again." };
+  revalidateJobViews(jobId);
+  return { ok: true };
+}
+
+/**
+ * The same-day booking bonus's free salting is done (or used up): it stops
+ * showing as owed on the client's file and the account manager's home.
+ */
+export async function markFreeSaltingUsed(jobId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { ok: false, error: "Not signed in." };
+  if (!(isOwnerLevel(profile.roles) || profile.roles.includes("admin") || isAccountManager(profile.roles))) {
+    return { ok: false, error: "Only the account manager or owner can change this." };
+  }
+  const supabase = await createClient();
+  const { data: current } = await supabase.from("job_proposals").select("options").eq("job_id", jobId).maybeSingle();
+  const record = readSameDay(current?.options);
+  if (!record || record.status !== "pending") return { ok: false, error: "There is no free salting on this job." };
+  if (record.saltingUsedAt) return { ok: true };
+  const options = withSameDay(current?.options, { ...record, saltingUsedAt: new Date().toISOString() });
+  const { error } = await supabase.from("job_proposals").update({ options: options as unknown as Json }).eq("job_id", jobId);
   if (error) return { ok: false, error: "Couldn't save it. Try again." };
   revalidateJobViews(jobId);
   return { ok: true };
