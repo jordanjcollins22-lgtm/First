@@ -26,7 +26,7 @@ import {
 import { getLead, listFormLeads, listLeadForms } from "@/lib/meta/graph";
 import { leadPages } from "@/lib/data/meta";
 import { downloadPhoto, geminiKey, litUpPicture, putPictureOnProposal, streetViewKey, streetViewPhoto } from "@/lib/data/house-picture";
-import { photoUrls } from "@/lib/house-picture";
+import { houseCenter, photoUrls } from "@/lib/house-picture";
 import {
   askAddressMessage,
   askPhotoMessage,
@@ -220,6 +220,8 @@ interface Built {
   jobId: string;
   token: string;
   price: LeadPrice;
+  /** The middle of the house from the county outline, to aim Street View at. */
+  house: { lat: number; lng: number } | null;
 }
 
 async function findOrMakeCustomer(db: Db, lead: AdLeadInput, ghlContactId: string | null): Promise<{ id: string; existed: boolean }> {
@@ -381,7 +383,7 @@ async function buildProposal(
     price_cents: price.totalCents,
     price_basis: price.basis,
   }, `Proposal built: ${money(price.totalCents)} (${price.basis}) margin ${(price.grossMargin * 100).toFixed(0)}%`);
-  return { customerId: customer.id, jobId, token, price };
+  return { customerId: customer.id, jobId, token, price, house: houseCenter(lot?.footprint as [number, number][] | null | undefined) };
 }
 
 /* ---------------------------------------------------------- one lead */
@@ -516,7 +518,8 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
     // Lights (Jordan, Dec 7): a photo of the house online -> the lit-up
     // picture and the price right away; none -> ask them for one first.
     if (wants.kind === "lights") {
-      const shot = await streetViewPhoto(place.lat, place.lng);
+      const aim = built.house ?? { lat: place.lat, lng: place.lng };
+      const shot = await streetViewPhoto(aim.lat, aim.lng);
       if (!shot) {
         await db.from("job_proposals").update({ status: "needs_approval", sent_at: null }).eq("token", built.token);
         const ask = askPhotoMessage({ ...base, wants, street: streetOfAddress(address) });
