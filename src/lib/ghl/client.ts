@@ -14,14 +14,14 @@ const VERSION = "2021-04-15";
 
 export const isGhlConfigured = Boolean(env.ghlApiKey && env.ghlLocationId && env.ghlCalendarId);
 
-async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, version: string = VERSION): Promise<T> {
   // A demo reads HighLevel and changes nothing there (lib/demo-guard.ts).
   if (method !== "GET") await refuseInDemo();
   const response = await fetch(`${BASE}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${env.ghlApiKey}`,
-      Version: VERSION,
+      Version: version,
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -161,11 +161,12 @@ export async function listUsers(): Promise<GhlUser[]> {
  * The same conversation the office sees in GoHighLevel, so a reply typed in
  * either place lands in one thread there and, through the webhook, here.
  */
-export async function sendSmsMessage(contactId: string, message: string): Promise<string | null> {
+export async function sendSmsMessage(contactId: string, message: string, attachments?: string[]): Promise<string | null> {
   const result = await call<{ messageId?: string; conversationId?: string }>("POST", "/conversations/messages", {
     type: "SMS",
     contactId,
     message,
+    ...(attachments?.length ? { attachments } : {}),
   });
   return result.messageId ?? null;
 }
@@ -341,4 +342,82 @@ export async function cancelScheduledMessage(messageId: string, kind: "sms" | "e
 /** Takes a contact out of a workflow (stops its remaining steps for them). */
 export async function removeContactFromWorkflow(contactId: string, workflowId: string): Promise<void> {
   await call("DELETE", `/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(workflowId)}`);
+}
+
+/** A lead in a HighLevel pipeline (an "opportunity"), with its contact. */
+export interface GhlOpportunity {
+  id: string;
+  name: string;
+  status: string;
+  stageId: string | null;
+  source: string | null;
+  createdAt: string;
+  contactId: string | null;
+  contactName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+const OPPORTUNITIES_VERSION = "2021-07-28";
+
+/**
+ * Every opportunity in the location with this status ("open" by default),
+ * newest first, a page of 100 at a time, up to `max`.
+ */
+export async function listOpportunities(status = "open", max = 1000): Promise<GhlOpportunity[]> {
+  const out: GhlOpportunity[] = [];
+  let after: { startAfter: string; startAfterId: string } | null = null;
+  // The documented name is location_id; some accounts only take locationId.
+  let locKey = "location_id";
+  while (out.length < max) {
+    const query = new URLSearchParams({ [locKey]: env.ghlLocationId, limit: "100", status });
+    if (after) {
+      query.set("startAfter", after.startAfter);
+      query.set("startAfterId", after.startAfterId);
+    }
+    let page: { opportunities?: Record<string, unknown>[]; meta?: { startAfter?: number | string; startAfterId?: string } };
+    try {
+      page = await call("GET", `/opportunities/search?${query.toString()}`, undefined, OPPORTUNITIES_VERSION);
+    } catch (err) {
+      if (locKey === "location_id" && out.length === 0 && /returned 422/.test(String(err))) {
+        locKey = "locationId";
+        continue;
+      }
+      throw err;
+    }
+    const rows = page.opportunities ?? [];
+    for (const o of rows) {
+      const c = (o.contact as Record<string, unknown> | undefined) ?? {};
+      out.push({
+        id: String(o.id ?? ""),
+        name: String(o.name ?? ""),
+        status: String(o.status ?? ""),
+        stageId: (o.pipelineStageId as string) ?? null,
+        source: (o.source as string) || null,
+        createdAt: String(o.createdAt ?? ""),
+        contactId: (o.contactId as string) ?? (c.id as string) ?? null,
+        contactName: (c.name as string) ?? null,
+        email: (c.email as string) ?? null,
+        phone: (c.phone as string) ?? null,
+      });
+    }
+    const next = page.meta;
+    if (rows.length < 100 || !next?.startAfterId || next.startAfter == null) break;
+    after = { startAfter: String(next.startAfter), startAfterId: next.startAfterId };
+  }
+  return out.filter((o) => o.id);
+}
+
+/** Pipeline stage names by stage id, e.g. "Booked", "Estimate sent". */
+export async function pipelineStageNames(): Promise<Map<string, string>> {
+  const query = new URLSearchParams({ locationId: env.ghlLocationId });
+  const result = await call<{ pipelines?: { stages?: { id?: string; name?: string }[] }[] }>(
+    "GET",
+    `/opportunities/pipelines?${query.toString()}`,
+    undefined,
+    OPPORTUNITIES_VERSION
+  );
+  const map = new Map<string, string>();
+  for (const p of result.pipelines ?? []) for (const s of p.stages ?? []) if (s.id && s.name) map.set(s.id, s.name);
+  return map;
 }

@@ -24,15 +24,16 @@ import { POSITIONS, positionFor } from "@/lib/hiring/positions";
 import { stageLabel } from "@/lib/hiring/screening";
 import type { BoardJob } from "@/lib/job-board";
 import { loadSaltPrices } from "@/lib/data/salt-prices";
+import { loadFreeSaltingsOwed, type FreeSaltingOwed } from "@/lib/data/same-day-offer";
 import { loadClosedProjects, type ClosedProject } from "@/lib/data/sales";
 import { listOpenLeadQuotes, type LeadQuoteRow } from "@/lib/data/lead-quote";
 import { MINIMUM_TREATMENTS, type SaltPriceRow } from "@/lib/salt";
 import { createClient } from "@/lib/supabase/server";
 import { dateKeyIn } from "@/lib/time-zone";
+import { monthGrid } from "@/lib/month-grid";
 import type { Profile } from "@/types/domain";
 
 const TZ = "America/New_York";
-const DAY = 86_400_000;
 const dayLabel = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", day: "numeric", timeZone: "UTC" });
 const shortDay = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 /** "Nov 23 to Dec 5", or "Dec 1 to 12" when both days are in one month. */
@@ -43,17 +44,10 @@ const timeOf = (iso: string) =>
 const shortTime = (iso: string) => timeOf(iso).replace(" am", "a").replace(" pm", "p");
 const last = (name: string) => name.trim().split(/\s+/).slice(-1)[0] || name;
 
-/** Monday of this week, and every day (Mon to Sun) of this week and next. */
-function twoWeeks(now: Date) {
+/** This month on a calendar (Jordan, Dec 1: every calendar shows one month): whole weeks, Monday first. */
+function thisMonth(now: Date) {
   const today = dateKeyIn(now);
-  const t = new Date(`${today}T12:00:00Z`);
-  const monday = new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * DAY);
-  const days: string[] = [];
-  for (let i = 0; i < 14; i++) {
-    const d = new Date(monday.getTime() + i * DAY);
-    days.push(d.toISOString().slice(0, 10));
-  }
-  return { today, days, from: days[0], to: days[days.length - 1] };
+  return { today, ...monthGrid(today.slice(0, 7)) };
 }
 
 interface Visit {
@@ -65,7 +59,7 @@ interface Visit {
   what: string;
 }
 
-/** Visits booked in the next two weeks, the account manager's own clients (or everyone's when nobody is set). */
+/** Visits booked this month, the account manager's own clients (or everyone's when nobody is set). */
 async function visitsBetween(profile: Profile, from: string, to: string): Promise<Visit[]> {
   const sb = await createClient();
   const { data } = await sb
@@ -134,8 +128,8 @@ const STATUS: Record<string, string> = { completed: "Completed", in_progress: "I
  */
 export async function AccountManagerPhone({ profile }: { profile: Profile }) {
   const now = new Date();
-  const weeks = twoWeeks(now);
-  const [accounts, sales, applicants, board, visits, finance, lw, followUps, team, evals, saltPrices, closed, leadQuotes] = await Promise.all([
+  const weeks = thisMonth(now);
+  const [accounts, sales, applicants, board, visits, finance, lw, followUps, team, evals, saltPrices, closed, leadQuotes, freeSaltings] = await Promise.all([
     loadAmAccounts(profile, now).catch(() => null),
     loadAmSales(profile, now).catch(() => null),
     listApplicants(profile.organization_id).catch(() => [] as ApplicantRow[]),
@@ -149,6 +143,7 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
     loadSaltPrices(profile.organization_id).catch(() => [] as SaltPriceRow[]),
     loadClosedProjects(90, now).catch(() => [] as ClosedProject[]),
     listOpenLeadQuotes(profile.organization_id).catch(() => [] as LeadQuoteRow[]),
+    loadFreeSaltingsOwed().catch(() => [] as FreeSaltingOwed[]),
   ]);
 
   /* Do now ------------------------------------------------------------ */
@@ -324,27 +319,37 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
           <Row a="Nothing booked today" />
         )}
         {nextVisit && <Btn href={`/jobs/${nextVisit.jobId}`}>Start {timeOf(nextVisit.at)} visit</Btn>}
-        <Sub title={`Next 2 weeks · ${spanLabel(weeks.from, weeks.to)}`} sum={all.length}>
+        <Sub title={`${weeks.title} · ${spanLabel(weeks.from, weeks.to)}`} sum={all.length}>
           <div className="vx-cal">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((h) => (
-              <span key={h} className="h">
-                {h}
-              </span>
-            ))}
-            {weeks.days.map((d) => (
-              <div key={d} className={d === weeks.today ? "d t" : d < weeks.today ? "d p" : "d"}>
-                <b>{Number(d.slice(8))}</b>
-                {all
-                  .filter((v) => v.day === d)
-                  .map((v) => (
-                    <i key={`${v.kind}-${v.jobId}`} className={v.kind === "interview" ? "ki" : "kv"}>
-                      {shortTime(v.at)}
-                      <br />
-                      {last(v.name)}
-                    </i>
-                  ))}
-              </div>
-            ))}
+            <div className="vx-cal-grid" role="grid" aria-label="Your visits and interviews this month">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((h) => (
+                <div key={h} className="vx-cal-wd">
+                  {h}
+                </div>
+              ))}
+              {weeks.days.map((d) =>
+                d.startsWith(weeks.month) ? (
+                  <div key={d} className={`vx-cal-day${d === weeks.today ? " is-today" : ""}${d < weeks.today ? " is-past" : ""}`}>
+                    <span className="vx-cal-n">{Number(d.slice(8))}</span>
+                    {all
+                      .filter((v) => v.day === d)
+                      .map((v) => (
+                        <Link
+                          key={`${v.kind}-${v.jobId}`}
+                          href={v.kind === "visit" ? `/jobs/${v.jobId}` : `/admin/hiring/${v.jobId}`}
+                          className="vx-cal-chip"
+                          style={{ background: v.kind === "interview" ? "#b5651d" : "var(--teal)" }}
+                          title={`${timeOf(v.at)} · ${v.name}`}
+                        >
+                          {shortTime(v.at)} {last(v.name)}
+                        </Link>
+                      ))}
+                  </div>
+                ) : (
+                  <div key={d} className="vx-cal-day is-out" aria-hidden="true" />
+                )
+              )}
+            </div>
           </div>
           <div className="vx-key">
             <span className="kv">Paid visit</span>
@@ -359,7 +364,22 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
         ) : (
           <Row a="No visits today" />
         )}
-        <Sub title="To book" sum={toBook.length} open={toBook.length > 0 && evals.today.length === 0}>
+        <Sub title="Visited, to price" sum={evals.toWriteUp.length} open={evals.toWriteUp.length > 0}>
+          {evals.toWriteUp.length ? (
+            evals.toWriteUp.map((v) => (
+              <div key={v.id}>
+                <Row a={`${shortDay(dateKeyIn(new Date(v.evaluationDate)))} · ${v.name}`} b={v.what} href={`/jobs/${v.id}`} />
+                <div className="vx-2b">
+                  <EstimateButton jobId={v.id} label="Price it on the map" />
+                  <FinishVisit jobId={v.id} />
+                </div>
+              </div>
+            ))
+          ) : (
+            <Row a="Nothing waiting" />
+          )}
+        </Sub>
+        <Sub title="To book" sum={toBook.length} open={toBook.length > 0}>
           {toBook.length ? (
             toBook.map((l) => (
               <div key={l.jobId}>
@@ -381,21 +401,6 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
             ))
           ) : (
             <Row a="None booked" />
-          )}
-        </Sub>
-        <Sub title="Visited, to price" sum={evals.toWriteUp.length}>
-          {evals.toWriteUp.length ? (
-            evals.toWriteUp.map((v) => (
-              <div key={v.id}>
-                <Row a={`${shortDay(dateKeyIn(new Date(v.evaluationDate)))} · ${v.name}`} b={v.what} href={`/jobs/${v.id}`} />
-                <div className="vx-2b">
-                  <EstimateButton jobId={v.id} label="Price it on the map" />
-                  <FinishVisit jobId={v.id} />
-                </div>
-              </div>
-            ))
-          ) : (
-            <Row a="Nothing waiting" />
           )}
         </Sub>
       </Card>
@@ -430,9 +435,9 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
 
       <ClosedProjects rows={closed} />
 
-      <Card title="Crew schedule · next 2 weeks" right={spanLabel(weeks.from, weeks.to)}>
+      <Card title="Crew schedule" right={weeks.title}>
         <Sm>
-          {inWindow.length} booked in the next 2 weeks, {waitList.length} on the wait list. Tap a day to jump to it.
+          {inWindow.length} booked in {weeks.title.split(" ")[0]}, {waitList.length} on the wait list. Tap a day to jump to it.
         </Sm>
         <CrewCalendar
           days={weeks.days}
@@ -443,10 +448,12 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
           crews={crewOptions}
           firstOpenDay={firstOpenDay}
           canEdit
+          month={weeks.month}
         />
       </Card>
 
       {saltPrices.length > 0 && <SaltPrices rows={saltPrices} />}
+      {freeSaltings.length > 0 && <FreeSaltings rows={freeSaltings} />}
 
       {finance || unpaid.length ? (
         <Card title="Business">
@@ -494,6 +501,24 @@ function SaltPrices({ rows }: { rows: SaltPriceRow[] }) {
     </Card>
   );
 }
+
+/**
+ * Free saltings earned with the same-day booking bonus and not done yet.
+ * Put them on the first salting run when snow comes; mark each done on the
+ * client's file.
+ */
+function FreeSaltings({ rows }: { rows: FreeSaltingOwed[] }) {
+  return (
+    <Card title="Free saltings owed" right={`${rows.length}`}>
+      {rows.map((r) => (
+        <Row key={r.jobId} a={r.name} b={r.address ? townOrStreet(r.address) : "Open"} href={r.customerId ? `/clients/${r.customerId}` : `/jobs/${r.jobId}`} />
+      ))}
+      <Sm>Same-day booking bonus: one driveway and walks salting each, on the first run when snow comes.</Sm>
+    </Card>
+  );
+}
+
+const townOrStreet = (address: string) => address.split(",")[0]?.trim() || address;
 
 const hhmm = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });

@@ -41,7 +41,9 @@ import { payPath, PREVIEW_BLOCKED } from "@/lib/proposal-flow";
 import { readOptions } from "@/lib/proposal-options";
 import { OptionCards } from "@/components/proposal/option-cards";
 import { AddonPicker } from "@/components/proposal/addon-picker";
-import { addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
+import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
+import { SameDayBanner } from "@/components/proposal/same-day-banner";
+import { sameDayDiscountCents } from "@/lib/same-day-offer";
 import { RenderingGallery } from "@/components/proposal/rendering-gallery";
 import { MhicContractBlock } from "@/components/proposal/mhic-contract-block";
 import type { MhicBlock } from "@/lib/data/mhic-contract";
@@ -84,6 +86,8 @@ export function ProposalView(props: {
   lot?: LotData | null;
   /** The Maryland home-improvement contract wording, for work that needs it. */
   mhic?: MhicBlock | null;
+  /** When the same-day bonus ends (midnight Eastern), or null when there is none to offer. */
+  sameDayEndsAt?: string | null;
 }) {
   return (
     <AttentionProvider token={props.token} preview={props.preview}>
@@ -99,6 +103,7 @@ function ProposalBody({
   preview = false,
   lot = null,
   mhic = null,
+  sameDayEndsAt = null,
 }: {
   data: PublicProposal;
   token: string;
@@ -106,6 +111,7 @@ function ProposalBody({
   preview?: boolean;
   lot?: LotData | null;
   mhic?: MhicBlock | null;
+  sameDayEndsAt?: string | null;
 }) {
   const { click } = useAttention();
   const { proposal, propertyAddress, customerName, organizationName, serviceNames } = data;
@@ -148,7 +154,20 @@ function ProposalBody({
     !!proposal.options && typeof proposal.options === "object" && (proposal.options as { digitalEstimate?: unknown }).digitalEstimate === true;
   const [addonKeys, setAddonKeys] = useState<string[]>([]);
   const addedCents = addonsCents(pickAddons(addons, addonKeys));
+  // What they would pay at the full price with what they have picked so far,
+  // for the same-day banner's "today" figure. Null until an option is picked.
+  const sameDayFullCents = offered
+    ? picked
+      ? picked.totalCents + addedCents
+      : null
+    : proposal.total_cost == null
+      ? null
+      : Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) + addedCents;
   const [status, setStatus] = useState<ProposalStatus>(proposal.status);
+  // The same-day offer: on the client's page while it is live, and on the
+  // office's preview of one not sent yet, to see what the client will get.
+  const showSameDay = Boolean(sameDayEndsAt) && (status === "sent" || (preview && status === "needs_approval"));
+  const sameDayTodayCents = sameDayFullCents == null ? null : sameDayFullCents - sameDayDiscountCents(sameDayFullCents);
   const [respondedAt, setRespondedAt] = useState(proposal.responded_at);
   const [decliningNote, setDecliningNote] = useState("");
   const [showDeclineForm, setShowDeclineForm] = useState(false);
@@ -225,6 +244,10 @@ function ProposalBody({
         )}
       </div>
 
+      {/* A short line at the top so the offer is seen before the scroll; the
+          full banner sits right above the price. */}
+      {showSameDay && <SameDayBanner mode="strip" endsAt={sameDayEndsAt!} todayCents={null} fullCents={null} />}
+
       {proposal.site_image_path && proposal.site_image_transform && (
         <Watched section="property-map">
           <h2 className="mb-2 text-lg font-semibold">Your property</h2>
@@ -232,6 +255,8 @@ function ProposalBody({
             imagePath={proposal.site_image_path}
             transform={proposal.site_image_transform}
             zones={proposal.scope_snapshot}
+            // What they have ticked below is drawn on their photo as they tick it.
+            layers={addonLayers(addons, addonKeys, status !== "sent" && status !== "needs_approval")}
           />
         </Watched>
       )}
@@ -398,6 +423,7 @@ function ProposalBody({
             }}
             locked={status !== "sent" && status !== "needs_approval"}
           />
+          {showSameDay && <SameDayBanner mode="inline" endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
         </Watched>
       ) : (
       <Watched
@@ -421,6 +447,7 @@ function ProposalBody({
             <p className="text-4xl font-bold text-primary">{formatTotal(proposal.total_cost)}</p>
           </>
         )}
+        {showSameDay && <SameDayBanner mode="inline" endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
       </Watched>
       )}
 

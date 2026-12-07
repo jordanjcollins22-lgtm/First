@@ -7,7 +7,7 @@ import { revalidateJobViews } from "@/lib/revalidate-job";
 import { headers } from "next/headers";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createAndSendInvoice, freshInvoiceLink, openInvoiceFor, voidOpenInvoice } from "@/lib/invoicing";
+import { createAndSendInvoice, freshInvoiceLink, limitInvoiceToBank, openInvoiceFor, voidOpenInvoice } from "@/lib/invoicing";
 import { zeroPriceBlocker } from "@/lib/proposal-guard";
 import { isExpired } from "@/lib/proposal-validity";
 import { reportStripeFailure } from "@/lib/data/payments-health";
@@ -29,6 +29,8 @@ import type { ProposalZoneSnapshot } from "@/types/domain";
 import { applyOption, readOptions } from "@/lib/proposal-options";
 import { addonsCents, markChosen, pickAddons, readAddons, withAddons } from "@/lib/proposal-addons";
 import { atSigningForSnapshot } from "@/lib/sales/mhic";
+import { offerLive, sameDayReason, takeOffer, withSameDay } from "@/lib/same-day-offer";
+import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import type { Json } from "@/lib/supabase/database.types";
 
 /**
@@ -53,7 +55,7 @@ export async function respondToProposal(
   const admin = createAdminClient();
   const { data: proposal, error } = await admin
     .from("job_proposals")
-    .select("id, job_id, status, total_cost, discount_amount, expires_at, options, scope_snapshot")
+    .select("id, job_id, status, total_cost, discount_amount, discount_reason, sent_at, expires_at, options, scope_snapshot")
     .eq("token", token)
     .maybeSingle();
   if (error) throw error;
@@ -93,24 +95,42 @@ export async function respondToProposal(
     newOptions = withAddons(newOptions ?? proposal.options, markChosen(addons, addonKeys));
   }
 
+  // Accepted on the day it was sent: 10% off and a free salting, as long as
+  // they pay today. The 10% goes on the discount so the invoice raised below
+  // is already at the lower price. See same-day-offer.ts.
+  const now = new Date();
+  const live = response === "accepted" ? offerLive(proposal, now) : null;
+  let sameDay: { discountAmount: number; reason: string } | null = null;
+  if (live) {
+    const priorDiscount = Number(proposal.discount_amount ?? 0);
+    const owedCents = Math.max(0, Math.round((newTotal - priorDiscount) * 100));
+    const record = takeOffer({ owedCents, previousReason: proposal.discount_reason ?? null, endsAt: live.endsAt, now });
+    if (record.discountCents > 0) {
+      newOptions = withSameDay(newOptions ?? proposal.options, record);
+      sameDay = { discountAmount: Math.round(priorDiscount * 100 + record.discountCents) / 100, reason: sameDayReason(proposal.discount_reason ?? null) };
+    }
+  }
+
   const { error: updateError } = await admin
     .from("job_proposals")
     .update({
       status: response,
-      responded_at: new Date().toISOString(),
+      responded_at: now.toISOString(),
       client_response_note: note.trim() || null,
       ...(chosen ? { scope_snapshot: chosen.snapshot as unknown as Json } : {}),
       ...(chosen || ticked.length ? { total_cost: newTotal } : {}),
       ...(newOptions ? { options: newOptions as unknown as Json } : {}),
+      ...(sameDay ? { discount_amount: sameDay.discountAmount, discount_reason: sameDay.reason } : {}),
     })
     .eq("id", proposal.id);
   if (updateError) throw updateError;
   if (chosen || ticked.length) proposal.total_cost = newTotal;
+  if (sameDay) proposal.discount_amount = sameDay.discountAmount;
 
   notifyJobTeam(
     proposal.job_id,
     "proposal_responses",
-    `A client ${response} their proposal${ticked.length ? `, with ${ticked.map((a) => a.name).join(" and ")} added` : ""}.`,
+    `A client ${response} their proposal${ticked.length ? `, with ${ticked.map((a) => a.name).join(" and ")} added` : ""}${sameDay ? ", on the same day it was sent (10% off and a free salting if they pay today)" : ""}.`,
     { dedupeKey: proposal.id }
   ).catch(() => {
     // Best-effort — the client's response is already recorded.
@@ -395,6 +415,8 @@ export async function chooseOfflinePayment(input: {
     if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
     if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
     if (proposal.payment_path) return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
+    // The same-day 10% is for paying online that day; cash or check is the full price.
+    proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id, "cash_check")) ?? proposal.discount_amount;
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     // A deposit of at most a third on home-improvement work (Maryland MHIC).
@@ -411,8 +433,13 @@ export async function chooseOfflinePayment(input: {
     if (!claimed) return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
 
     // The bill exists from signing; if it somehow does not, raise it so
-    // there is one thing to mark paid when the money arrives.
+    // there is one thing to mark paid when the money arrives. One raised at a
+    // price that no longer stands (the same-day 10% put back) is raised again.
     let open = await openInvoiceFor(proposal.job_id).catch(() => null);
+    if (open && Math.abs(Math.round(open.amount * 100) - amountCents) >= 50) {
+      await voidOpenInvoice(proposal.job_id).catch((err) => console.error("could not void the stale invoice:", err));
+      open = null;
+    }
     if (!open) {
       await createAndSendInvoice(proposal.job_id, proposal.id, amountCents / 100).catch((err) =>
         console.error("could not raise the invoice for an offline payment:", err)
@@ -537,6 +564,8 @@ async function payByBankViaInvoice(
   if (proposal.payment_path && proposal.payment_path !== "full" && proposal.payment_path !== "cash_check") {
     return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
   }
+  // The same-day 10% holds only if the money starts moving that day.
+  proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
 
   const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
   const totalCents = Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents);
@@ -554,7 +583,14 @@ async function payByBankViaInvoice(
     );
     open = await openInvoiceFor(proposal.job_id).catch(() => null);
   }
-  const link = open ? await freshInvoiceLink(open) : null;
+  if (!open) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+  // They chose the bank, so the page offers only the bank. Left as it was,
+  // the invoice also takes a card with no surcharge, and the business eats
+  // the card fee on a payment the client meant to make for free.
+  if (!(await limitInvoiceToBank(open.stripeInvoiceId))) {
+    return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+  }
+  const link = await freshInvoiceLink(open);
   if (!link) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
 
   // Paying in full now, not by check: the office should stop expecting one.
@@ -605,6 +641,8 @@ export async function choosePaymentPath(input: {
     if (proposal.payment_path && !retrying) {
       return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
     }
+    // The same-day 10% holds only if the money starts moving that day.
+    proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     const context = {
@@ -1080,6 +1118,8 @@ export async function startProposalPayment(input: {
 
     if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
     if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
+    // The same-day 10% holds only if the money starts moving that day.
+    proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     const context = {

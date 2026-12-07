@@ -9,6 +9,9 @@ import { isPreview, proposalPath, schedulePath } from "@/lib/proposal-flow";
 import { LinkNotValid } from "@/components/proposal/link-not-valid";
 import { confirmationFor } from "@/lib/booking-confirmation";
 import { atSigningForSnapshot } from "@/lib/sales/mhic";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
+import { isOverdue, readSameDay } from "@/lib/same-day-offer";
 
 /**
  * How they are paying, on a page of its own.
@@ -60,6 +63,15 @@ export default async function ProposalPayPage({
   });
   if (settled.redirectTo === null && !previewing) redirect(schedulePath(token));
 
+  // The same-day 10% goes back on once its midnight has passed unpaid, so
+  // the amount on this page is the amount the button will take.
+  if (!previewing) {
+    const after = await dropSameDayIfDue(createAdminClient(), proposal.id);
+    if (after != null) proposal.discount_amount = after;
+  }
+  const sameDay = readSameDay(proposal.options);
+  const keptEndsAt = sameDay?.status === "pending" && !isOverdue(sameDay, new Date()) ? sameDay.endsAt : null;
+
   const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
 
   // Where Stripe sends them once the wallet sheet closes. Absolute, because
@@ -80,6 +92,15 @@ export default async function ProposalPayPage({
       publishableKey={isStripeInPageReady ? env.stripePublishableKey : ""}
       returnUrl={returnUrl}
       organizationName={data.organizationName}
+      sameDayEndsAt={keptEndsAt}
+      // What cash or check would add back to what is due now (the 10%, or its
+      // share of a deposit on home-improvement work).
+      sameDayCents={
+        keptEndsAt
+          ? atSigningForSnapshot(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents + sameDay!.discountCents), proposal.scope_snapshot).dueNowCents -
+            atSigningForSnapshot(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents), proposal.scope_snapshot).dueNowCents
+          : 0
+      }
       context={{
         discountCents,
         // What is taken now: the whole price, or on Maryland home-improvement

@@ -53,6 +53,18 @@ export interface ProposalAddon {
   takedown: AddonTakedown | null;
   /** Anything else the client should know. */
   note: string;
+  /**
+   * A picture of what this add-on looks like on their property, shown beside
+   * it so the client sees what they are ticking. Only https links are kept.
+   */
+  imageUrl?: string;
+  /**
+   * A see-through picture (PNG) of just this add-on, the same size as the
+   * proposal's main property picture. When the client ticks the add-on it is
+   * laid over that picture, so the top of the page shows everything they
+   * picked together. Only https links are kept.
+   */
+  layerUrl?: string;
   /** When the account manager last saved it; the newest one sets the standard prices. */
   savedAt?: string;
   /** Set when the client accepted with it ticked. */
@@ -97,6 +109,12 @@ const sumAreas = (areas: AddonArea[]) => areas.reduce((sum, a) => sum + a.priceC
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
+/** An https link, or "" for anything else, so a bad value never reaches an img tag. */
+const httpsUrl = (v: unknown) => {
+  const s = text(v);
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : "";
+};
+
 /** The add-ons on a proposal. Anything malformed is dropped, never a reason to break the page. */
 export function readAddons(rawOptions: unknown): ProposalAddon[] {
   if (!rawOptions || typeof rawOptions !== "object") return [];
@@ -122,6 +140,8 @@ export function readAddons(rawOptions: unknown): ProposalAddon[] {
       lights: r.lights === "ours" || r.lights === "theirs" ? r.lights : null,
       takedown: r.takedown === "included" || r.takedown === "not_included" ? r.takedown : null,
       note: text(r.note),
+      ...(httpsUrl(r.imageUrl) ? { imageUrl: httpsUrl(r.imageUrl) } : {}),
+      ...(httpsUrl(r.layerUrl) ? { layerUrl: httpsUrl(r.layerUrl) } : {}),
       ...(text(r.savedAt) ? { savedAt: text(r.savedAt) } : {}),
       ...(r.chosen === true ? { chosen: true } : {}),
     });
@@ -135,9 +155,26 @@ export function readAddons(rawOptions: unknown): ProposalAddon[] {
  * when none has been priced by area yet. Ties and undated ones go to the
  * earlier entry, so pass the newest proposal first.
  */
+function unbumped(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const list = (raw as { addons?: unknown }).addons;
+  if (!Array.isArray(list)) return raw;
+  return {
+    ...(raw as Record<string, unknown>),
+    addons: list.map((a) =>
+      a && typeof a === "object" && Array.isArray((a as { areasBeforeBump?: unknown }).areasBeforeBump)
+        ? { ...(a as Record<string, unknown>), areas: (a as { areasBeforeBump: unknown[] }).areasBeforeBump }
+        : a
+    ),
+  };
+}
+
 export function standardAreas(optionsList: readonly unknown[]): AddonArea[] | null {
   let best: { at: string; areas: AddonArea[] } | null = null;
-  for (const options of optionsList) {
+  for (const raw of optionsList) {
+    // A proposal whose prices were bumped for the same-day offer keeps the
+    // prices from before it as the standard (see same-day-offer.ts).
+    const options = unbumped(raw);
     const lights = readAddons(options).find((a) => a.key === CHRISTMAS_LIGHTS_KEY && a.areas);
     if (!lights?.areas) continue;
     const at = lights.savedAt ?? "";
@@ -197,6 +234,19 @@ export function pickAddons(addons: ProposalAddon[], keys: readonly string[] | nu
 export function chosenCents(addon: ProposalAddon): number {
   if (!addon.areas) return addon.chosen ? addon.priceCents : 0;
   return sumAreas(addon.areas.filter((a) => a.chosen));
+}
+
+/**
+ * The see-through pictures to lay over the main property picture, in the
+ * add-ons' order: every add-on (or any of its areas) the client has ticked
+ * in `keys`, or, once answered, every one they chose.
+ */
+export function addonLayers(addons: ProposalAddon[], keys: readonly string[] | null | undefined, answered = false): string[] {
+  const want = new Set(keys ?? []);
+  return addons
+    .filter((a) => a.layerUrl)
+    .filter((a) => (answered ? a.chosen : want.has(a.key) || (a.areas ?? []).some((x) => want.has(areaPick(a.key, x.key)))))
+    .map((a) => a.layerUrl as string);
 }
 
 export function addonsCents(addons: ProposalAddon[]): number {
