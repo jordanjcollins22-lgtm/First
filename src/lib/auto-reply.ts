@@ -50,7 +50,10 @@ export function isAckOnly(body: string): boolean {
 }
 
 /** "We got it" for when a person needs to answer. First person, no promises we can't keep. */
-export function holdingReply(input: { firstName: string | null; newContact: boolean; now: Date }): string {
+export function holdingReply(input: { firstName: string | null; newContact: boolean; now: Date; midConversation?: boolean }): string {
+  const when0 = isNight(input.now) ? "We'll get back to you first thing in the morning." : "We'll get back to you shortly.";
+  // Mid-conversation, no name and no "Hi" (Jordan, Dec 5: the name every time "sounds weird").
+  if (input.midConversation) return `Got it, thanks! ${when0}`;
   const hi = input.firstName ? `Hi ${input.firstName}, ` : "Hi, ";
   const thanks = input.newContact ? "thanks for reaching out to JS Landscaping!" : "thanks for your message!";
   const when = isNight(input.now) ? "We'll get back to you first thing in the morning." : "We'll get back to you shortly.";
@@ -78,6 +81,7 @@ RULES:
 - Never mention bulb spacing.
 - Write as "we"/"us", to the client directly ("you"). Never talk about the client in the third person and never describe what you are doing.
 - Plain, warm, short: 1-3 short sentences, under 320 characters. No emojis, no sign-off, no "this is Jace", no "JS Landscaping here" unless they are a brand-new contact.
+- If we texted them in the last day (see EARLIER MESSAGES), don't use their name and don't open with "Hi": go straight to the point.
 - Links go on their own line, as plain text.
 - Never use the word "weed": say "overgrowth".
 

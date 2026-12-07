@@ -305,7 +305,8 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
     note = "daily answer limit reached";
   }
 
-  if (held && !heldLately) reply = holdingReply({ firstName, newContact, now });
+  const midConversation = conversation.some((m) => m.direction === "outbound" && now.getTime() - Date.parse(m.at) < 24 * 3600_000);
+  if (held && !heldLately) reply = holdingReply({ firstName, newContact, now, midConversation });
   const sentId = reply ? await sendSmsMessage(contactId, reply) : null;
   await mark(db, ids, {
     auto_reply_status: held ? "held" : "answered",

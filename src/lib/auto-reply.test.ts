@@ -44,6 +44,9 @@ describe("holdingReply", () => {
     expect(holdingReply({ firstName: "Dina", newContact: false, now: new Date("2026-12-07T15:00:00Z") })).toBe(
       "Hi Dina, thanks for your message! We'll get back to you shortly."
     );
+    expect(holdingReply({ firstName: "Dina", newContact: false, now: new Date("2026-12-07T15:00:00Z"), midConversation: true })).toBe(
+      "Got it, thanks! We'll get back to you shortly."
+    );
     expect(holdingReply({ firstName: null, newContact: true, now: new Date("2026-12-07T04:00:00Z") })).toContain("first thing in the morning");
   });
 });
