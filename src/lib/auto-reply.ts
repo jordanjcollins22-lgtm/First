@@ -230,3 +230,30 @@ export function bookingStaffText(input: {
   lines.push(input.clientUrl);
   return lines.join("\n");
 }
+
+/**
+ * Where somebody stopped in the instant-estimate funnel, in words, from the
+ * funnel steps the page records (lead, map_opened, map_tapped, map_sent,
+ * estimate_viewed, pay_started, paid).
+ */
+export function leadStage(input: { steps: string[]; totalCents: number | null; depositCents: number | null; paid: boolean; visitBooked: boolean }): {
+  done: boolean;
+  words: string;
+} {
+  if (input.paid || input.visitBooked) return { done: true, words: input.paid ? "paid" : "visit booked" };
+  const has = (s: string) => input.steps.includes(s);
+  const dollars = (c: number | null) => (c == null ? null : `$${Math.round(c / 100).toLocaleString("en-US")}`);
+  if (has("pay_started")) return { done: false, words: `started to pay${dollars(input.depositCents) ? ` the ${dollars(input.depositCents)} deposit` : ""} and didn't finish` };
+  if (has("estimate_viewed") || input.totalCents != null) {
+    const price = dollars(input.totalCents);
+    return { done: false, words: `saw their price${price ? ` (${price})` : ""} and didn't pay a deposit` };
+  }
+  if (has("map_sent")) return { done: false, words: "got a price but never opened it" };
+  if (has("map_tapped")) return { done: false, words: "marked the map but didn't get a price" };
+  return { done: false, words: "left their details but didn't mark the map" };
+}
+
+/** The text Jace and Jordan get when somebody stops partway through the instant estimate. */
+export function stalledLeadText(input: { name: string; phone: string | null; address: string; stage: string; link: string }): string {
+  return [`STOPPED PARTWAY: ${input.name} ${input.stage}.`, `${input.phone ?? "no phone"} · ${input.address}`, "Call or text them now.", input.link].join("\n");
+}

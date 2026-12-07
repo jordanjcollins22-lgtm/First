@@ -6,6 +6,7 @@ import { ghlContactUrl } from "@/lib/lead-quote";
 import { searchRecentConversations } from "@/lib/ghl/client";
 import { parseConversation } from "@/lib/ghl/inbox";
 import { staffContacts } from "@/lib/data/auto-reply";
+import { leadStage } from "@/lib/auto-reply";
 
 /**
  * Everything that needs doing, on one page (Jordan, Dec 7: "we really don't
@@ -110,7 +111,8 @@ export async function loadTodo(organizationId: string, now = new Date()): Promis
     const who = m.contact_id ?? m.id;
     if (seen.has(who)) continue;
     seen.add(who);
-    if (m.channel === "Booking") continue;
+    // Website leads are on the Estimates list, with where they stopped.
+    if (m.channel === "Booking" || m.channel === "Lead") continue;
     // Only the latest message of each person decides.
     const status = m.auto_reply_status ?? null;
     const held = (status === "held" || status === "failed") && !m.human_replied_at;
@@ -153,13 +155,38 @@ export async function loadTodo(organizationId: string, now = new Date()): Promis
     if (!had || (p.sent_at ?? "") > (had.sent_at ?? "")) latestProp.set(p.job_id, p);
   }
 
+  // Where each instant-estimate lead stopped (Jordan, Dec 7: Nora never
+  // marked the map; Seth saw $400 and never paid).
+  const estimating = jobs.filter((j) => j.status === "estimating").map((j) => j.id).slice(0, 300);
+  const [{ data: stepRows }, { data: estRows }] = await Promise.all([
+    estimating.length ? db.from("funnel_events").select("job_id, step").in("job_id", estimating) : Promise.resolve({ data: [] }),
+    estimating.length ? db.from("job_estimates").select("job_id, total_cents, deposit_cents, paid_at").in("job_id", estimating) : Promise.resolve({ data: [] }),
+  ]);
+  const stepsOf = new Map<string, string[]>();
+  for (const r of (stepRows ?? []) as { job_id: string; step: string }[]) stepsOf.set(r.job_id, [...(stepsOf.get(r.job_id) ?? []), r.step]);
+  const estOf = new Map(((estRows ?? []) as { job_id: string; total_cents: number | null; deposit_cents: number | null; paid_at: string | null }[]).map((e) => [e.job_id, e]));
+
   for (const j of jobs) {
     if (j.status === "estimating") {
       const booked = j.evaluation_date && Date.parse(j.evaluation_date) > now.getTime() - DAY;
+      const steps = stepsOf.get(j.id) ?? [];
+      const e = estOf.get(j.id);
+      const stage = steps.includes("lead")
+        ? leadStage({ steps, totalCents: e?.total_cents ?? null, depositCents: e?.deposit_cents ?? null, paid: Boolean(e?.paid_at), visitBooked: Boolean(j.evaluation_date) })
+        : null;
+      const where = booked
+        ? `visit ${shortDay(j.evaluation_date!)}`
+        : stage && !stage.done
+          ? `instant estimate: ${stage.words}`
+          : stage?.words === "paid"
+            ? "paid, needs a visit booked"
+            : j.evaluation_date
+              ? "visited, needs a price"
+              : "no visit booked, needs a price or a visit";
       lists.estimates.push({
         key: j.id,
         who: name(j),
-        what: `${j.name ?? "Estimate"} · ${booked ? `visit ${shortDay(j.evaluation_date!)}` : j.evaluation_date ? "visited, needs a price" : "no visit booked, needs a price or a visit"}`,
+        what: `${j.name ?? "Estimate"} · ${where}`,
         when: `asked ${ago(j.created_at, now)}`,
         href: href(j),
         urgent: !booked,

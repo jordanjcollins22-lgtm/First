@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import { log } from "@/lib/log";
 import { inboundIntent } from "@/lib/client-consent";
-import { getContactRaw, getConversationMessages, sendSmsMessage } from "@/lib/ghl/client";
+import { conversationIdForContact, getContactRaw, getConversationMessages, sendSmsMessage } from "@/lib/ghl/client";
 import { channelName } from "@/lib/ghl/inbox";
 import { askGeminiJson, isGeminiConfigured } from "@/lib/gemini-text";
 import { ghlContactUrl, isNegativeReply } from "@/lib/lead-quote";
@@ -415,7 +415,9 @@ export async function runStaffRetexts(now = new Date()): Promise<number> {
     const firstAlert = !row.staff_texted_at;
     if (!firstAlert && now.getTime() - Date.parse(row.staff_texted_at!) < RETEXT_AFTER_MINUTES * 60_000) continue;
 
-    const conversation = row.conversation_id ? readMessages(await getConversationMessages(row.conversation_id, 15).catch(() => null)) : [];
+    // A website lead's conversation may only exist once somebody texts them.
+    const conversationId = row.conversation_id ?? (await conversationIdForContact(row.contact_id).catch(() => null));
+    const conversation = conversationId ? readMessages(await getConversationMessages(conversationId, 15).catch(() => null)) : [];
     const answered = conversation.some((m) => isRealReply(m) && m.at > row.received_at && m.id !== row.auto_reply_message_id);
     if (answered) {
       await db.from("ghl_inbound_messages").update({ human_replied_at: now.toISOString() }).eq("contact_id", row.contact_id).eq("auto_reply_status", "held").is("human_replied_at", null);
@@ -438,4 +440,53 @@ export async function runStaffRetexts(now = new Date()): Promise<number> {
     }
   }
   return sent;
+}
+
+/**
+ * Puts a website lead on the 5-minute watch: a "held" row the re-text loop
+ * (runStaffRetexts) reads, so Jace and Jordan are texted again at 5 minutes
+ * until somebody calls or texts the person. Keyed on `key`, so the same lead
+ * is watched once. Returns false when it was already being watched.
+ */
+export async function watchLead(input: {
+  key: string;
+  organizationId: string;
+  contactId: string;
+  name: string;
+  phone: string | null;
+  customerId: string | null;
+  said: string;
+  ourTextId: string | null;
+  staffTexted: boolean;
+  now?: Date;
+}): Promise<boolean> {
+  const db = createAdminClient() as unknown as Db;
+  const now = (input.now ?? new Date()).toISOString();
+  const conversationId = await conversationIdForContact(input.contactId).catch(() => null);
+  const { data, error } = await db
+    .from("ghl_inbound_messages")
+    .upsert(
+      {
+        organization_id: input.organizationId,
+        ghl_message_id: input.key,
+        conversation_id: conversationId,
+        contact_id: input.contactId,
+        phone: input.phone,
+        contact_name: input.name,
+        channel: "Lead",
+        body: input.said,
+        received_at: now,
+        captured_via: "webhook",
+        customer_id: input.customerId,
+        auto_reply_status: "held",
+        auto_reply_note: "website lead | Call or text them",
+        auto_reply_message_id: input.ourTextId,
+        auto_replied_at: now,
+        staff_texted_at: input.staffTexted ? now : null,
+      },
+      { onConflict: "ghl_message_id", ignoreDuplicates: true }
+    )
+    .select("id");
+  if (error) log.warn("auto-reply.watch-failed", { key: input.key, error: error.message });
+  return Boolean(data?.length);
 }
