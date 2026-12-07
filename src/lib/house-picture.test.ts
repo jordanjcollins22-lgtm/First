@@ -25,7 +25,7 @@ describe("lit-up picture", () => {
     const p = litUpPrompt(["roofline", "bushes"]);
     expect(p).toContain("C9");
     expect(p).toContain("net lights");
-    expect(p).not.toContain("walkway");
+    expect(p).not.toContain("stake lights");
     expect(litUpPrompt([])).toContain("roofline");
   });
 
