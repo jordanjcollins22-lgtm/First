@@ -10,6 +10,7 @@ import { captureHealth, conversationsToOpen, inboundFromMessages, parseConversat
 import { captureInbound, JS_ORG_ID } from "@/lib/ghl/capture";
 import { syncActiveProjectTags } from "@/lib/data/active-project-tags";
 import { adLeadSweep } from "@/lib/data/ad-lead-autopilot";
+import { runAutoReplies, runStaffRetexts, textStaff } from "@/lib/data/auto-reply";
 
 export const maxDuration = 60;
 
@@ -76,6 +77,15 @@ export async function GET(request: NextRequest) {
   // accepted or paid, every minute (lib/data/ad-lead-autopilot.ts).
   await adLeadSweep();
 
+  // Every client text answered within about two minutes, and Jace and
+  // Jordan texted when a person has to step in (lib/data/auto-reply.ts).
+  // Their own failure never fails the run.
+  const replies = await runAutoReplies(started, 25_000).catch((error) => {
+    log.error("auto-reply.run-failed", error);
+    return null;
+  });
+  await runStaffRetexts(started).catch((error) => log.error("auto-reply.retext-failed", error));
+
   // Every 10 minutes: the "active-project" tag in HighLevel follows the
   // app's approved and in-progress jobs. Its own failure doesn't fail the run.
   if (started.getUTCMinutes() % 10 === 0) {
@@ -114,10 +124,12 @@ export async function GET(request: NextRequest) {
         notifyTeamMember(a.profile_id, "client_messages", text, { overridesKindPreference: true }).catch(() => false)
       )
     );
+    // And by text, which is what Jace and Jordan actually see (Dec 7).
+    await textStaff(`App alert: ${text}`).catch(() => 0);
     next.health_alerted_at = started.toISOString();
   }
 
   await admin.from("ghl_capture_state").upsert(next, { onConflict: "id" });
 
-  return NextResponse.json({ ok: !failure, opened, stored, error: failure }, { status: failure ? 502 : 200 });
+  return NextResponse.json({ ok: !failure, opened, stored, replies, error: failure }, { status: failure ? 502 : 200 });
 }
