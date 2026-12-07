@@ -62,6 +62,8 @@ export function usableStreetView(meta: StreetViewMeta | null): boolean {
 
 const AREA_WORDS: Record<LightArea, string> = {
   roofline: "warm white C9 LED Christmas bulbs along the front roofline and gutters",
+  sides: "warm white C9 LED Christmas bulbs along the side rooflines",
+  back: "warm white C9 LED Christmas bulbs along the back roofline",
   door: "warm white Christmas lights outlining the front door and front windows",
   bushes: "warm white net lights over the front bushes",
   trees: "warm white lights wrapped on the front yard trees",
