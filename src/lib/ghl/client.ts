@@ -161,11 +161,12 @@ export async function listUsers(): Promise<GhlUser[]> {
  * The same conversation the office sees in GoHighLevel, so a reply typed in
  * either place lands in one thread there and, through the webhook, here.
  */
-export async function sendSmsMessage(contactId: string, message: string): Promise<string | null> {
+export async function sendSmsMessage(contactId: string, message: string, attachments?: string[]): Promise<string | null> {
   const result = await call<{ messageId?: string; conversationId?: string }>("POST", "/conversations/messages", {
     type: "SMS",
     contactId,
     message,
+    ...(attachments?.length ? { attachments } : {}),
   });
   return result.messageId ?? null;
 }

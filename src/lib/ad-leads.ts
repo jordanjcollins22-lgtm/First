@@ -455,18 +455,48 @@ export function proposalMessage(input: MessageInput & { wants: Wants; link: stri
   const paragraphs = [hello(input), `Thanks for asking about ${wants.phrase}. I put together your proposal here:`, input.link];
   const held = deal.name ? `Your ${deal.name} price is held until ${dayName(deal.endsAt, input.now)}.` : `Your price is held until ${dayName(deal.endsAt, input.now)}.`;
   if (wants.kind === "lights") {
-    if (price.needsPhoto) {
-      paragraphs.push("Your home is new enough that it isn't on the satellite map yet, so could you text me a quick photo of the front of the house? That way I can make sure everything lines up.");
-    }
+    paragraphs.push(
+      price.needsPhoto
+        ? "Your home is new enough that it isn't on the satellite map yet, so could you text me a quick photo of the front of the house? I'll make sure everything lines up and send it back to you all lit up."
+        : "If you text me a photo of the front of your house, I'll send it back to you all lit up so you can see exactly how it will look."
+    );
     if (price.addon) paragraphs.push("If you'd like the roofline done too, you can tick it on the same page before you accept.");
     paragraphs.push(
-      `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. We order your lights as soon as you book, and we're aiming to have installs done by the end of the first week of December. ${held} Just accept on that page to get on the schedule.`
+      `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. We order your lights as soon as you book and put you on the next open install day. ${held} Just accept on that page to get on the schedule.`
     );
     return asEmail(paragraphs.join("\n\n"), "Your Christmas lights proposal");
   }
   const otherLine = wants.other ? ` You also marked "other" on the form, so let me know what else you want cleared and I'll add it.` : "";
   paragraphs.push(`It covers ${wants.phrase} together for one price. All you have to do is accept, and once payment comes in you're on our schedule. ${held}${otherLine}`);
   return asEmail(paragraphs.join("\n\n"), "Your cleanup proposal");
+}
+
+/**
+ * Lights, with a picture of their own house lit up (Street View or their
+ * photo): the picture goes with the text, the price lives on the page
+ * (Jordan, Dec 7: photo there -> picture + price right away).
+ */
+export function litUpMessage(input: MessageInput & { wants: Wants; link: string; deal: Deal; fromTheirPhoto: boolean }): Outgoing {
+  const held = input.deal.name ? `Your ${input.deal.name} price is held until ${dayName(input.deal.endsAt, input.now)}.` : `Your price is held until ${dayName(input.deal.endsAt, input.now)}.`;
+  const opener = input.fromTheirPhoto
+    ? "Thanks for the photo! Here's your house with the lights on. Your price and the picture are on this page:"
+    : `Thanks for asking about ${input.wants.phrase}. Here's your house with the lights on. Your price and the picture are on this page:`;
+  const paragraphs = [
+    input.fromTheirPhoto ? `Hi ${input.firstName ?? "there"}!` : hello(input),
+    opener,
+    input.link,
+    `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. ${held} Just accept on that page to get on the schedule.`,
+  ];
+  return asEmail(paragraphs.join("\n\n"), "Your house with the lights on");
+}
+
+/** Lights, no photo of the house anywhere online: ask for one first (Jordan, Dec 7). */
+export function askPhotoMessage(input: MessageInput & { wants: Wants; street: string }): Outgoing {
+  const text = [
+    hello(input),
+    `Thanks for asking about ${input.wants.phrase} for ${input.street}! Google doesn't have a street photo of your house, so we can't pull a picture of it online. Could you text us a photo of the front of your house? We'll send it back to you all lit up, with your price, the same day.`,
+  ].join("\n\n");
+  return asEmail(text, "A photo of your house for your Christmas lights");
 }
 
 /** No street address on the form: no price before the address (Jordan, Nov 29). */
