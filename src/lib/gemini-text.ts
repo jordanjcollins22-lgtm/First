@@ -41,7 +41,11 @@ export function geminiText(payload: unknown): string | null {
  * One question, one JSON answer. Throws when no model answers, so the
  * caller can fall back to something that needs no AI.
  */
-export async function askGeminiJson(system: string, user: string, options: { timeoutMs?: number } = {}): Promise<string> {
+export async function askGeminiJson(
+  system: string,
+  user: string,
+  options: { timeoutMs?: number; maxOutputTokens?: number; images?: { data: string; mimeType: string }[] } = {}
+): Promise<string> {
   const key = geminiKey();
   if (!key) throw new Error("GEMINI_API_KEY is not set.");
   let lastError = "no model tried";
@@ -51,8 +55,8 @@ export async function askGeminiJson(system: string, user: string, options: { tim
       headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: user }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0.3, maxOutputTokens: 1200 },
+        contents: [{ role: "user", parts: [{ text: user }, ...(options.images ?? []).map((i) => ({ inline_data: { mime_type: i.mimeType, data: i.data } }))] }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.3, maxOutputTokens: options.maxOutputTokens ?? 1200 },
       }),
       signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
     });

@@ -68,6 +68,7 @@ const A = {
   ownerMoney: { label: "Money", glyph: "money", color: "amber", what: "Money in by location and ZIP code, and the 8% company fee.", go: { full: "s-all-locations" } },
   hlMsgs: { label: "Messages", glyph: "chat", color: "green", what: "Client texts stay in HighLevel for now.", go: HIGHLEVEL },
   msgs: { label: "Messages", glyph: "chat", color: "green", what: "Texts with your account manager and team, in the app.", go: soon },
+  tickets: { label: "Tickets", glyph: "check", color: "coral", what: "One ticket per customer who texts or writes in. Close it when they're taken care of.", go: { page: "/tickets" } },
   agentMap: { label: "Agent map", glyph: "map", color: "teal", what: "The 8 departments and what each agent did today.", go: soon },
   payments: { label: "Payments", glyph: "payout", color: "forest", what: "Payments in, payout requests to approve and mark sent.", go: { page: "/admin/payments" } },
   hiring: { label: "Hiring", glyph: "people", color: "plum", what: "New applicants, interviews and check-ins due.", go: { page: "/admin/hiring" } },
@@ -122,8 +123,8 @@ const A = {
 type Key = keyof typeof A;
 // First version (Jordan, Nov 26): only what each role has to have. Dock = all the time.
 const LAYOUT: Record<MeScreen, { title: string; dock: Key[]; apps: Key[] }> = {
-  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["todo", "scheduleApp", "salesApp", "payments", "automations", "viewAs"] },
-  "account-manager": { title: "Account manager", dock: ["doNow", "clients", "scheduleApp", "hlMsgs"], apps: ["todo", "sendLink", "wallet", "salesApp", "amHiring", "business"] },
+  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["tickets", "todo", "scheduleApp", "salesApp", "payments", "automations", "viewAs"] },
+  "account-manager": { title: "Account manager", dock: ["doNow", "clients", "scheduleApp", "hlMsgs"], apps: ["tickets", "todo", "sendLink", "wallet", "salesApp", "amHiring", "business"] },
   technician: { title: "Technician", dock: ["scheduleApp", "receipt", "ask", "wallet"], apps: ["plants", "weeds"] },
   partner: { title: "Location partner", dock: ["needsYou", "locMoney", "partnerSchedule", "msgs"], apps: ["partnerCrew", "partnerHiring"] },
   affiliate: { title: "Affiliate", dock: ["sendLink", "wallet", "stage", "ask"], apps: [] },

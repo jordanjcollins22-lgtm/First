@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { env, isAnthropicConfigured } from "@/lib/env";
 import { log } from "@/lib/log";
+import { askGeminiJson, isGeminiConfigured } from "@/lib/gemini-text";
 import { normalizeBaseUrl } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
@@ -705,7 +706,9 @@ async function applyProposalChange(db: Db, lead: OpenLead, change: ProposalChang
   return { summary: `Proposal updated: ${what}. Total ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}.`, totalCents: price.totalCents };
 }
 
+/** Gemini 3.7 Flash (Jordan, Dec 7); Claude only when Gemini isn't set up. */
 async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<DraftedReply | null> {
+  if (isGeminiConfigured()) return readReply(await askGeminiJson(replySystemPrompt(), replyBrief(input), { maxOutputTokens: 3000, timeoutMs: 40_000 }));
   if (!isAnthropicConfigured) return null;
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
   const response = await client.messages.create({
