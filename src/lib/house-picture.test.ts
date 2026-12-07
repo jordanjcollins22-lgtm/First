@@ -52,4 +52,10 @@ describe("aiming at the house", () => {
     expect(houseCenter([[-76, 39], [-76.2, 39.2]])).toEqual({ lng: -76.1, lat: 39.1 });
     expect(houseCenter(null)).toBeNull();
   });
+  it("names what stays dark and bans extra decorations (Dec 7: a wreath showed up)", () => {
+    const p = litUpPrompt(["roofline", "trees"]);
+    expect(p).toMatch(/Do not add a wreath/);
+    expect(p).toMatch(/no lights: bushes and shrubs, the front door/);
+    expect(p).not.toMatch(/no lights: trees/);
+  });
 });
