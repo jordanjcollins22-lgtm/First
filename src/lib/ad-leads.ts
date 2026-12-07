@@ -545,11 +545,14 @@ export function streetOfAddress(address: string | null): string {
 /** What we say to the common questions (Jordan, Nov 30). The reply drafter answers from these and nothing else. */
 export const SAVED_ANSWERS = [
   "Bulbs: commercial C9 warm white LED bulbs, not mini lights. Warm white unless they asked for a color (then say that color).",
-  "Burned-out bulbs: we replace any that burn out for free before New Year's.",
-  "The lights are theirs to keep. Or we can store them for them, and next year they only pay for hanging, unless something gets damaged in storage.",
+  "Burned-out bulbs: we replace any that burn out for free for the first year.",
+  "Wind or weather blowing lights down: that's a paid service call to rehang them.",
+  "The lights are theirs to keep. Storage is free when we hang them again next year; if they'd rather pick them up and hang them themselves, storage is $75 a year.",
+  "Next year: they only pay for hanging (no light cost since they own the lights). We don't have a set rate for next year yet because prices change.",
+  "Sales tax: none, it's a service.",
   "Takedown: we come back in January and take everything down. Included.",
   "Timer: included, so they come on by themselves every evening.",
-  "Install timing: we order the lights as soon as they book, and we aim to have installs done by the end of the first week of December.",
+  "Install timing: we order the lights as soon as they book and get them up as soon as we can; Jace confirms the exact day.",
   "Payment: on their proposal page they can pay straight from their bank for free (link: the proposal link + /pay), or drop off a check at 835 Flanagan Way, Aberdeen.",
   "Booking: they accept on the proposal page; once payment comes in they're on the schedule.",
   "Prices come from Harford County's satellite property data, so they're as accurate as we can get without seeing it in person. If anything's different on site we tell them before we start.",
