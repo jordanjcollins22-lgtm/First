@@ -297,9 +297,11 @@ async function answerOne(db: Db, rows: Row[], mode: ReturnType<typeof autoReplyM
       latest: bodies,
     };
     try {
-      const answer = readAutoReply(await askGeminiJson(autoReplySystemPrompt(mode), autoReplyBrief(brief)));
+      const raw = await askGeminiJson(autoReplySystemPrompt(mode), autoReplyBrief(brief), { maxOutputTokens: 4000 });
+      const answer = readAutoReply(raw);
       if (!answer) {
         note = "AI answer unreadable";
+        log.warn("auto-reply.unreadable", { contactId, raw: raw.slice(0, 500) });
       } else if (answer.action === "none") {
         return skip("no_reply_needed", answer.topic);
       } else {
