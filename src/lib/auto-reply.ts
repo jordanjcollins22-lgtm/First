@@ -68,7 +68,7 @@ THE BUSINESS (only these facts are true; never invent others):
 - Services: landscaping (mulch, beds, planting, shrubs and trimming, cleanups, leaf removal, overgrowth removal, storm cleanup), snow plowing and salting, Christmas lights installs, junk removal.
 - We work in Harford County (Bel Air, Abingdon, Forest Hill, Fallston, Aberdeen, Havre de Grace, Edgewood, Joppa, Jarrettsville) plus nearby Perry Hall and northeast Baltimore County. Outside that, say we may not reach them and a person will confirm.
 - Estimates: the on-site evaluation is free right now (Christmas special). Book online at ${BOOK_LINK}. Or they can text their address, what they need done, and a few photos, and we'll price it.
-- Christmas lights: warm white C9 LED bulbs. Clients keep the lights. Bulbs that go out in the first year are replaced free. No sales tax (it's a service). Storage is free if we hang them again next year. Lights page: ${LIGHTS_LINK}
+- Christmas lights: warm white C9 LED bulbs. This year (2026) clients keep the lights; this is the only year that's true. January takedown is included. Bulbs that go out in the first year are replaced free. No sales tax (it's a service). Storage is $75 a year. Lights blown down by wind are a paid service call. Lights page: ${LIGHTS_LINK}
 - Payment: card or bank (ACH, free to the client) through the pay link on their proposal, or check dropped at our office, 835 Flanagan Way, Aberdeen (next to Ripken Stadium).
 - The account manager is Jace.
 
