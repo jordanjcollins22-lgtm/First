@@ -5,6 +5,7 @@ import { EstimateButton } from "@/components/phone/estimate-button";
 import { NewEstimate } from "@/components/phone/new-estimate";
 import { ProposalButtons } from "@/components/phone/proposal-buttons";
 import { AddonEditor } from "@/components/phone/addon-editor";
+import { FreeSaltingButton } from "@/components/phone/free-salting-button";
 import { chosenCents } from "@/lib/proposal-addons";
 import type { ClientFile, FileJob } from "@/lib/data/client-file";
 import { crewPath } from "@/lib/crew-link";
@@ -123,6 +124,13 @@ function JobCard({ job, file }: { job: FileJob; file: ClientFile }) {
             {(p.status === "needs_approval" || (p.status === "sent" && !p.respondedAt)) && <AddonEditor jobId={job.id} addons={p.addons} standard={file.lightStandard} />}
             {p.status === "accepted" &&
               p.addons.filter((a) => a.chosen).map((a) => <Row key={a.key} a={`Added: ${a.name}${a.areas ? ` (${a.areas.filter((x) => x.chosen).map((x) => x.name).join(", ")})` : ""}`} b={money(chosenCents(a) / 100)} />)}
+            {p.freeSalting && (
+              <Row
+                a="Same-day bonus: 1 free salting"
+                b={p.freeSalting === "owed" ? "Owed" : p.freeSalting === "used" ? "Done" : "If they pay today"}
+              />
+            )}
+            {p.freeSalting === "owed" && <FreeSaltingButton jobId={job.id} />}
           </>
         ) : (
           !est?.total && <Row a="No proposal yet" />

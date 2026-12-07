@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { APPLICANT_TOKEN, careersOrg } from "@/lib/data/hiring";
-import { openPositionFor } from "@/lib/hiring/positions";
+import { openPositionFor, positionFor } from "@/lib/hiring/positions";
+import { notifyTeamMember } from "@/lib/notifications";
+import { appUrl } from "@/lib/app-url";
+import { outboundBaseUrl } from "@/lib/base-url";
 import { cleanAnswers, cleanContact, missing, screen } from "@/lib/hiring/screening";
 import { linkIndeedInvite } from "@/lib/data/indeed-invite";
 import { log, maskEmail } from "@/lib/log";
@@ -208,6 +211,28 @@ async function markVideoIn(
     detail: video.video_link ? { link: true } : { upload: true },
   });
   log.info("hiring.video_in", { applicantId: applicant.id, link: Boolean(video.video_link) });
+  // A first video only (not a re-record): the owner and account manager hear
+  // about it, so it doesn't sit on the Hiring page unseen.
+  if (applicant.stage === "video_requested") {
+    await alertVideoIn(applicant.admin, applicant.id).catch((err) =>
+      log.warn("hiring.video_alert_failed", { applicantId: applicant.id, error: err instanceof Error ? err.message : String(err) })
+    );
+  }
   revalidatePath("/admin/hiring");
   return { ok: true };
+}
+
+/** Tells the account managers and owners that an applicant's video is in, with where to watch it. */
+async function alertVideoIn(admin: ReturnType<typeof createAdminClient>, applicantId: string): Promise<void> {
+  const { data: row } = await admin.from("job_applicants").select("name, position, organization_id").eq("id", applicantId).maybeSingle();
+  if (!row) return;
+  const { data: roles } = await admin.from("profile_roles").select("profile_id").in("role_name", ["account manager", "owner", "admin"]);
+  const ids = [...new Set((roles ?? []).map((r) => r.profile_id))];
+  if (ids.length === 0) return;
+  const { data: people } = await admin.from("profiles").select("id").in("id", ids).eq("organization_id", row.organization_id);
+  const title = positionFor(row.position)?.title ?? row.position;
+  const body = `New hiring video: ${row.name ?? "An applicant"} (${title}) sent their video. Watch it: ${appUrl(await outboundBaseUrl(), `/admin/hiring/${applicantId}`)}`;
+  await Promise.all(
+    (people ?? []).map((p) => notifyTeamMember(p.id, "hiring_alert", body, { dedupeKey: `video_in:${applicantId}`, overridesKindPreference: true }).catch(() => false))
+  );
 }

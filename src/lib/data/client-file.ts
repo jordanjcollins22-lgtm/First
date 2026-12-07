@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
 import { readAddons, standardAreas, type AddonArea, type ProposalAddon } from "@/lib/proposal-addons";
+import { freeSaltingOwed, readSameDay } from "@/lib/same-day-offer";
 
 /**
  * Everything the fresh app shows about one client: their jobs, and for each
@@ -16,6 +17,19 @@ export interface FileMessage {
   body: string;
 }
 
+/**
+ * The same-day booking bonus's free salting: waiting (accepted with the
+ * offer, not paid yet), owed (paid, not done yet), used, or none.
+ */
+export type FreeSaltingState = "waiting" | "owed" | "used" | null;
+
+function freeSaltingState(options: unknown, paid: boolean): FreeSaltingState {
+  const r = readSameDay(options);
+  if (!r || r.status !== "pending") return null;
+  if (r.saltingUsedAt) return "used";
+  return freeSaltingOwed(r, paid) ? "owed" : "waiting";
+}
+
 export interface FileJob {
   id: string;
   name: string;
@@ -26,7 +40,7 @@ export interface FileJob {
   startDate: string | null;
   endDate: string | null;
   completedAt: string | null;
-  proposal: { token: string; status: string; total: number; sentAt: string | null; respondedAt: string | null; addons: ProposalAddon[] } | null;
+  proposal: { token: string; status: string; total: number; sentAt: string | null; respondedAt: string | null; addons: ProposalAddon[]; freeSalting?: FreeSaltingState } | null;
   /** The free-estimate map's link for this job, and what it priced. */
   estimate: { token: string | null; total: number | null; deposit: number | null; paidAt: string | null; choice: string | null } | null;
   invoices: { id: string; amount: number; status: string; sentAt: string | null; paidAt: string | null; url: string | null }[];
@@ -89,7 +103,7 @@ export async function loadClientFile(customerId: string): Promise<ClientFile | n
 
   const [proposals, invoices, messages, intakes, estimates] = jobIds.length
     ? await Promise.all([
-        sb.from("job_proposals").select("job_id,token,status,total_cost,discount_amount,sent_at,responded_at,options").in("job_id", jobIds),
+        sb.from("job_proposals").select("job_id,token,status,total_cost,discount_amount,sent_at,responded_at,paid_at,options").in("job_id", jobIds),
         sb.from("invoices").select("id,job_id,amount,status,sent_at,paid_at,hosted_invoice_url,created_at").in("job_id", jobIds).order("created_at", { ascending: true }),
         sb.from("job_messages").select("job_id,body,author_name,author_type,created_at").in("job_id", jobIds).order("created_at", { ascending: false }).limit(200),
         sb.from("evaluation_intakes").select("job_id,token").in("job_id", jobIds),
@@ -150,6 +164,7 @@ export async function loadClientFile(customerId: string): Promise<ClientFile | n
               sentAt: str(p.sent_at) || null,
               respondedAt: str(p.responded_at) || null,
               addons: readAddons(p.options),
+              freeSalting: freeSaltingState(p.options, Boolean(str(p.paid_at))),
             }
           : null,
         estimate: (() => {

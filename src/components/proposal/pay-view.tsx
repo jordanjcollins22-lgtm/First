@@ -19,6 +19,7 @@ import {
 } from "@/lib/actions/public-proposal-actions";
 import type { OfflineMethod } from "@/lib/collect-payment";
 import { PREVIEW_BLOCKED, schedulePath } from "@/lib/proposal-flow";
+import { SameDayBanner } from "@/components/proposal/same-day-banner";
 import { PayInPlace } from "@/components/proposal/pay-in-place";
 
 function money(cents: number): string {
@@ -41,7 +42,13 @@ export function PayView({
   canCharge,
   publishableKey,
   returnUrl,
+  sameDayEndsAt = null,
+  sameDayCents = 0,
 }: {
+  /** The same-day 10% in the price shown, which cash or check gives back. */
+  sameDayCents?: number;
+  /** Accepted with the same-day bonus, still unpaid: when it ends. */
+  sameDayEndsAt?: string | null;
   token: string;
   context: AcceptanceContext;
   organizationName: string;
@@ -151,6 +158,8 @@ export function PayView({
           Settle up and pick the day you would like us.
         </p>
       </div>
+
+      {sameDayEndsAt && !paying && <SameDayBanner mode="kept" endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
 
       {preview && (
         <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-center text-xs font-semibold text-amber-700">
@@ -268,8 +277,13 @@ export function PayView({
           <div>
             <p className="font-semibold">Pay by cash or check</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              No card fee. Your account manager will arrange a time to collect {money(context.totalCents)}.
+              No card fee. Your account manager will arrange a time to collect {money(context.totalCents + (sameDayEndsAt ? sameDayCents : 0))}.
             </p>
+            {sameDayEndsAt && sameDayCents > 0 && (
+              <p className="mt-1 text-sm font-medium text-amber-700">
+                Cash or check is the full price. The 10% off and free salting are for paying online today.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => chooseOffline("check")}>

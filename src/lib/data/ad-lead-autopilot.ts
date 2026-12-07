@@ -25,8 +25,11 @@ import {
 } from "@/lib/ghl/client";
 import { getLead, listFormLeads, listLeadForms } from "@/lib/meta/graph";
 import { leadPages } from "@/lib/data/meta";
+import { downloadPhoto, geminiKey, litUpPicture, putPictureOnProposal, streetViewKey, streetViewPhoto } from "@/lib/data/house-picture";
+import { houseCenter, photoUrls } from "@/lib/house-picture";
 import {
   askAddressMessage,
+  askPhotoMessage,
   currentDeal,
   declineAreaMessage,
   dotPoints,
@@ -34,6 +37,7 @@ import {
   holdingMessage,
   houseSizeFromLot,
   leadFromMeta,
+  litUpMessage,
   priceLead,
   proposalMessage,
   readReply,
@@ -43,7 +47,11 @@ import {
   streetOfAddress,
   townOf,
   workAnswers,
+  LIGHT_AREAS,
   type AdLeadInput,
+  type DraftedReply,
+  type LightArea,
+  type ProposalChange,
   type Deal,
   type LeadPrice,
   type Outgoing,
@@ -127,7 +135,7 @@ export interface SendResult {
  * Jordan Nov 28). A landline gets the email only: HighLevel marks a number
  * it can't text (Twilio 30006) on the contact.
  */
-export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "emailSubject" | "emailBody">, hasEmail: boolean): Promise<SendResult> {
+export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "emailSubject" | "emailBody">, hasEmail: boolean, pictureUrl?: string): Promise<SendResult> {
   const contact = (await getContactRaw(contactId).catch(() => null)) ?? {};
   const dnd = JSON.stringify((contact as Record<string, unknown>).dndSettings ?? {});
   const landline = /30006|landline/i.test(dnd);
@@ -135,7 +143,7 @@ export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "e
   let smsError: string | null = landline ? "landline" : null;
   if (!landline) {
     try {
-      await sendSmsMessage(contactId, msg.text);
+      await sendSmsMessage(contactId, msg.text, pictureUrl ? [pictureUrl] : undefined);
       sms = true;
     } catch (error) {
       smsError = error instanceof Error ? error.message : String(error);
@@ -144,7 +152,7 @@ export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "e
   let email = false;
   if (hasEmail) {
     try {
-      await sendEmailMessage(contactId, msg.emailSubject, msg.emailBody);
+      await sendEmailMessage(contactId, msg.emailSubject, pictureUrl ? `${msg.emailBody}\n\nYour house with the lights on:\n${pictureUrl}` : msg.emailBody);
       email = true;
     } catch (error) {
       log.warn("ad-lead.email-failed", { error: error instanceof Error ? error.message : String(error) });
@@ -216,6 +224,8 @@ interface Built {
   jobId: string;
   token: string;
   price: LeadPrice;
+  /** The middle of the house from the county outline, to aim Street View at. */
+  house: { lat: number; lng: number } | null;
 }
 
 async function findOrMakeCustomer(db: Db, lead: AdLeadInput, ghlContactId: string | null): Promise<{ id: string; existed: boolean }> {
@@ -377,7 +387,7 @@ async function buildProposal(
     price_cents: price.totalCents,
     price_basis: price.basis,
   }, `Proposal built: ${money(price.totalCents)} (${price.basis}) margin ${(price.grossMargin * 100).toFixed(0)}%`);
-  return { customerId: customer.id, jobId, token, price };
+  return { customerId: customer.id, jobId, token, price, house: houseCenter(lot?.footprint as [number, number][] | null | undefined) };
 }
 
 /* ---------------------------------------------------------- one lead */
@@ -506,12 +516,55 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
     if ("needsHuman" in built) return await needsHuman(db, id, contactId, lead, wants, base, address, built.needsHuman);
 
     const link = `${appBase()}/proposal/${built.token}`;
+    const p = built.price;
+    await db.from("customers").update({ ghl_contact_id: contactId }).eq("id", built.customerId).is("ghl_contact_id", null);
+
+    // Lights (Jordan, Dec 7): a photo of the house online -> the lit-up
+    // picture and the price right away; none -> ask them for one first.
+    if (wants.kind === "lights") {
+      const aim = built.house ?? { lat: place.lat, lng: place.lng };
+      const shot = await streetViewPhoto(aim.lat, aim.lng);
+      if (!shot) {
+        await db.from("job_proposals").update({ status: "needs_approval", sent_at: null }).eq("token", built.token);
+        const ask = askPhotoMessage({ ...base, wants, street: streetOfAddress(address) });
+        const asked = await deliver(contactId, ask, Boolean(lead.email));
+        await note(db, id, { status: "needs_photo", sms_sent: asked.sms, email_sent: asked.email, first_message: ask.text }, `No Street View${streetViewKey() ? "" : " (no Google key)"}: asked for a photo by ${channels(asked)}`);
+        await alertTeam(
+          [
+            `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
+            `No street photo of the house online, so I asked them for one by ${channels(asked)}. Their ${money(p.totalCents)} proposal is ready and goes out with the lit-up picture when the photo comes in.`,
+            `Preview: ${link}?preview=1`,
+          ].join("\n\n")
+        );
+        return { ok: true, id, status: "needs_photo" };
+      }
+      const picture = await litUpPicture(shot.body, wants.lights).catch((error) => {
+        log.warn("ad-lead.lit-up-failed", { error: error instanceof Error ? error.message : String(error) });
+        return null;
+      });
+      if (picture) {
+        const pictureUrl = await putPictureOnProposal(db, built.jobId, built.token, picture, "lights-picture");
+        const lit = litUpMessage({ ...base, wants, link, deal: deal(now), fromTheirPhoto: false });
+        const sentLit = await deliver(contactId, lit, Boolean(lead.email), pictureUrl);
+        await note(db, id, { status: "proposal_sent", sms_sent: sentLit.sms, email_sent: sentLit.email, first_message: lit.text }, `Lit-up picture (Street View${shot.date ? ` ${shot.date}` : ""}) + proposal sent by ${channels(sentLit)}`);
+        await alertTeam(
+          [
+            `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
+            `Sent their house lit up + ${money(p.totalCents)} proposal by ${channels(sentLit)}${sentLit.smsError && sentLit.smsError !== "landline" ? ` (text failed: ${sentLit.smsError.slice(0, 80)})` : ""}.`,
+            `Picture: ${pictureUrl}`,
+            `Review: ${link}?preview=1`,
+          ].join("\n\n")
+        );
+        return { ok: true, id, status: "proposal_sent" };
+      }
+      // Street View but no picture made (no Gemini key or it failed): the
+      // satellite proposal, which asks for a photo to light up.
+    }
+
     const msg = proposalMessage({ ...base, wants, link, price: built.price, deal: deal(now) });
     const sent = await deliver(contactId, msg, Boolean(lead.email));
     await note(db, id, { status: "proposal_sent", sms_sent: sent.sms, email_sent: sent.email, first_message: msg.text }, `Proposal sent by ${channels(sent)}`);
-    await db.from("customers").update({ ghl_contact_id: contactId }).eq("id", built.customerId).is("ghl_contact_id", null);
 
-    const p = built.price;
     await alertTeam(
       [
         `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
@@ -573,7 +626,86 @@ async function threadFor(contactId: string): Promise<{ from: "us" | "them"; text
     .map((m) => ({ from: String(m.direction).toLowerCase() === "inbound" ? ("them" as const) : ("us" as const), text: String(m.body).slice(0, 600) }));
 }
 
-async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<ReturnType<typeof readReply>> {
+type ProposalNow = { id: string; status: string | null; total: number; snapshot: Record<string, unknown>[]; options: Record<string, unknown>; propertyId: string | null };
+
+async function proposalNow(db: Db, token: string): Promise<ProposalNow | null> {
+  const { data } = await db.from("job_proposals").select("id, status, total_cost, scope_snapshot, options, job_id").eq("token", token).maybeSingle();
+  if (!data) return null;
+  const row = data as { id: string; status: string | null; total_cost: number | null; scope_snapshot: unknown; options: unknown; job_id: string };
+  const { data: job } = await db.from("jobs").select("property_id").eq("id", row.job_id).maybeSingle();
+  return {
+    id: row.id,
+    status: row.status,
+    total: Number(row.total_cost ?? 0),
+    snapshot: Array.isArray(row.scope_snapshot) ? (row.scope_snapshot as Record<string, unknown>[]) : [],
+    options: (row.options as Record<string, unknown> | null) ?? {},
+    propertyId: (job as { property_id: string | null } | null)?.property_id ?? null,
+  };
+}
+
+function areasOn(p: ProposalNow): LightArea[] {
+  return p.snapshot.map((z) => String(z.zoneId ?? "")).filter((k): k is LightArea => (LIGHT_AREAS as string[]).includes(k));
+}
+
+/**
+ * They asked for more lit or another bulb color: re-price the proposal with
+ * it, keeping what's already on it (Jordan, Dec 7: "it could just update the
+ * proposal"). Returns a line for Jace, or null when nothing changed.
+ */
+async function applyProposalChange(db: Db, lead: OpenLead, change: ProposalChange): Promise<{ summary: string; totalCents: number } | { blocked: string } | null> {
+  if (!lead.proposal_token) return { blocked: "no proposal yet" };
+  const now = await proposalNow(db, lead.proposal_token);
+  if (!now) return { blocked: "proposal not found" };
+  if (now.status && !["sent", "viewed", "needs_approval"].includes(now.status)) return { blocked: `proposal is ${now.status}` };
+  const before = areasOn(now);
+  const added = change.add.filter((a) => !before.includes(a));
+  const oldColor = typeof now.options.bulbColor === "string" ? now.options.bulbColor : null;
+  const color = change.color ?? oldColor;
+  if (!added.length && color === oldColor) return null;
+
+  let parcel: Parameters<typeof houseSizeFromLot>[0] = null;
+  if (now.propertyId) {
+    const { data } = await db.from("properties").select("parcel").eq("id", now.propertyId).maybeSingle();
+    parcel = ((data as { parcel: unknown } | null)?.parcel as Parameters<typeof houseSizeFromLot>[0]) ?? null;
+  }
+  const house = houseSizeFromLot(parcel);
+  const street = lead.address ? streetOfAddress(lead.address) : "";
+  const lights = [...(before.length ? before : (["roofline"] as LightArea[])), ...added];
+  const wants: Wants = { kind: "lights", lights, cleanup: [], other: false, phrase: "", color };
+  const price = priceLead(wants, house, street, process.env.AD_LEAD_ENFORCE_MARGIN !== "false");
+  if (!price) return { blocked: "could not price it" };
+
+  const lightsColor = "#16a34a";
+  const snapshot = price.areas.map((a) => {
+    const old = now.snapshot.find((z) => z.zoneId === a.key) ?? {};
+    return {
+      color: lightsColor,
+      lines: [],
+      points: [],
+      shapes: [],
+      photoPaths: [],
+      partnerName: null,
+      performedBy: "own",
+      priceDerived: false,
+      serviceLabel: "Christmas lights",
+      ...old,
+      zoneId: a.key,
+      zoneName: a.zoneName,
+      scopeText: a.scopeText,
+      priceCents: a.priceCents,
+    };
+  });
+  const options: Record<string, unknown> = { ...now.options, bulbColor: color };
+  // Sides or back now on the proposal: the roofline add-on offer stays only while the roofline isn't.
+  if (lights.includes("roofline") && Array.isArray(options.addons)) options.addons = (options.addons as { key?: string }[]).filter((a) => a.key !== "christmas-lights");
+  const { error } = await db.from("job_proposals").update({ total_cost: price.totalCents / 100, scope_snapshot: snapshot, options }).eq("id", now.id);
+  if (error) return { blocked: `not saved: ${error.message}` };
+  const what = [added.length ? `added ${added.join(", ")}` : null, color !== oldColor ? `${color ?? "warm white"} bulbs` : null].filter(Boolean).join(", ");
+  await note(db, lead.id, { price_cents: price.totalCents, price_basis: price.basis }, `Proposal updated from their reply: ${what}; ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}`);
+  return { summary: `Proposal updated: ${what}. Total ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}.`, totalCents: price.totalCents };
+}
+
+async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<DraftedReply | null> {
   if (!isAnthropicConfigured) return null;
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
   const response = await client.messages.create({
@@ -602,6 +734,7 @@ type OpenLead = {
   phone: string | null;
   email: string | null;
   is_test: boolean;
+  job_id: string | null;
 };
 
 /**
@@ -614,10 +747,10 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
   const db = createAdminClient() as unknown as Db;
   const { data } = await db
     .from("ad_leads")
-    .select("id, status, name, first_name, kind, answers, form_name, proposal_token, price_cents, address, phone, email, is_test")
+    .select("id, status, name, first_name, kind, answers, form_name, proposal_token, price_cents, address, phone, email, is_test, job_id")
     .eq("organization_id", organizationId)
     .eq("ghl_contact_id", contactId)
-    .in("status", ["proposal_sent", "needs_address", "needs_human", "accepted", "declined_area"])
+    .in("status", ["proposal_sent", "needs_address", "needs_photo", "needs_human", "accepted", "declined_area"])
     .order("created_at", { ascending: false })
     .limit(1);
   const lead = (data?.[0] as OpenLead | undefined) ?? null;
@@ -655,6 +788,15 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     }
   }
 
+  // We asked for a photo of the house: light it up and send the proposal (Jordan, Dec 7).
+  if (lead.status === "needs_photo" && lead.proposal_token && lead.job_id) {
+    const photos = await theirRecentPhotos(contactId);
+    if (photos.length) {
+      await sendForTheirPhoto(db, lead, contactId, photos[0]);
+      return true;
+    }
+  }
+
   // Junk removal (app/junk): the saved answers are about lights and cleanups, so no draft.
   if (lead.kind === "junk") {
     const junkLink = lead.proposal_token ? `${appBase()}/proposal/${lead.proposal_token}?preview=1` : null;
@@ -668,7 +810,8 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
   const link = lead.proposal_token ? `${appBase()}/proposal/${lead.proposal_token}` : null;
   const wants = readWants({ answers: lead.answers, formName: lead.form_name, adName: null, campaignName: null });
 
-  let drafted: ReturnType<typeof readReply> = null;
+  const current = lead.kind === "lights" && lead.proposal_token ? await proposalNow(db, lead.proposal_token).catch(() => null) : null;
+  let drafted: DraftedReply | null = null;
   let draftError: string | null = null;
   try {
     drafted = await draftReply({
@@ -679,6 +822,7 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
       deal: deal(),
       now: new Date(),
       thread: thread.slice(-12),
+      onProposal: current ? { areas: areasOn(current), color: typeof current.options.bulbColor === "string" ? current.options.bulbColor : null } : null,
     });
   } catch (error) {
     draftError = error instanceof Error ? error.message : String(error);
@@ -702,6 +846,18 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     return true;
   }
 
+  // They asked for more lit or another color: the proposal changes now, the text still waits for a YES.
+  let changeLine: string | null = null;
+  let priceCents = lead.price_cents;
+  if (drafted.change && lead.kind === "lights") {
+    const changed = await applyProposalChange(db, lead, drafted.change).catch((error) => ({ blocked: error instanceof Error ? error.message : String(error) }));
+    if (changed && "blocked" in changed) changeLine = `The draft says the proposal was updated, but it was NOT (${changed.blocked}). Update it by hand or say NO.`;
+    else if (changed) {
+      changeLine = changed.summary;
+      priceCents = changed.totalCents;
+    }
+  }
+
   // Waits for a YES (Jordan, Nov 30): the lead quote's YES / NO by text.
   const { data: open } = await db
     .from("lead_quotes")
@@ -718,7 +874,7 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     source: "ad-lead reply",
     lead_message: body.slice(0, 4000),
     work_summary: `Reply (${drafted.intent}) to the ${wants.phrase} proposal`,
-    price_cents: lead.price_cents,
+    price_cents: priceCents,
     draft: drafted.reply,
     approver_texted_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -732,9 +888,64 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
   }
   await db.from("ad_leads").update({ updated_at: new Date().toISOString() }).eq("id", lead.id);
   await alertTeam(
-    [`REPLY from ${who}: "${body.slice(0, 300)}"`, `Draft answer:\n${drafted.reply}`, `Reply YES ${code} to send it, or NO ${code} to skip.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`].join("\n\n")
+    [`REPLY from ${who}: "${body.slice(0, 300)}"`, `Draft answer:\n${drafted.reply}`, ...(changeLine ? [changeLine] : []), `Reply YES ${code} to send it, or NO ${code} to skip.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`].join("\n\n")
   );
   return true;
+}
+
+/** Picture links they texted us in the last two days, newest first. */
+async function theirRecentPhotos(contactId: string): Promise<string[]> {
+  const conversationId = await conversationIdForContact(contactId).catch(() => null);
+  if (!conversationId) return [];
+  const since = Date.now() - 2 * 86_400_000;
+  const out: string[] = [];
+  for (const m of messageList(await getConversationMessages(conversationId, 20).catch(() => null))) {
+    if (String(m.direction).toLowerCase() !== "inbound") continue;
+    const at = typeof m.dateAdded === "string" ? new Date(m.dateAdded).getTime() : Date.now();
+    if (at < since) continue;
+    out.push(...photoUrls(m.attachments));
+  }
+  return out;
+}
+
+/**
+ * Their photo came in: the lit-up picture on the proposal, the proposal
+ * opened, the text sent. No picture made (no Gemini key, or it failed):
+ * their photo goes to the team to light up by hand.
+ */
+async function sendForTheirPhoto(db: Db, lead: OpenLead, contactId: string, photoUrl: string): Promise<void> {
+  const who = lead.name ?? "An ad lead";
+  const token = lead.proposal_token!;
+  const jobId = lead.job_id!;
+  const link = `${appBase()}/proposal/${token}`;
+  const wants = readWants({ answers: lead.answers, formName: lead.form_name, adName: null, campaignName: null });
+  const photo = await downloadPhoto(photoUrl);
+  let picture: Buffer | null = null;
+  let why = geminiKey() ? "the picture model gave nothing back" : "no Gemini key in the app yet";
+  if (photo) {
+    picture = await litUpPicture(photo, wants.lights).catch((error) => {
+      why = error instanceof Error ? error.message.slice(0, 120) : String(error);
+      return null;
+    });
+  } else {
+    why = "couldn't download their photo";
+  }
+  if (!picture) {
+    await db.from("ad_leads").update({ status: "needs_human", updated_at: new Date().toISOString() }).eq("id", lead.id);
+    await alertTeam(`PHOTO IN from ${who} for their lights. I couldn't make the lit-up picture (${why}), so it needs one by hand.\n\nTheir photo: ${photoUrl}\n\nTheir proposal (not sent yet): ${link}?preview=1`);
+    return;
+  }
+  const pictureUrl = await putPictureOnProposal(db, jobId, token, picture, "lights-picture");
+  const now = new Date();
+  const d = deal(now);
+  await db
+    .from("job_proposals")
+    .update({ status: "sent", sent_at: now.toISOString(), approved_at: now.toISOString(), expires_at: d.endsAt.toISOString() })
+    .eq("token", token);
+  const msg = litUpMessage({ firstName: lead.first_name, isNew: false, now, wants, link, deal: d, fromTheirPhoto: true });
+  const sent = await deliver(contactId, msg, Boolean(lead.email), pictureUrl);
+  await note(db, lead.id, { status: "proposal_sent", sms_sent: sent.sms, email_sent: sent.email }, `Their photo lit up + proposal sent by ${channels(sent)}`);
+  await alertTeam(`${who} sent their house photo. Sent it back lit up with their ${lead.price_cents != null ? money(lead.price_cents) : ""} proposal by ${channels(sent)}.\n\nPicture: ${pictureUrl}\n\nReview: ${link}?preview=1`);
 }
 
 /* ------------------------------------------------- acceptance, payment */
