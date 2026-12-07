@@ -376,7 +376,8 @@ async function buildProposal(
     approved_at: now.toISOString(),
     sent_at: now.toISOString(),
     expires_at: d.endsAt.toISOString(),
-    valid_days: Math.max(1, Math.ceil((d.endsAt.getTime() - now.getTime()) / 86_400_000)),
+    // Only 7 or 14 allowed (job_proposals_valid_days_check); expires_at holds the real deadline.
+    valid_days: 7,
     options,
   });
   if (propError) throw new Error(`Proposal not saved: ${propError.message}`);
