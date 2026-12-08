@@ -18,12 +18,29 @@ export function streetViewMetadataUrl(lat: number, lng: number, key: string, rad
 }
 
 /**
- * The picture itself. With no heading, Google turns the camera toward the
- * location asked for, which is the house.
+ * The picture itself: the panorama the metadata found, the camera turned
+ * from where that picture was taken toward the house (Google's own default
+ * aim misses at the end of a cul-de-sac).
  */
-export function streetViewImageUrl(lat: number, lng: number, key: string, radius = 60): string {
-  const q = new URLSearchParams({ size: "640x640", location: `${lat},${lng}`, radius: String(radius), source: "outdoor", fov: "75", pitch: "8", return_error_code: "true", key });
+export function streetViewImageUrl(panoId: string, heading: number, key: string): string {
+  const q = new URLSearchParams({ size: "640x640", pano: panoId, heading: heading.toFixed(1), fov: "45", pitch: "4", return_error_code: "true", key });
   return `${STREET_VIEW_BASE}?${q}`;
+}
+
+/** Compass bearing (0 = north, 90 = east) from one point to another. */
+export function bearing(fromLat: number, fromLng: number, toLat: number, toLng: number): number {
+  const rad = Math.PI / 180;
+  const y = Math.sin((toLng - fromLng) * rad) * Math.cos(toLat * rad);
+  const x = Math.cos(fromLat * rad) * Math.sin(toLat * rad) - Math.sin(fromLat * rad) * Math.cos(toLat * rad) * Math.cos((toLng - fromLng) * rad);
+  return ((Math.atan2(y, x) / rad) + 360) % 360;
+}
+
+/** The middle of the county's house outline ([lng, lat] points), or null. */
+export function houseCenter(footprint: [number, number][] | null | undefined): { lat: number; lng: number } | null {
+  if (!footprint?.length) return null;
+  const lng = footprint.reduce((t, p) => t + p[0], 0) / footprint.length;
+  const lat = footprint.reduce((t, p) => t + p[1], 0) / footprint.length;
+  return { lat, lng };
 }
 
 export interface StreetViewMeta {
@@ -31,6 +48,7 @@ export interface StreetViewMeta {
   copyright?: string;
   date?: string;
   location?: { lat: number; lng: number };
+  pano_id?: string;
 }
 
 /**
@@ -38,12 +56,14 @@ export interface StreetViewMeta {
  * street: "OK", taken by Google (not somebody's uploaded 360 photo).
  */
 export function usableStreetView(meta: StreetViewMeta | null): boolean {
-  if (!meta || meta.status !== "OK") return false;
+  if (!meta || meta.status !== "OK" || !meta.pano_id || !meta.location) return false;
   return /google/i.test(meta.copyright ?? "");
 }
 
 const AREA_WORDS: Record<LightArea, string> = {
   roofline: "warm white C9 LED Christmas bulbs along the front roofline and gutters",
+  sides: "warm white C9 LED Christmas bulbs along the side rooflines",
+  back: "warm white C9 LED Christmas bulbs along the back roofline",
   door: "warm white Christmas lights outlining the front door and front windows",
   bushes: "warm white net lights over the front bushes",
   trees: "warm white lights wrapped on the front yard trees",
@@ -51,13 +71,28 @@ const AREA_WORDS: Record<LightArea, string> = {
 };
 
 /** What to ask the image model for: the same house at dusk with only the lights they picked. */
+/** What stays dark: every area they didn't ask for, named so the model doesn't add it anyway. */
+function unlit(areas: LightArea[]): string[] {
+  const has = (a: LightArea) => areas.includes(a) || (a === "roofline" && areas.length === 0);
+  const dark: string[] = [];
+  if (!has("trees")) dark.push("trees");
+  if (!has("bushes")) dark.push("bushes and shrubs");
+  if (!has("door")) dark.push("the front door, porch and windows");
+  if (!has("walkway")) dark.push("the walkway and driveway");
+  if (!has("sides")) dark.push("the side rooflines");
+  return dark.length ? [`Leave these exactly as they are, with no lights: ${dark.join(", ")}.`] : [];
+}
+
 export function litUpPrompt(areas: LightArea[]): string {
   const picked = (areas.length ? areas : (["roofline"] as LightArea[])).map((a) => AREA_WORDS[a]);
   return [
-    "Edit this photo of a house. Keep the house, its shape, the camera angle, the yard, the driveway and everything else exactly as it is.",
-    "Make it a clear December evening just after sunset, deep blue sky, the house lights glowing softly inside.",
-    `Add professionally installed Christmas lights: ${picked.join("; ")}.`,
-    "Bulbs evenly spaced and neatly straight, following the real lines of the house. No other decorations, no people, no text, no snow, no watermark.",
+    "Edit this photo. The customer's house is the one in the center of the photo. Keep every building, its shape, the camera angle, the yard, the driveway and everything else exactly as it is.",
+    "Make it a clear December evening just after sunset, deep blue sky, windows glowing softly.",
+    `Add professionally installed Christmas lights to the center house only: ${picked.join("; ")}.`,
+    "Bulbs evenly spaced and neatly straight, following the real lines of the house.",
+    "Add ONLY those lights and nothing else. Do not add a wreath, garland, bows, candles in the windows, inflatables, figures, lit-up yard decorations, a lit porch or door frame, or any other holiday decoration.",
+    ...unlit(areas),
+    "No lights on any other house, no people, no text, no snow, no watermark.",
     "Photorealistic, like a real photo taken from the street.",
   ].join(" ");
 }

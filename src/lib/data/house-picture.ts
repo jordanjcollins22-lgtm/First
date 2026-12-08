@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { log } from "@/lib/log";
 import type { LightArea } from "@/lib/ad-leads";
 import {
+  bearing,
   geminiImage,
   geminiRequest,
   litUpPrompt,
@@ -38,8 +39,9 @@ export async function streetViewPhoto(lat: number, lng: number): Promise<{ body:
   try {
     const metaRes = await fetch(streetViewMetadataUrl(lat, lng, key), { cache: "no-store" });
     const meta = (await metaRes.json().catch(() => null)) as StreetViewMeta | null;
-    if (!usableStreetView(meta)) return null;
-    const res = await fetch(streetViewImageUrl(lat, lng, key), { cache: "no-store" });
+    if (!usableStreetView(meta) || !meta?.pano_id || !meta.location) return null;
+    const heading = bearing(meta.location.lat, meta.location.lng, lat, lng);
+    const res = await fetch(streetViewImageUrl(meta.pano_id, heading, key), { cache: "no-store" });
     if (!res.ok) return null;
     return { body: Buffer.from(await res.arrayBuffer()), date: meta?.date ?? null };
   } catch (error) {

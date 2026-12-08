@@ -4,10 +4,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { env, isAnthropicConfigured } from "@/lib/env";
 import { log } from "@/lib/log";
+import { askGeminiJson, isGeminiConfigured } from "@/lib/gemini-text";
 import { normalizeBaseUrl } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
 import { insideHarford } from "@/lib/harford-shape";
+import { milesFromBelAir, serviceZone, SERVICE_RADIUS_MILES } from "@/lib/service-area";
 import { fetchLotFromCounty, LOT_VERSION } from "@/lib/data/lot-map";
 import { layoutLot, type LotData } from "@/lib/lot-map";
 import { drawStaticPicture } from "@/lib/data/imagery";
@@ -26,12 +28,11 @@ import {
 import { getLead, listFormLeads, listLeadForms } from "@/lib/meta/graph";
 import { leadPages } from "@/lib/data/meta";
 import { downloadPhoto, geminiKey, litUpPicture, putPictureOnProposal, streetViewKey, streetViewPhoto } from "@/lib/data/house-picture";
-import { photoUrls } from "@/lib/house-picture";
+import { houseCenter, photoUrls } from "@/lib/house-picture";
 import {
   askAddressMessage,
   askPhotoMessage,
   currentDeal,
-  declineAreaMessage,
   dotPoints,
   fallbackReply,
   holdingMessage,
@@ -47,7 +48,11 @@ import {
   streetOfAddress,
   townOf,
   workAnswers,
+  LIGHT_AREAS,
   type AdLeadInput,
+  type DraftedReply,
+  type LightArea,
+  type ProposalChange,
   type Deal,
   type LeadPrice,
   type Outgoing,
@@ -265,6 +270,8 @@ interface Built {
   jobId: string;
   token: string;
   price: LeadPrice;
+  /** The middle of the house from the county outline, to aim Street View at. */
+  house: { lat: number; lng: number } | null;
 }
 
 async function findOrMakeCustomer(db: Db, lead: AdLeadInput, ghlContactId: string | null): Promise<{ id: string; existed: boolean }> {
@@ -414,7 +421,8 @@ async function buildProposal(
     approved_at: now.toISOString(),
     sent_at: now.toISOString(),
     expires_at: d.endsAt.toISOString(),
-    valid_days: Math.max(1, Math.ceil((d.endsAt.getTime() - now.getTime()) / 86_400_000)),
+    // Only 7 or 14 allowed (job_proposals_valid_days_check); expires_at holds the real deadline.
+    valid_days: 7,
     options,
   });
   if (propError) throw new Error(`Proposal not saved: ${propError.message}`);
@@ -426,7 +434,7 @@ async function buildProposal(
     price_cents: price.totalCents,
     price_basis: price.basis,
   }, `Proposal built: ${money(price.totalCents)} (${price.basis}) margin ${(price.grossMargin * 100).toFixed(0)}%`);
-  return { customerId: customer.id, jobId, token, price };
+  return { customerId: customer.id, jobId, token, price, house: houseCenter(lot?.footprint as [number, number][] | null | undefined) };
 }
 
 /* ---------------------------------------------------------- one lead */
@@ -543,12 +551,18 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
     const inHarford = insideHarford(place.lat, place.lng);
     await note(db, id, { address, lat: place.lat, lng: place.lng, in_harford: inHarford });
 
+    // Outside Harford we still do the work (Jordan, Dec 8): nobody gets an
+    // automatic no. There's no county map outside Harford to size the house
+    // from, so Jace prices these by hand (plus any travel charge), and past
+    // the radius he decides whether to take it.
     if (!inHarford) {
-      const msg = declineAreaMessage({ ...base, wants, town: townOf(address) });
-      const sent = await send(msg, "Outside Harford: polite no");
-      await note(db, id, { status: "declined_area", sms_sent: sent.sms, email_sent: sent.email, first_message: msg.text }, "Outside Harford: polite no sent");
-      await alertTeam(`AD LEAD outside Harford: ${who}, ${address} (${wants.phrase}). Sent the polite "we only work in Harford County" note by ${channels(sent)}.${heldLines(sent, msg).map((l) => `\n\n${l}`).join("")}`);
-      return { ok: true, id, status: "declined_area" };
+      const zone = serviceZone(place.lat, place.lng);
+      const miles = Math.round(milesFromBelAir(place.lat, place.lng));
+      const why =
+        zone === "nearby"
+          ? `Outside Harford (${townOf(address) ?? "nearby"}, about ${miles} miles from Bel Air) but in our area. No county map there, so price it by hand from the aerial and add the travel charge.`
+          : `About ${miles} miles from Bel Air, past our usual ${SERVICE_RADIUS_MILES}-mile area. Decide whether to take it before you price it.`;
+      return await needsHuman(db, id, contactId, lead, wants, base, address, why, send);
     }
 
     if (wants.kind === "other") return await needsHuman(db, id, contactId, lead, wants, base, address, "Not lights or a cleanup.", send);
@@ -563,7 +577,8 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
     // Lights (Jordan, Dec 7): a photo of the house online -> the lit-up
     // picture and the price right away; none -> ask them for one first.
     if (wants.kind === "lights") {
-      const shot = await streetViewPhoto(place.lat, place.lng);
+      const aim = built.house ?? { lat: place.lat, lng: place.lng };
+      const shot = await streetViewPhoto(aim.lat, aim.lng);
       if (!shot) {
         await db.from("job_proposals").update({ status: "needs_approval", sent_at: null }).eq("token", built.token);
         const ask = askPhotoMessage({ ...base, wants, street: streetOfAddress(address) });
@@ -671,7 +686,88 @@ async function threadFor(contactId: string): Promise<{ from: "us" | "them"; text
     .map((m) => ({ from: String(m.direction).toLowerCase() === "inbound" ? ("them" as const) : ("us" as const), text: String(m.body).slice(0, 600) }));
 }
 
-async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<ReturnType<typeof readReply>> {
+type ProposalNow = { id: string; status: string | null; total: number; snapshot: Record<string, unknown>[]; options: Record<string, unknown>; propertyId: string | null };
+
+async function proposalNow(db: Db, token: string): Promise<ProposalNow | null> {
+  const { data } = await db.from("job_proposals").select("id, status, total_cost, scope_snapshot, options, job_id").eq("token", token).maybeSingle();
+  if (!data) return null;
+  const row = data as { id: string; status: string | null; total_cost: number | null; scope_snapshot: unknown; options: unknown; job_id: string };
+  const { data: job } = await db.from("jobs").select("property_id").eq("id", row.job_id).maybeSingle();
+  return {
+    id: row.id,
+    status: row.status,
+    total: Number(row.total_cost ?? 0),
+    snapshot: Array.isArray(row.scope_snapshot) ? (row.scope_snapshot as Record<string, unknown>[]) : [],
+    options: (row.options as Record<string, unknown> | null) ?? {},
+    propertyId: (job as { property_id: string | null } | null)?.property_id ?? null,
+  };
+}
+
+function areasOn(p: ProposalNow): LightArea[] {
+  return p.snapshot.map((z) => String(z.zoneId ?? "")).filter((k): k is LightArea => (LIGHT_AREAS as string[]).includes(k));
+}
+
+/**
+ * They asked for more lit or another bulb color: re-price the proposal with
+ * it, keeping what's already on it (Jordan, Dec 7: "it could just update the
+ * proposal"). Returns a line for Jace, or null when nothing changed.
+ */
+async function applyProposalChange(db: Db, lead: OpenLead, change: ProposalChange): Promise<{ summary: string; totalCents: number } | { blocked: string } | null> {
+  if (!lead.proposal_token) return { blocked: "no proposal yet" };
+  const now = await proposalNow(db, lead.proposal_token);
+  if (!now) return { blocked: "proposal not found" };
+  if (now.status && !["sent", "viewed", "needs_approval"].includes(now.status)) return { blocked: `proposal is ${now.status}` };
+  const before = areasOn(now);
+  const added = change.add.filter((a) => !before.includes(a));
+  const oldColor = typeof now.options.bulbColor === "string" ? now.options.bulbColor : null;
+  const color = change.color ?? oldColor;
+  if (!added.length && color === oldColor) return null;
+
+  let parcel: Parameters<typeof houseSizeFromLot>[0] = null;
+  if (now.propertyId) {
+    const { data } = await db.from("properties").select("parcel").eq("id", now.propertyId).maybeSingle();
+    parcel = ((data as { parcel: unknown } | null)?.parcel as Parameters<typeof houseSizeFromLot>[0]) ?? null;
+  }
+  const house = houseSizeFromLot(parcel);
+  const street = lead.address ? streetOfAddress(lead.address) : "";
+  const lights = [...(before.length ? before : (["roofline"] as LightArea[])), ...added];
+  const wants: Wants = { kind: "lights", lights, cleanup: [], other: false, phrase: "", color };
+  const price = priceLead(wants, house, street, process.env.AD_LEAD_ENFORCE_MARGIN !== "false");
+  if (!price) return { blocked: "could not price it" };
+
+  const lightsColor = "#16a34a";
+  const snapshot = price.areas.map((a) => {
+    const old = now.snapshot.find((z) => z.zoneId === a.key) ?? {};
+    return {
+      color: lightsColor,
+      lines: [],
+      points: [],
+      shapes: [],
+      photoPaths: [],
+      partnerName: null,
+      performedBy: "own",
+      priceDerived: false,
+      serviceLabel: "Christmas lights",
+      ...old,
+      zoneId: a.key,
+      zoneName: a.zoneName,
+      scopeText: a.scopeText,
+      priceCents: a.priceCents,
+    };
+  });
+  const options: Record<string, unknown> = { ...now.options, bulbColor: color };
+  // Sides or back now on the proposal: the roofline add-on offer stays only while the roofline isn't.
+  if (lights.includes("roofline") && Array.isArray(options.addons)) options.addons = (options.addons as { key?: string }[]).filter((a) => a.key !== "christmas-lights");
+  const { error } = await db.from("job_proposals").update({ total_cost: price.totalCents / 100, scope_snapshot: snapshot, options }).eq("id", now.id);
+  if (error) return { blocked: `not saved: ${error.message}` };
+  const what = [added.length ? `added ${added.join(", ")}` : null, color !== oldColor ? `${color ?? "warm white"} bulbs` : null].filter(Boolean).join(", ");
+  await note(db, lead.id, { price_cents: price.totalCents, price_basis: price.basis }, `Proposal updated from their reply: ${what}; ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}`);
+  return { summary: `Proposal updated: ${what}. Total ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}.`, totalCents: price.totalCents };
+}
+
+/** Gemini 3.7 Flash (Jordan, Dec 7); Claude only when Gemini isn't set up. */
+async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<DraftedReply | null> {
+  if (isGeminiConfigured()) return readReply(await askGeminiJson(replySystemPrompt(), replyBrief(input), { maxOutputTokens: 3000, timeoutMs: 40_000 }));
   if (!isAnthropicConfigured) return null;
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
   const response = await client.messages.create({
@@ -776,7 +872,8 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
   const link = lead.proposal_token ? `${appBase()}/proposal/${lead.proposal_token}` : null;
   const wants = readWants({ answers: lead.answers, formName: lead.form_name, adName: null, campaignName: null });
 
-  let drafted: ReturnType<typeof readReply> = null;
+  const current = lead.kind === "lights" && lead.proposal_token ? await proposalNow(db, lead.proposal_token).catch(() => null) : null;
+  let drafted: DraftedReply | null = null;
   let draftError: string | null = null;
   try {
     drafted = await draftReply({
@@ -787,6 +884,7 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
       deal: deal(),
       now: new Date(),
       thread: thread.slice(-12),
+      onProposal: current ? { areas: areasOn(current), color: typeof current.options.bulbColor === "string" ? current.options.bulbColor : null } : null,
     });
   } catch (error) {
     draftError = error instanceof Error ? error.message : String(error);
@@ -810,6 +908,18 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     return true;
   }
 
+  // They asked for more lit or another color: the proposal changes now, the text still waits for a YES.
+  let changeLine: string | null = null;
+  let priceCents = lead.price_cents;
+  if (drafted.change && lead.kind === "lights") {
+    const changed = await applyProposalChange(db, lead, drafted.change).catch((error) => ({ blocked: error instanceof Error ? error.message : String(error) }));
+    if (changed && "blocked" in changed) changeLine = `The draft says the proposal was updated, but it was NOT (${changed.blocked}). Update it by hand or say NO.`;
+    else if (changed) {
+      changeLine = changed.summary;
+      priceCents = changed.totalCents;
+    }
+  }
+
   // Waits for a YES (Jordan, Nov 30): the lead quote's YES / NO by text.
   const { data: open } = await db
     .from("lead_quotes")
@@ -826,7 +936,7 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     source: "ad-lead reply",
     lead_message: body.slice(0, 4000),
     work_summary: `Reply (${drafted.intent}) to the ${wants.phrase} proposal`,
-    price_cents: lead.price_cents,
+    price_cents: priceCents,
     draft: drafted.reply,
     approver_texted_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -840,7 +950,7 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
   }
   await db.from("ad_leads").update({ updated_at: new Date().toISOString() }).eq("id", lead.id);
   await alertTeam(
-    [`REPLY from ${who}: "${body.slice(0, 300)}"`, `Draft answer:\n${drafted.reply}`, `Reply YES ${code} to send it, or NO ${code} to skip.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`].join("\n\n")
+    [`REPLY from ${who}: "${body.slice(0, 300)}"`, `Draft answer:\n${drafted.reply}`, ...(changeLine ? [changeLine] : []), `Reply YES ${code} to send it, or NO ${code} to skip.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`].join("\n\n")
   );
   return true;
 }

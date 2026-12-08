@@ -116,7 +116,8 @@ export function workAnswers(answers: Record<string, string>): string[] {
 
 /* -------------------------------------------------------- what they want */
 
-export type LightArea = "roofline" | "door" | "bushes" | "trees" | "walkway";
+export type LightArea = "roofline" | "sides" | "back" | "door" | "bushes" | "trees" | "walkway";
+export const LIGHT_AREAS: LightArea[] = ["roofline", "sides", "back", "door", "bushes", "trees", "walkway"];
 export type CleanupWork = "leaves" | "branches" | "debris" | "storm" | "other";
 
 export interface Wants {
@@ -127,10 +128,14 @@ export interface Wants {
   other: boolean;
   /** Their own words, for the message: "Christmas lights on your roofline". */
   phrase: string;
+  /** Bulb color when they asked for one ("blue"); warm white otherwise. */
+  color?: string | null;
 }
 
 const LIGHT_WORDS: [LightArea, RegExp][] = [
   ["roofline", /roof|gutter|eave|house outline|whole house/i],
+  ["sides", /\bsides? of (the|my) house\b/i],
+  ["back", /\bback of (the|my) house\b|\brear of (the|my) house\b/i],
   ["door", /door|porch|entry|front step|railing|column/i],
   ["bushes", /bush|shrub|hedge/i],
   ["trees", /tree/i],
@@ -151,6 +156,8 @@ function list(words: string[]): string {
 
 const LIGHT_PHRASE: Record<LightArea, string> = {
   roofline: "your roofline",
+  sides: "the sides of your house",
+  back: "the back of your house",
   door: "your front door and porch",
   bushes: "your bushes",
   trees: "your trees",
@@ -223,6 +230,8 @@ export interface HouseSize {
   twoStory: boolean;
   /** The lot, in acres. */
   acres: number | null;
+  /** Depth of the house from front to back, in feet, for the side rooflines. */
+  depthFeet?: number | null;
 }
 
 export interface PricedArea {
@@ -272,28 +281,50 @@ export function rooflineFeet(house: HouseSize): number {
   return Math.max(30, Math.round(house.frontFeet * (house.twoStory ? 1.6 : 1.3)));
 }
 
+/** "Warm white" or the color they asked for ("Blue"). */
+export function bulbWords(color?: string | null): string {
+  const c = (color ?? "").trim().toLowerCase();
+  if (!c || /warm\s*white/.test(c)) return "Warm white";
+  return c.charAt(0).toUpperCase() + c.slice(1);
+}
+
+/** Feet of lights down both sides of the house: twice its depth, more for a second floor's gables. */
+export function sidesFeet(house: HouseSize): number {
+  const depth = house.depthFeet ?? 35;
+  return Math.max(40, Math.round(depth * 2 * (house.twoStory ? 1.3 : 1.05)));
+}
+
 const SCOPE_END = "We hang them with clips so nothing is nailed or damaged and set them on a timer so they come on by themselves each evening. In January we come back and take everything down. The lights are yours to keep.";
 
-function lightArea(area: LightArea, house: HouseSize, street: string): Omit<PricedArea, "zoneName" | "priceCents"> & { rateCents: number } {
+function lightArea(area: LightArea, house: HouseSize, street: string, color?: string | null): Omit<PricedArea, "zoneName" | "priceCents"> & { rateCents: number } {
   const at = street ? ` at ${street}` : "";
+  const bulbs = bulbWords(color);
   switch (area) {
+    case "sides": {
+      const feet = sidesFeet(house);
+      return { key: "sides", label: "the sides of the house", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `${bulbs} Christmas lights along the rooflines on both sides of the house${at}. ${SCOPE_END}` };
+    }
+    case "back": {
+      const feet = rooflineFeet(house);
+      return { key: "back", label: "the back roofline", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `${bulbs} Christmas lights along the back roofline and gutters${at}. ${SCOPE_END}` };
+    }
     case "roofline": {
       const feet = rooflineFeet(house);
-      return { key: "roofline", label: "the front roofline", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `Warm white Christmas lights along the front roofline and gutters${at}. ${SCOPE_END}` };
+      return { key: "roofline", label: "the front roofline", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `${bulbs} Christmas lights along the front roofline and gutters${at}. ${SCOPE_END}` };
     }
     case "door": {
       const feet = DEFAULT_FEET.door;
-      return { key: "door", label: "the front door and porch", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `Warm white Christmas lights around the front door and porch${at}. ${SCOPE_END}` };
+      return { key: "door", label: "the front door and porch", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `${bulbs} Christmas lights around the front door and porch${at}. ${SCOPE_END}` };
     }
     case "bushes":
-      return { key: "bushes", label: "the bushes out front", feet: null, rateCents: BUSH_NETS * 15 * LIGHTS_PER_FOOT_CENTS, materialsCents: BUSH_NETS * MATERIALS.bushNetCents, scopeText: `Warm white Christmas lights on the bushes out front${at}. ${SCOPE_END}` };
+      return { key: "bushes", label: "the bushes out front", feet: null, rateCents: BUSH_NETS * 15 * LIGHTS_PER_FOOT_CENTS, materialsCents: BUSH_NETS * MATERIALS.bushNetCents, scopeText: `${bulbs} Christmas lights on the bushes out front${at}. ${SCOPE_END}` };
     case "trees": {
       const feet = DEFAULT_FEET.tree;
-      return { key: "trees", label: "the front tree", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `Warm white Christmas lights wrapped on the front tree${at}. ${SCOPE_END}` };
+      return { key: "trees", label: "the front tree", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `${bulbs} Christmas lights wrapped on the front tree${at}. ${SCOPE_END}` };
     }
     case "walkway": {
       const feet = DEFAULT_FEET.walkway;
-      return { key: "walkway", label: "the front walkway", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `Warm white Christmas lights lining the front walkway${at}. ${SCOPE_END}` };
+      return { key: "walkway", label: "the front walkway", feet, rateCents: feet * LIGHTS_PER_FOOT_CENTS, materialsCents: feet * MATERIALS.c9PerFootCents, scopeText: `${bulbs} Christmas lights lining the front walkway${at}. ${SCOPE_END}` };
     }
   }
 }
@@ -312,7 +343,7 @@ export function cleanupHours(acres: number | null, work: CleanupWork[]): number 
  */
 export function priceLead(wants: Wants, house: HouseSize, street: string, enforceMargin = true): LeadPrice | null {
   if (wants.kind === "lights") {
-    const built = wants.lights.map((a) => lightArea(a, house, street));
+    const built = wants.lights.map((a) => lightArea(a, house, street, wants.color));
     const materials = built.reduce((s, a) => s + a.materialsCents, 0) + MATERIALS.timerCents;
     const rate = Math.max(LIGHTS_MINIMUM_CENTS, built.reduce((s, a) => s + a.rateCents, 0));
     const floor = enforceMargin ? marginFloorCents(materials) : 0;
@@ -328,7 +359,7 @@ export function priceLead(wants: Wants, house: HouseSize, street: string, enforc
     // Asked for the door or bushes but not the roofline: offer the roofline beside it.
     let addon: PricedArea | null = null;
     if (!wants.lights.includes("roofline")) {
-      const r = lightArea("roofline", house, street);
+      const r = lightArea("roofline", house, street, wants.color);
       const addMaterials = r.materialsCents;
       const addFloor = enforceMargin ? marginFloorCents(addMaterials) : 0;
       addon = { key: "roofline", label: r.label, feet: r.feet, materialsCents: addMaterials, scopeText: r.scopeText, priceCents: roundTo5(Math.max(r.rateCents, addFloor)), zoneName: "Roofline / gutters" };
@@ -508,16 +539,6 @@ export function askAddressMessage(input: MessageInput & { wants: Wants }): Outgo
   return asEmail(text, input.wants.kind === "lights" ? "Your Christmas lights quote" : "Your cleanup quote");
 }
 
-/** Outside Harford County: a polite no. */
-export function declineAreaMessage(input: MessageInput & { wants: Wants; town: string | null }): Outgoing {
-  const where = input.town ? `${input.town} is just outside our area` : "your home is just outside our area";
-  const text = [
-    hello(input),
-    `Thanks for reaching out about ${input.wants.phrase}. We only work in Harford County, so ${where}. Sorry we can't help this time, and I hope you have a wonderful holiday season!`,
-  ].join("\n\n");
-  return asEmail(text, "Thanks for reaching out");
-}
-
 /** Something we can't price by ourselves: say we have it, Jace prices it by hand. */
 export function holdingMessage(input: MessageInput & { wants: Wants }): Outgoing {
   const text = [
@@ -544,16 +565,19 @@ export function streetOfAddress(address: string | null): string {
 
 /** What we say to the common questions (Jordan, Nov 30). The reply drafter answers from these and nothing else. */
 export const SAVED_ANSWERS = [
-  "Bulbs: commercial C9 warm white LED bulbs, not mini lights. Warm white unless they asked for a color (then say that color).",
-  "Burned-out bulbs: we replace any that burn out for free before New Year's.",
-  "The lights are theirs to keep. Or we can store them for them, and next year they only pay for hanging, unless something gets damaged in storage.",
+  "Bulbs: we supply brand-new commercial C9 LED bulbs (not mini lights); we don't hang the client's own lights. Warm white unless they want a color, and we can do colors like blue or multicolor.",
+  "Burned-out bulbs: we replace any that burn out for free for the first year.",
+  "Wind or weather blowing lights down: that's a paid service call to rehang them.",
+  "The lights are theirs to keep. If they want us to store them until next year, storage is $75 a year.",
+  "Next year: they only pay for hanging (no light cost since they own the lights). We don't have a set rate for next year yet because prices change.",
+  "Sales tax: none, it's a service.",
   "Takedown: we come back in January and take everything down. Included.",
   "Timer: included, so they come on by themselves every evening.",
-  "Install timing: we order the lights as soon as they book, and we aim to have installs done by the end of the first week of December.",
+  "Install timing: we order the lights as soon as they book and get them up as soon as we can; Jace confirms the exact day.",
   "Payment: on their proposal page they can pay straight from their bank for free (link: the proposal link + /pay), or drop off a check at 835 Flanagan Way, Aberdeen.",
   "Booking: they accept on the proposal page; once payment comes in they're on the schedule.",
   "Prices come from Harford County's satellite property data, so they're as accurate as we can get without seeing it in person. If anything's different on site we tell them before we start.",
-  "Area: we only work in Harford County.",
+  "Area: Harford County and nearby (eastern Baltimore County like Perry Hall, Parkville, Towson, Essex and Dundalk, northeast Baltimore City, and Cecil County). Yes, we come to them; a small travel charge can apply outside Harford.",
   "Cleanups: two-person crew, everything hauled away, one price for the whole job.",
 ];
 
@@ -567,17 +591,19 @@ export function replySystemPrompt(): string {
     ...SAVED_ANSWERS.map((a) => `- ${a}`),
     "",
     "How to answer:",
-    "- A question: answer it in one or two short sentences from the saved answers, then point them back to the proposal link to accept.",
+    "- Answer EVERY question they asked, each in a short sentence, from the saved answers. Then point them back to the proposal link to accept.",
+    "- They want more lit (the sides of the house, the back, the front door, bushes, trees, the walkway) or a different bulb color: you can change their proposal. Put the change in \"change\" and tell them you've updated their proposal with it and the new total is on the same link. Never say the price. Only add what they asked for. Asking how much something costs counts as wanting it priced, so add it.",
     "- Hesitation (thinking about it, maybe later, need to ask my spouse): that works perfectly; say we get booked up as the season goes and their price is held until the deadline given, then the link.",
     "- A decline (no thanks, too expensive, went with someone else) the FIRST time: be gracious and ask one question: was it the price, or what was included? Nothing else.",
     "- They already declined once after we asked, or they say stop / remove me / don't text: intent stop, reply empty.",
     "- They accept or say yes: thank them, tell them to accept on the proposal page if they haven't, and how to pay (bank link or check).",
     "- Payment questions: the free bank payment on the /pay link, or a check at 835 Flanagan Way, Aberdeen.",
-    "- They sent a photo or their address: thank them and say Jace will update the proposal if anything changes.",
-    "- Anything you can't answer from the saved answers: say Jace will get right back to them, and set intent other.",
+    "- They sent a photo or their address: thank them and say we'll update the proposal if anything changes.",
+    "- A part you can't answer from the saved answers or a proposal change: answer everything else, then say Jace will get back to them on that one part. If nothing else was answerable, set intent other.",
+    "- Always talk TO them (\"you\", \"your\"), never about them.",
     "Style: warm, plain, short. No price in the message. Write links as plain text on their own line. Never open with \"this is Jace with J's Landscaping\" (they know us now). Never use the word weed.",
     "",
-    'Answer with only JSON: {"intent": one of question|hesitation|decline|accept|payment|photo|stop|other, "reply": "the text to send, or empty for stop"}',
+    'Answer with only JSON: {"intent": one of question|hesitation|decline|accept|payment|photo|stop|other, "reply": "the text to send, or empty for stop", "change": null or {"add": [areas from sides|back|roofline|door|bushes|trees|walkway], "color": null or the bulb color they want, like "blue"}}',
   ].join("\n");
 }
 
@@ -589,10 +615,13 @@ export function replyBrief(input: {
   deal: Deal;
   now: Date;
   thread: { from: "us" | "them"; text: string }[];
+  /** What their proposal has on it now: "the front roofline", and the bulb color. */
+  onProposal?: { areas: string[]; color: string | null } | null;
 }): string {
   return [
     `Their first name: ${input.firstName ?? "unknown"}`,
     `They asked about: ${input.wants}`,
+    ...(input.onProposal ? [`On their proposal now: ${input.onProposal.areas.join(", ") || "unknown"}, ${bulbWords(input.onProposal.color).toLowerCase()} bulbs`] : []),
     `Their proposal link: ${input.link ?? "none yet"}`,
     `Their price (for your reference only, never put it in the message): ${input.priceText ?? "unknown"}`,
     `Deadline: ${input.deal.name ? `${input.deal.name} price` : "price"} held until ${dayName(input.deal.endsAt, input.now)}`,
@@ -601,20 +630,39 @@ export function replyBrief(input: {
   ].join("\n");
 }
 
-export function readReply(raw: string): { intent: ReplyIntent; reply: string } | null {
+export interface ProposalChange {
+  add: LightArea[];
+  color: string | null;
+}
+
+export interface DraftedReply {
+  intent: ReplyIntent;
+  reply: string;
+  change?: ProposalChange | null;
+}
+
+function readChange(raw: unknown): ProposalChange | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { add?: unknown; color?: unknown };
+  const add = Array.isArray(r.add) ? [...new Set(r.add.filter((a): a is LightArea => (LIGHT_AREAS as string[]).includes(String(a))))] : [];
+  const color = typeof r.color === "string" && r.color.trim() && r.color.trim().length <= 30 ? r.color.trim().toLowerCase() : null;
+  return add.length || color ? { add, color } : null;
+}
+
+export function readReply(raw: string): DraftedReply | null {
   const match = raw.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
-    const parsed = JSON.parse(match[0]) as { intent?: string; reply?: string };
+    const parsed = JSON.parse(match[0]) as { intent?: string; reply?: string; change?: unknown };
     const intent = (REPLY_INTENTS as readonly string[]).includes(parsed.intent ?? "") ? (parsed.intent as ReplyIntent) : "other";
-    return { intent, reply: cleanWords((parsed.reply ?? "").trim()) };
+    return { intent, reply: cleanWords((parsed.reply ?? "").trim()), change: readChange(parsed.change) };
   } catch {
     return null;
   }
 }
 
 /** When the drafter can't run: the one answer we can give without it. */
-export function fallbackReply(firstName: string | null, negative: boolean): { intent: ReplyIntent; reply: string } | null {
+export function fallbackReply(firstName: string | null, negative: boolean): DraftedReply | null {
   if (!negative) return null;
   return { intent: "decline", reply: `No problem at all${firstName ? `, ${firstName}` : ""}. Just so I know, was it the price, or what was included?` };
 }
@@ -659,8 +707,10 @@ export function houseSizeFromLot(lot: { ring: LngLatPt[]; footprint: LngLatPt[] 
   const across = pts.map((p) => (p[0] - cx) * vx + (p[1] - cy) * vy);
   const widthM = Math.max(...across) - Math.min(...across);
   const frontFeet = Math.round(widthM * 3.28084);
+  const along = pts.map((p) => (p[0] - cx) * ux + (p[1] - cy) * uy);
+  const depthFeet = Math.round((Math.max(...along) - Math.min(...along)) * 3.28084);
   const twoStory = Boolean(lot.structureSqft && areaSqft > 0 && lot.structureSqft / areaSqft >= 1.3);
-  return { frontFeet: frontFeet > 10 ? frontFeet : null, twoStory, acres };
+  return { frontFeet: frontFeet > 10 ? frontFeet : null, twoStory, acres, depthFeet: depthFeet > 10 ? depthFeet : null };
 }
 
 /** A round dot, as the proposal map's zones are drawn: Jordan, Nov 30: "just put a dot that says zone 1". */

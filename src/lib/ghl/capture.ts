@@ -10,6 +10,7 @@ import { recordConsent } from "@/lib/data/client-messaging";
 import type { InboundMessage } from "@/lib/ghl/inbox";
 import { isNegativeReply, readApproverReply } from "@/lib/lead-quote";
 import { handleApproverText, handleNegativeReply, quoteLead } from "@/lib/data/lead-quote";
+import { ticketPersonKey } from "@/lib/message-tickets";
 import { handleAdLeadReply } from "@/lib/data/ad-lead-autopilot";
 
 /**
@@ -142,6 +143,25 @@ async function recentlyAnnounced(admin: Db, organizationId: string, m: InboundMe
   return Boolean(quotes?.length);
 }
 
+async function openOrJoinTicket(admin: Db, organizationId: string, m: InboundMessage, customerId: string | null): Promise<string | null> {
+  const personKey = ticketPersonKey(m);
+  if (!personKey) return null;
+  const { data, error } = await admin.rpc("touch_message_ticket", {
+    p_org: organizationId,
+    p_person_key: personKey,
+    p_contact_id: m.contactId ?? null,
+    p_phone: m.phone ?? null,
+    p_email: m.email ?? null,
+    p_name: m.name ?? null,
+    p_customer_id: customerId,
+    p_body: m.body,
+    p_channel: m.channel,
+    p_at: m.receivedAt,
+  });
+  if (error) throw new Error(error.message);
+  return (data as string | null) ?? null;
+}
+
 /** A person writing several texts in a row is announced once in this long. */
 const ANNOUNCE_QUIET_MINUTES = 60;
 
@@ -219,6 +239,14 @@ export async function captureInbound(
   const rowId = (claimed?.[0] as { id: string } | undefined)?.id;
   if (!rowId) return { stored: false, duplicate: true, customerId: customer?.id ?? null, jobId: null, alerted: 0 };
 
+  // A ticket for this person (Jordan, Nov 28): opened on their first
+  // message, and every later message joins it until someone closes it.
+  // Never allowed to stop the message being filed and announced.
+  const ticketId = await openOrJoinTicket(admin, organizationId, message, customer?.id ?? null).catch((error) => {
+    log.error("ticket.touch-failed", error);
+    return null;
+  });
+
   const who = message.name || customer?.name || (message.phone ? maskPhone(message.phone) : null) || "Someone";
   const intent = inboundIntent(message.body);
 
@@ -276,7 +304,13 @@ export async function captureInbound(
 
   await admin
     .from("ghl_inbound_messages")
-    .update({ job_id: jobId, job_message_id: jobMessageId, alerted_at: quiet ? null : new Date().toISOString() })
+    .update({
+      job_id: jobId,
+      job_message_id: jobMessageId,
+      // Only when a ticket was made, so this still works before the tickets SQL is run.
+      ...(ticketId ? { ticket_id: ticketId } : {}),
+      alerted_at: quiet ? null : new Date().toISOString(),
+    })
     .eq("id", rowId);
 
   // A new lead writing in, a client asking for new work, or a lead with a

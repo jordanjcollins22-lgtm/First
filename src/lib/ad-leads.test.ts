@@ -4,7 +4,6 @@ import {
   askAddressMessage,
   cleanupHours,
   currentDeal,
-  declineAreaMessage,
   e164,
   grossMargin,
   houseSizeFromLot,
@@ -19,6 +18,9 @@ import {
   rooflineFeet,
   seasonalGreeting,
   townOf,
+  bulbWords,
+  sidesFeet,
+  replySystemPrompt,
 } from "@/lib/ad-leads";
 
 const debbie = {
@@ -137,10 +139,8 @@ describe("messages", () => {
     expect(m.text).not.toContain("this is Jace");
   });
 
-  it("asks for the address before any price, and declines outside Harford", () => {
+  it("asks for the address before any price", () => {
     expect(askAddressMessage({ firstName: "Ann", isNew: true, now, wants }).text).toContain("What's the street address");
-    const no = declineAreaMessage({ firstName: "Ruth", isNew: true, now, wants, town: "Perry Hall" });
-    expect(no.text).toContain("We only work in Harford County, so Perry Hall is just outside our area");
   });
 
   it("moves the deadline on after Cyber Monday", () => {
@@ -160,7 +160,7 @@ describe("messages", () => {
   });
 
   it("reads the drafter's answer and never lets weed through", () => {
-    expect(readReply('{"intent":"question","reply":"Yes, we clear weeds too"}')).toEqual({ intent: "question", reply: "Yes, we clear overgrowth too" });
+    expect(readReply('{"intent":"question","reply":"Yes, we clear weeds too"}')).toEqual({ intent: "question", reply: "Yes, we clear overgrowth too", change: null });
     expect(readReply("nope")).toBeNull();
   });
 });
@@ -180,5 +180,27 @@ describe("lit-up and photo messages (Dec 7)", () => {
     const m = askPhotoMessage({ firstName: "Karen", isNew: true, now, wants, street: "1413 Eagle Ridge Run" });
     expect(m.text).toContain("Could you text us a photo of the front of your house?");
     expect(m.emailBody).toContain("Could you send us a photo");
+  });
+});
+
+describe("reply changes to the proposal (Dec 7)", () => {
+  it("reads an add and a color from the draft", () => {
+    const r = readReply('{"intent":"question","reply":"Done, updated.","change":{"add":["sides","nonsense"],"color":"Blue"}}')!;
+    expect(r.change).toEqual({ add: ["sides"], color: "blue" });
+    expect(readReply('{"intent":"question","reply":"Hi","change":null}')!.change).toBeNull();
+  });
+  it("prices the sides of the house and writes the color into the scope", () => {
+    const house = { frontFeet: 52, twoStory: false, acres: 0.24, depthFeet: 30 };
+    const front = priceLead({ kind: "lights", lights: ["roofline"], cleanup: [], other: false, phrase: "" }, house, "x", false)!;
+    const both = priceLead({ kind: "lights", lights: ["roofline", "sides"], cleanup: [], other: false, phrase: "", color: "blue" }, house, "x", false)!;
+    expect(sidesFeet(house)).toBe(63);
+    expect(both.totalCents).toBeGreaterThan(front.totalCents);
+    expect(both.areas.map((a) => a.key)).toEqual(["roofline", "sides"]);
+    expect(both.areas[1].scopeText).toMatch(/^Blue Christmas lights/);
+    expect(bulbWords(null)).toBe("Warm white");
+  });
+  it("keeps the storage rule at $75 a year", () => {
+    expect(replySystemPrompt()).toMatch(/storage is \$75 a year/);
+    expect(replySystemPrompt()).not.toMatch(/first week of December/);
   });
 });
