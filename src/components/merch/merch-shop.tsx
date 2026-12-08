@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { quoteMerch, startMerchCheckout, type MerchQuote } from "@/lib/actions/merch-actions";
-import type { MerchItem, MerchLine, VendorMerch } from "@/lib/merch";
+import type { IRON_ON, MerchItem, MerchLine, VendorMerch } from "@/lib/merch";
 
 /**
  * Pick, price, pay. The price shown is Printful's quote for this exact order,
@@ -16,12 +16,14 @@ import type { MerchItem, MerchLine, VendorMerch } from "@/lib/merch";
 export function MerchShop({
   items,
   vendorItems,
+  ironOn,
   ready,
   paid,
   focus,
 }: {
   items: MerchItem[];
   vendorItems: VendorMerch[];
+  ironOn: typeof IRON_ON;
   ready: boolean;
   paid: boolean;
   focus: string | null;
@@ -30,7 +32,7 @@ export function MerchShop({
     Object.fromEntries(items.map((i) => [i.id, i.id === focus ? 1 : 0]))
   );
   const [size, setSize] = useState<Record<string, string>>(() =>
-    Object.fromEntries(items.map((i) => [i.id, i.sizes.length === 1 ? i.sizes[0] : "L"]))
+    Object.fromEntries(items.map((i) => [i.id, i.sizes.length === 1 ? i.sizes[0] : i.sizes.includes("L") ? "L" : i.sizes[0]]))
   );
   const [recipient, setRecipient] = useState({
     name: "",
@@ -73,8 +75,9 @@ export function MerchShop({
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">JS Landscaping merch</h1>
         <p className="text-sm text-muted-foreground">
-          Printed and shipped by Printful. You pay exactly what Printful charges, shipping and tax included, plus a $1
-          order fee.
+          The all-over designs below are the ones we can&apos;t make ourselves, so Printful prints and ships them. You
+          pay exactly what Printful charges, shipping and tax included, plus a $1 order fee. The simple logo shirts are
+          made in-house: their iron-on sheets are at the bottom.
         </p>
       </header>
 
@@ -162,6 +165,38 @@ export function MerchShop({
         )}
       </div>
 
+      <section className="space-y-3 pt-4">
+        <header className="space-y-1">
+          <h2 className="text-xl font-semibold">Make in-house: logo shirts</h2>
+          <p className="text-sm text-muted-foreground">
+            Black hoodie or tee, white chest logo, logo, name and phone on the back. Print these sheets on iron-on
+            transfer paper. For dark-fabric paper (black shirts) print the plain sheet as is and trim close to the
+            edge. For light-fabric paper use the mirrored sheet, because it is ironed face down.
+          </p>
+        </header>
+        <div className="grid grid-cols-2 gap-2">
+          {ironOn.mockups.map((src) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={src} src={src} alt="In-house logo shirt" className="w-full rounded-md bg-muted object-contain" />
+          ))}
+        </div>
+        {ironOn.sheets.map((sheet) => (
+          <div key={sheet.file} className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">{sheet.label}</span>
+            <Button asChild size="sm">
+              <a href={sheet.file} target="_blank" rel="noopener noreferrer" download>
+                Sheet (dark-fabric paper)
+              </a>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href={sheet.mirrored} target="_blank" rel="noopener noreferrer" download>
+                Mirrored (light-fabric paper)
+              </a>
+            </Button>
+          </div>
+        ))}
+      </section>
+
       <section className="space-y-4 pt-4">
         <header className="space-y-1">
           <h2 className="text-xl font-semibold">More designs</h2>
@@ -242,9 +277,16 @@ function ItemCard({
         <p className="text-sm text-muted-foreground">{item.blurb}</p>
         <p className="text-xs text-muted-foreground">{item.productName}</p>
         <p className="flex flex-wrap gap-3 pt-1 text-xs">
-          {item.prints.map((p) => (
+          {(item.allOver
+            ? [
+                { label: "front", file: item.allOver.front },
+                { label: "back", file: item.allOver.back },
+                { label: "sleeves & hood pattern", file: item.allOver.pattern },
+              ]
+            : item.prints.map((p) => ({ label: p.placement.replace("embroidery_", ""), file: p.file }))
+          ).map((p) => (
             <a key={p.file} href={p.file} target="_blank" rel="noopener noreferrer" download className="underline">
-              Print file: {p.placement.replace("embroidery_", "")}
+              Print file: {p.label}
             </a>
           ))}
         </p>
