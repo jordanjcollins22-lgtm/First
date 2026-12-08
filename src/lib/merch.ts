@@ -62,7 +62,7 @@ export interface MerchItem {
  * Printful caches print files by URL, so a redrawn design needs a new URL.
  * Bump this (and MOCKUP_VERSION in the mockup route) whenever the art changes.
  */
-export const ART_VERSION = 4;
+export const ART_VERSION = 5;
 
 const aop = (design: string): AllOverPrint => ({
   front: `/merch/aop/${design}-front.jpg?v=${ART_VERSION}`,
