@@ -7,6 +7,7 @@ import { searchRecentConversations } from "@/lib/ghl/client";
 import { parseConversation } from "@/lib/ghl/inbox";
 import { staffContacts } from "@/lib/data/auto-reply";
 import { leadStage } from "@/lib/auto-reply";
+import { recentlyPaidCustomerIds } from "@/lib/data/paid-clients";
 
 /**
  * Everything that needs doing, on one page (Jordan, Dec 7: "we really don't
@@ -166,6 +167,8 @@ export async function loadTodo(organizationId: string, now = new Date()): Promis
   for (const r of (stepRows ?? []) as { job_id: string; step: string }[]) stepsOf.set(r.job_id, [...(stepsOf.get(r.job_id) ?? []), r.step]);
   const estOf = new Map(((estRows ?? []) as { job_id: string; total_cents: number | null; deposit_cents: number | null; paid_at: string | null }[]).map((e) => [e.job_id, e]));
 
+  const paidCustomers = await recentlyPaidCustomerIds(db as unknown as SupabaseClient, organizationId, now).catch(() => new Set<string>());
+
   for (const j of jobs) {
     if (j.status === "estimating") {
       const booked = j.evaluation_date && Date.parse(j.evaluation_date) > now.getTime() - DAY;
@@ -203,7 +206,9 @@ export async function loadTodo(organizationId: string, now = new Date()): Promis
       });
     } else if (j.status === "quoted") {
       const p = latestProp.get(j.id);
-      if (!p?.sent_at || p.responded_at) continue;
+      if (!p?.sent_at || p.responded_at || p.paid_at) continue;
+      // Paid or accepted on another proposal: not a lead to chase (Dec 8).
+      if (j.properties?.customers?.id && paidCustomers.has(j.properties.customers.id)) continue;
       const days = (now.getTime() - Date.parse(p.sent_at)) / DAY;
       if (days < 2) continue;
       lists.quoted.push({
