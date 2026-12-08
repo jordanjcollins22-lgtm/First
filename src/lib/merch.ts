@@ -62,7 +62,7 @@ export interface MerchItem {
  * Printful caches print files by URL, so a redrawn design needs a new URL.
  * Bump this (and MOCKUP_VERSION in the mockup route) whenever the art changes.
  */
-export const ART_VERSION = 5;
+export const ART_VERSION = 6;
 
 const aop = (design: string): AllOverPrint => ({
   front: `/merch/aop/${design}-front.jpg?v=${ART_VERSION}`,
@@ -101,28 +101,28 @@ export const MERCH_DESIGNS: MerchDesign[] = [
     key: "lights",
     file: "holiday-lights",
     name: "Holiday Lights",
-    blurb: "Night-blue, covered in glowing C9 light strings.",
+    blurb: "A real photo of glowing colored string lights on a dark background.",
     why: "Seasonal designs sell on timing. Good for the lights crew and for gifting in December.",
   },
   {
     key: "leaves",
     file: "fall-leaf-camo",
-    name: "Fall Leaf Camo",
-    blurb: "Oak and maple leaves in fall colors.",
+    name: "Fall Leaves",
+    blurb: "A real photo of fallen maple leaves, edge to edge.",
     why: "Camo-style prints are big with outdoor and trade crowds; this ties it to our leaf season.",
   },
   {
     key: "snow",
     file: "snow-salt",
     name: "Snow & Salt",
-    blurb: "Icy blue snowflakes on navy.",
+    blurb: "A real close-up photo of snowflakes.",
     why: "Winter crew look that advertises snow and salting while we're out in storms.",
   },
   {
     key: "stripes",
     file: "mowing-stripes",
     name: "Mowing Stripes",
-    blurb: "Fresh-cut lawn stripes, edge to edge.",
+    blurb: "A real photo of thick lawn with fresh-cut mowing stripes.",
     why: "Simple and instantly reads 'lawn care'. Minimal designs are one of the steadiest sellers.",
   },
   {
@@ -143,7 +143,7 @@ export const MERCH_DESIGNS: MerchDesign[] = [
     key: "botanical",
     file: "botanical-night",
     name: "Botanical Night",
-    blurb: "Dark leaves and small flowers on black.",
+    blurb: "A real photo of dark green leaves.",
     why: "Printful's own trend list calls out florals on black for all-over prints; the plantings side of the business.",
   },
   {
