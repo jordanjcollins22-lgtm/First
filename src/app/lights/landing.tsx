@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { CheckCircle2, ChevronDown, Loader2 } from "lucide-react";
 
 import { sendLightsSignup } from "@/lib/actions/partner-lights-actions";
+import { lightsSourceFor, reportLightsConversion } from "@/lib/google-ads";
 
 const field =
   "w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-[#0d4f5b] focus:ring-2 focus:ring-[#0d4f5b]/20";
@@ -16,7 +17,7 @@ const field =
 const OBJECTIONS: { q: string; a: string }[] = [
   {
     q: "How much will it cost?",
-    a: "Roofline lights start at $450, and most houses land between $600 and $1,300. Your exact price comes with your free picture. Book the same day you get it and take 10% off.",
+    a: "Roofline lights start at $450, and most houses land between $450 and $900. Your exact price comes with your free picture. Book the same day you get it and take 10% off.",
   },
   {
     q: "Will it hurt my roof or gutters?",
@@ -38,7 +39,9 @@ const OBJECTIONS: { q: string; a: string }[] = [
  * the live Facebook ad ("Christmas lights hung for you, from $450").
  */
 export function LightsLanding({ partner }: { partner: string }) {
-  const test = useSearchParams().get("test") === "1";
+  const params = useSearchParams();
+  const test = params.get("test") === "1";
+  const source = lightsSourceFor(partner, params);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -52,10 +55,12 @@ export function LightsLanding({ partner }: { partner: string }) {
     e.preventDefault();
     setSending(true);
     setError(null);
-    const result = await sendLightsSignup({ partner, name, phone, email, address, website, test });
+    const result = await sendLightsSignup({ partner: source, name, phone, email, address, website, test });
     setSending(false);
-    if (result.ok) setDone(true);
-    else setError(result.error);
+    if (result.ok) {
+      setDone(true);
+      if (!test) reportLightsConversion();
+    } else setError(result.error);
   }
 
   return (
