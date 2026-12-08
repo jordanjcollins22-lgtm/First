@@ -18,6 +18,7 @@ import { fbcFromClickId, metaEndpoint, metaEvent, type MetaEventInput } from "@/
 import { dayLabel, isOpenDay, MOW_DAYS_AHEAD, openMowDays, type MowDay } from "@/lib/mow-days";
 import { paidAlert, requestAlert } from "@/lib/mow-messages";
 import { dateKeyIn } from "@/lib/time-zone";
+import { insideServiceArea } from "@/lib/service-area";
 
 /**
  * The quick mow page: an address, a price, a card. Bought by somebody with
@@ -168,7 +169,7 @@ export type AreaCheck =
 
 /**
  * Whether we mow at an address: it is in our area when Harford County has a
- * lot there. Nothing is saved; this is the first thing anybody does on the
+ * lot there, or it is near enough to Harford (see service-area.ts). Nothing is saved; this is the first thing anybody does on the
  * page, before they have told us who they are. When the county's map can't
  * be reached the answer is "don't know", and they are let through rather
  * than turned away over somebody else's outage.
@@ -191,6 +192,8 @@ export async function checkServiceArea(input: {
     } catch {
       inArea = null;
     }
+    // Outside Harford the county map has no lot, but we still work nearby (Jordan, Dec 8).
+    if (inArea !== true && insideServiceArea(placed.lat, placed.lng)) inArea = true;
     // Counted for the funnel scoreboard: whether it was in the area and which link brought them, nothing else.
     const { admin, org } = await business(input.orgSlug ?? null);
     if (org) {

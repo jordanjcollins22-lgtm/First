@@ -9,6 +9,7 @@ import { normalizeBaseUrl } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
 import { insideHarford } from "@/lib/harford-shape";
+import { milesFromBelAir, serviceZone, SERVICE_RADIUS_MILES } from "@/lib/service-area";
 import { fetchLotFromCounty, LOT_VERSION } from "@/lib/data/lot-map";
 import { layoutLot, type LotData } from "@/lib/lot-map";
 import { drawStaticPicture } from "@/lib/data/imagery";
@@ -32,7 +33,6 @@ import {
   askAddressMessage,
   askPhotoMessage,
   currentDeal,
-  declineAreaMessage,
   dotPoints,
   fallbackReply,
   holdingMessage,
@@ -504,12 +504,18 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
     const inHarford = insideHarford(place.lat, place.lng);
     await note(db, id, { address, lat: place.lat, lng: place.lng, in_harford: inHarford });
 
+    // Outside Harford we still do the work (Jordan, Dec 8): nobody gets an
+    // automatic no. There's no county map outside Harford to size the house
+    // from, so Jace prices these by hand (plus any travel charge), and past
+    // the radius he decides whether to take it.
     if (!inHarford) {
-      const msg = declineAreaMessage({ ...base, wants, town: townOf(address) });
-      const sent = await deliver(contactId, msg, Boolean(lead.email));
-      await note(db, id, { status: "declined_area", sms_sent: sent.sms, email_sent: sent.email, first_message: msg.text }, "Outside Harford: polite no sent");
-      await alertTeam(`AD LEAD outside Harford: ${who}, ${address} (${wants.phrase}). Sent the polite "we only work in Harford County" note by ${channels(sent)}.`);
-      return { ok: true, id, status: "declined_area" };
+      const zone = serviceZone(place.lat, place.lng);
+      const miles = Math.round(milesFromBelAir(place.lat, place.lng));
+      const why =
+        zone === "nearby"
+          ? `Outside Harford (${townOf(address) ?? "nearby"}, about ${miles} miles from Bel Air) but in our area. No county map there, so price it by hand from the aerial and add the travel charge.`
+          : `About ${miles} miles from Bel Air, past our usual ${SERVICE_RADIUS_MILES}-mile area. Decide whether to take it before you price it.`;
+      return await needsHuman(db, id, contactId, lead, wants, base, address, why);
     }
 
     if (wants.kind === "other") return await needsHuman(db, id, contactId, lead, wants, base, address, "Not lights or a cleanup.");

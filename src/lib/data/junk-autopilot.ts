@@ -7,13 +7,13 @@ import { log } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
 import { insideHarford } from "@/lib/harford-shape";
+import { insideServiceArea, milesFromBelAir, SERVICE_RADIUS_MILES } from "@/lib/service-area";
 import { last10Digits } from "@/lib/sms";
 import { upsertLeadContact } from "@/lib/ghl/client";
 import { firstNameOf, streetOfAddress, townOf } from "@/lib/ad-leads";
 import { JS_ORG_ID, alertTeam, appBase, channels, deliver, knownBefore, note, type SendResult } from "@/lib/data/ad-lead-autopilot";
 import {
   junkBrief,
-  junkDeclineAreaMessage,
   junkHoldingMessage,
   junkProposalMessage,
   junkSystemPrompt,
@@ -311,11 +311,16 @@ export async function handleJunkRequest(input: JunkRequestInput): Promise<JunkRe
     const inHarford = insideHarford(place.lat, place.lng);
     await note(db, id, { address, lat: place.lat, lng: place.lng, in_harford: inHarford });
 
-    if (!inHarford) {
-      const sent = await send(junkDeclineAreaMessage({ ...base, town: townOf(address) }));
-      await note(db, id, { status: "declined_area", sms_sent: sent.sms, email_sent: sent.email }, "Outside Harford: polite no sent");
-      if (!test) await alertTeam(`JUNK REMOVAL lead outside Harford: ${input.name}, ${address}. Sent the polite "we only work in Harford County" note by ${channels(sent)}.`);
-      return { ok: true, status: "declined_area" };
+    // We work outside Harford too (Jordan, Dec 8). Junk is priced from the
+    // photos, so anywhere in our area goes through as normal; past the
+    // radius Jace decides instead of the code saying no.
+    if (!insideServiceArea(place.lat, place.lng)) {
+      const miles = Math.round(milesFromBelAir(place.lat, place.lng));
+      const sent = await send(junkHoldingMessage(base));
+      await note(db, id, { status: "needs_human", sms_sent: sent.sms, email_sent: sent.email }, `About ${miles} miles from Bel Air: Jace decides`);
+      if (!test)
+        await alertTeam(`JUNK REMOVAL lead far away: ${input.name}, ${address}, ${input.phone}, about ${miles} miles from Bel Air (past our usual ${SERVICE_RADIUS_MILES}). They want: ${input.what.slice(0, 200)}. I told them their price is coming shortly (by ${channels(sent)}). Decide whether to take it and price it by hand.`);
+      return { ok: true, status: "needs_human" };
     }
 
     let reading: JunkReading | null = null;
