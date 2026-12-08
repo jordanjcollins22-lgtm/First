@@ -15,9 +15,12 @@ describe("who we drive to", () => {
     expect(modeForAddress(ABINGDON.lat, ABINGDON.lng).mode).toBe("in_person");
   });
 
-  it("does everywhere outside the county over a screen, even next door", () => {
-    expect(modeForAddress(TOWSON.lat, TOWSON.lng).mode).toBe("digital");
-    expect(modeForAddress(PERRY_HALL.lat, PERRY_HALL.lng).mode).toBe("digital");
+  it("goes out to the nearby area too (Jordan, Dec 8)", () => {
+    expect(modeForAddress(TOWSON.lat, TOWSON.lng).mode).toBe("in_person");
+    expect(modeForAddress(PERRY_HALL.lat, PERRY_HALL.lng).mode).toBe("in_person");
+  });
+
+  it("does far-away places over a screen", () => {
     expect(modeForAddress(PHILADELPHIA.lat, PHILADELPHIA.lng).mode).toBe("digital");
     expect(modeForAddress(DENVER.lat, DENVER.lng).mode).toBe("digital");
   });
@@ -31,7 +34,7 @@ describe("who we drive to", () => {
 
 describe("what each side is told", () => {
   it("tells the office why", () => {
-    expect(modeForAddress(PHILADELPHIA.lat, PHILADELPHIA.lng).why).toContain("Outside Harford");
+    expect(modeForAddress(PHILADELPHIA.lat, PHILADELPHIA.lng).why).toContain("Outside our driving area");
     expect(modeForAddress(BEL_AIR.lat, BEL_AIR.lng).why).toContain("Harford");
   });
 

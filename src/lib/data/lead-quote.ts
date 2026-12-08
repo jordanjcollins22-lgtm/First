@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { env, isAnthropicConfigured } from "@/lib/env";
+import { askGeminiJson, isGeminiConfigured } from "@/lib/gemini-text";
 import { log } from "@/lib/log";
 import { normalizeBaseUrl } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -161,7 +162,30 @@ function leadBrief(f: LeadFacts, kind: string | null): string {
   ].join("\n");
 }
 
+/** Their photos as inline pictures for Gemini; ones that won't download are skipped. */
+async function inlinePhotos(urls: string[]): Promise<{ data: string; mimeType: string }[]> {
+  const out: { data: string; mimeType: string }[] = [];
+  for (const url of urls.slice(0, 4)) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      const mimeType = (res.headers.get("content-type") ?? "").split(";")[0].trim();
+      if (!res.ok || !mimeType.startsWith("image/")) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 7_000_000) continue;
+      out.push({ data: buf.toString("base64"), mimeType });
+    } catch {
+      // Skip it and price from the words.
+    }
+  }
+  return out;
+}
+
+/** Gemini first (Jordan, Dec 7: the Anthropic API credit is out); Claude only when Gemini isn't set up. */
 async function askModel(system: string, brief: string, photos: string[]): Promise<string> {
+  if (isGeminiConfigured()) {
+    const images = await inlinePhotos(photos);
+    return askGeminiJson(system, brief, { images, maxOutputTokens: 4000, timeoutMs: 40_000 });
+  }
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
   const run = async (withPhotos: boolean) => {
     const content: Anthropic.ContentBlockParam[] = [{ type: "text", text: brief }];
@@ -225,7 +249,7 @@ export async function quoteLead(input: {
    */
   onlyIfNew?: boolean;
 }): Promise<QuoteResult> {
-  if (!isAnthropicConfigured) return { ok: false, error: "ANTHROPIC_API_KEY is not set." };
+  if (!isGeminiConfigured() && !isAnthropicConfigured) return { ok: false, error: "No AI key set (GEMINI_API_KEY or ANTHROPIC_API_KEY)." };
   if (!env.ghlApiKey || !env.ghlLocationId) return { ok: false, error: "GHL_API_KEY / GHL_LOCATION_ID are not set." };
   const admin = createAdminClient();
   const db = admin as unknown as Db;

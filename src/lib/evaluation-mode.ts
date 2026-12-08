@@ -21,6 +21,7 @@
 
 import { claimsHarford } from "@/lib/address-quality";
 import { insideHarford } from "@/lib/harford-shape";
+import { insideServiceArea } from "@/lib/service-area";
 
 export type EvaluationMode = "in_person" | "digital";
 
@@ -34,7 +35,7 @@ export interface ModeDecision {
 
 const VISIT = "One of our evaluators will come out to you.";
 const VIDEO =
-  "You're outside Harford County, our driving area, so this one is a video walkthrough. " +
+  "You're outside our driving area, so this one is a video walkthrough. " +
   "Same evaluator, same quote. You show us round on a call instead of us turning up.";
 
 /** Which kind of evaluation an address gets. */
@@ -42,9 +43,11 @@ export function modeForAddress(lat: number | null, lng: number | null, address?:
   const placed = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
 
   if (placed) {
-    return insideHarford(lat, lng)
-      ? { mode: "in_person", why: "Harford County.", says: VISIT }
-      : { mode: "digital", why: "Outside Harford County.", says: VIDEO };
+    // We drive to Harford and the nearby area (Jordan, Dec 8).
+    if (insideHarford(lat, lng)) return { mode: "in_person", why: "Harford County.", says: VISIT };
+    return insideServiceArea(lat, lng)
+      ? { mode: "in_person", why: "Near Harford County, inside our area.", says: VISIT }
+      : { mode: "digital", why: "Outside our driving area.", says: VIDEO };
   }
 
   if (claimsHarford(address)) {

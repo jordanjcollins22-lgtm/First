@@ -221,9 +221,3 @@ export function junkHoldingMessage(input: JunkMessageInput): JunkOutgoing {
   return asEmail(text, "Your junk removal price");
 }
 
-/** Outside Harford County: a polite no. */
-export function junkDeclineAreaMessage(input: JunkMessageInput & { town: string | null }): JunkOutgoing {
-  const where = input.town ? `${input.town} is just outside our area` : "your address is just outside our area";
-  const text = [hello(input), `Thanks for reaching out about junk removal. We only work in Harford County, so ${where}. Sorry we can't help this time!`].join("\n\n");
-  return asEmail(text, "Thanks for reaching out");
-}

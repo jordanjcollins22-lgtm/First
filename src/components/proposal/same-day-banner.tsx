@@ -10,7 +10,7 @@ const money = (cents: number) =>
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Hours, minutes and seconds left, or null before the clock starts in the browser. */
-function useLeft(ends: number): { h: number; m: number; s: number; over: boolean } | null {
+export function useLeft(ends: number): { h: number; m: number; s: number; over: boolean } | null {
   // Rendered on the server first, so the first paint holds no ticking value
   // that would not match: the clock starts once the page is in the browser.
   const [now, setNow] = useState<number | null>(null);
