@@ -235,6 +235,22 @@ export function MerchShop({
   );
 }
 
+/**
+ * Printful renders only a few mockups a minute, so the cards ask one at a time
+ * instead of all at once. Once rendered they are saved and come back instantly.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+function mockupQueue(id: string): Promise<string[]> {
+  const next = queue.then(() =>
+    fetch(`/merch/mockup?item=${encodeURIComponent(id)}`)
+      .then((r) => r.json())
+      .then((j: { urls?: string[] }) => j.urls ?? [])
+      .catch(() => [] as string[])
+  );
+  queue = next;
+  return next;
+}
+
 function ItemCard({
   item,
   quantity,
@@ -251,10 +267,7 @@ function ItemCard({
   const [photos, setPhotos] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    fetch(`/merch/mockup?item=${item.id}`)
-      .then((r) => r.json())
-      .then((j: { urls?: string[] }) => live && setPhotos(j.urls ?? []))
-      .catch(() => {});
+    mockupQueue(item.id).then((urls) => live && setPhotos(urls));
     return () => {
       live = false;
     };
@@ -270,7 +283,7 @@ function ItemCard({
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        {photos.length ? "Printful's mockup of this exact print." : "Preview. Printful's own mockup appears here once connected."}
+        {photos.length ? "Printful's photo mockup of this exact print." : "Drawing of the design. Printful's photo mockup loads here."}
       </p>
       <div>
         <h2 className="font-semibold">{item.name}</h2>

@@ -1,33 +1,50 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { isPrintfulConfigured } from "@/lib/env";
+import { isPrintfulConfigured, isSupabaseAdminConfigured } from "@/lib/env";
 import { merchItem } from "@/lib/merch";
 import { generateMockups } from "@/lib/printful";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * Printful's own mockups of an item with our print files on it.
+ * Printful's own photo-real mockups of an item with our print files on it.
  *
- * Kept per server instance for a day, because each one is a task Printful
- * renders and rate-limits. The page falls back to our own mockup when this
- * returns nothing.
+ * Printful renders each one as a task and allows only a few a minute, and its
+ * result links are temporary. So the first time an item is asked for, the
+ * mockups are rendered once, copied into our public storage, and every later
+ * visit is served from there. Bump MOCKUP_VERSION when a design changes.
  */
-const cache = new Map<string, { at: number; urls: string[] }>();
-const DAY = 86_400_000;
+const MOCKUP_VERSION = "v1";
+const BUCKET = "flyer-ads";
+const folder = (id: string) => `merch-mockups/${MOCKUP_VERSION}/${id}`;
+
+export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get("item") ?? "";
   const item = merchItem(id);
-  if (!item || !isPrintfulConfigured) return NextResponse.json({ urls: [] });
+  if (!item || !isPrintfulConfigured || !isSupabaseAdminConfigured) return NextResponse.json({ urls: [] });
 
-  const hit = cache.get(item.id);
-  if (hit && Date.now() - hit.at < DAY) return NextResponse.json({ urls: hit.urls });
+  const admin = createAdminClient();
+  const storage = admin.storage.from(BUCKET);
+  const publicUrl = (path: string) => storage.getPublicUrl(path).data.publicUrl;
+
+  const { data: existing } = await storage.list(folder(item.id));
+  const saved = (existing ?? []).filter((f) => f.name.endsWith(".jpg")).map((f) => `${folder(item.id)}/${f.name}`);
+  if (saved.length) return NextResponse.json({ urls: saved.sort().map(publicUrl) });
 
   try {
     const urls = (await generateMockups(item.id, request.nextUrl.origin)).filter((u) => u.startsWith("https://"));
-    cache.set(item.id, { at: Date.now(), urls });
-    return NextResponse.json({ urls });
+    const out: string[] = [];
+    for (const [i, url] of urls.slice(0, 4).entries()) {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const path = `${folder(item.id)}/${i}.jpg`;
+      const { error } = await storage.upload(path, await res.arrayBuffer(), { contentType: "image/jpeg", upsert: true });
+      out.push(error ? url : publicUrl(path));
+    }
+    return NextResponse.json({ urls: out });
   } catch (err) {
     console.error("merch mockup failed:", err);
-    return NextResponse.json({ urls: [] });
+    return NextResponse.json({ urls: [], error: err instanceof Error ? err.message : "failed" });
   }
 }

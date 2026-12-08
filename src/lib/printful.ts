@@ -118,6 +118,21 @@ export function coverPosition(img: { width: number; height: number }, area: { wi
   };
 }
 
+/** Scale an image to fit inside an area, centred, nothing cropped. */
+export function containPosition(img: { width: number; height: number }, area: { width: number; height: number }) {
+  const scale = Math.min(area.width / img.width, area.height / img.height);
+  const width = Math.round(img.width * scale);
+  const height = Math.round(img.height * scale);
+  return {
+    area_width: area.width,
+    area_height: area.height,
+    width,
+    height,
+    top: Math.round((area.height - height) / 2),
+    left: Math.round((area.width - width) / 2),
+  };
+}
+
 /**
  * Every panel of an all-over print gets a file: the composed front and back
  * art where the placement is the front or back, the pattern everywhere else
@@ -133,13 +148,14 @@ async function allOverFiles(item: MerchItem, variantIdValue: number, baseUrl: st
     .filter((placement) => !/label|mockup/i.test(placement))
     .map((placement) => {
       const file = /^front$/i.test(placement) ? aop.front : /^back$/i.test(placement) ? aop.back : aop.pattern;
-      const pf = sizes.get(forVariant?.placements?.[placement] ?? -1);
+      const pf =
+        sizes.get(forVariant?.placements?.[placement] ?? -1) ??
+        sizes.get(info.variant_printfiles.map((v) => v.placements?.[placement]).find((x) => x !== undefined) ?? -1) ??
+        info.printfiles[0];
       return {
         type: placement,
         url: new URL(file, baseUrl).toString(),
-        ...(pf
-          ? { position: { ...coverPosition(aop, pf), limit_to_print_area: true } }
-          : {}),
+        position: { ...coverPosition(aop, pf), limit_to_print_area: true },
       };
     });
 }
@@ -230,16 +246,26 @@ export async function generateMockups(itemId: MerchLine["item"], baseUrl: string
         image_url: f.url,
         ...("position" in f && f.position ? { position: f.position } : {}),
       }))
-    : item.prints.map((p) => ({
-        placement: p.placement,
-        image_url: new URL(p.file, baseUrl).toString(),
-        ...(p.position ? { position: p.position } : {}),
-      }));
+    : await (async () => {
+        const info = await printfilesFor(await productIdFor(item));
+        const forVariant = info.variant_printfiles.find((v) => v.variant_id === id) ?? info.variant_printfiles[0];
+        const sizes = new Map(info.printfiles.map((f) => [f.printfile_id, f]));
+        return item.prints.map((p) => {
+          const pf = sizes.get(forVariant?.placements?.[p.placement] ?? -1) ?? info.printfiles[0];
+          return {
+            placement: p.placement,
+            image_url: new URL(p.file, baseUrl).toString(),
+            // The mockup generator always wants a position; a square file
+            // fits the area when we gave it none.
+            position: p.position ?? containPosition({ width: 1000, height: 1000 }, pf),
+          };
+        });
+      })();
   const task = await call<{ task_key: string }>(`/mockup-generator/create-task/${await productIdFor(item)}`, {
     method: "POST",
     body: { variant_ids: [id], format: "jpg", files },
   });
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 22; i++) {
     await new Promise((r) => setTimeout(r, 2000));
     const done = await call<{ status: string; mockups?: Array<{ mockup_url: string }>; error?: string }>(
       `/mockup-generator/task?task_key=${encodeURIComponent(task.task_key)}`
