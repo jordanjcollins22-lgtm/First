@@ -13,7 +13,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * mockups are rendered once, copied into our public storage, and every later
  * visit is served from there. Bump MOCKUP_VERSION when a design changes.
  */
-const MOCKUP_VERSION = "v4";
+const MOCKUP_VERSION = "v5";
 const BUCKET = "flyer-ads";
 const folder = (id: string) => `merch-mockups/${MOCKUP_VERSION}/${id}`;
 
