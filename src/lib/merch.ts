@@ -184,3 +184,75 @@ export function decodeLines(encoded: string): MerchLine[] {
 export function dollars(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
+
+/**
+ * The rest of the merch designs. Staples and 4imprint take no orders from
+ * other apps, so these show the design and send you to the vendor's page to
+ * upload the print file and pay there.
+ */
+export interface VendorMerch {
+  id: string;
+  name: string;
+  detail: string;
+  vendor: "Staples" | "4imprint";
+  url: string;
+  mockup: string;
+  files: Array<{ label: string; file: string }>;
+  starter: string;
+}
+
+export const VENDOR_MERCH: VendorMerch[] = [
+  {
+    id: "ornament",
+    name: "Lights ornament",
+    detail: "3 in round. Front: 'Lit by JS Landscaping 2026'. Back: QR with 'Scan to book next year' and the phone number.",
+    vendor: "Staples",
+    url: "https://www.staples.com/Custom-Ornaments/product_305962",
+    mockup: "/merch/ornament-tree.jpg",
+    files: [
+      { label: "Front", file: "/merch/04-ornament-front-3in.png" },
+      { label: "Back with QR", file: "/merch/04-ornament-back-3in.png" },
+    ],
+    starter: "25 for about $449.75",
+  },
+  {
+    id: "sign",
+    name: "Job yard sign",
+    detail: "24 x 18 in. 'Another yard by JS Landscaping', a 3 in phone number, and an 8 in QR with 'Scan for your price'.",
+    vendor: "Staples",
+    url: "https://www.staples.com/services/printing/yard-lawn-signs",
+    mockup: "/merch/yard-sign-lawn.jpg",
+    files: [{ label: "Sign (both sides)", file: "/merch/05-yard-sign-24x18in-150dpi.png" }],
+    starter: "10 for about $179.90",
+  },
+  {
+    id: "flag",
+    name: "Lights yard sign",
+    detail: "12 x 18 in. 'Lights by JS Landscaping', phone number, and a QR with 'Scan to light up yours'.",
+    vendor: "Staples",
+    url: "https://www.staples.com/services/printing/yard-lawn-signs",
+    mockup: "/merch/lights-sign-dusk.jpg",
+    files: [{ label: "Lights sign", file: "/merch/08-lights-yard-flag-12x18in-150dpi.png" }],
+    starter: "15 for about $225 (estimate)",
+  },
+  {
+    id: "scraper",
+    name: "Ice scraper",
+    detail: "10 in scraper, one-color imprint: logo, 'JS Landscaping', 'Snow & Salting', phone.",
+    vendor: "4imprint",
+    url: "https://www.4imprint.com/product/570/Ice-Scraper-10",
+    mockup: "/merch/ice-scraper-snow.jpg",
+    files: [{ label: "Handle imprint", file: "/merch/06-ice-scraper-imprint-4x1.5in-black.png" }],
+    starter: "200 minimum, about $453",
+  },
+  {
+    id: "koozie",
+    name: "Koozie",
+    detail: "Teal can cooler, white imprint: logo, name, phone.",
+    vendor: "4imprint",
+    url: "https://4imprint.com/product/160161/Koozie-Slim-Can-Cooler",
+    mockup: "/merch/koozie.jpg",
+    files: [{ label: "Imprint", file: "/merch/07-koozie-imprint-3.5x3in-white.png" }],
+    starter: "200 minimum, about $333",
+  },
+];

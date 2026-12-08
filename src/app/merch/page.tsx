@@ -1,5 +1,5 @@
 import { isPrintfulConfigured, isStripeConfigured } from "@/lib/env";
-import { MERCH_ITEMS } from "@/lib/merch";
+import { MERCH_ITEMS, VENDOR_MERCH } from "@/lib/merch";
 import { MerchShop } from "@/components/merch/merch-shop";
 
 /**
@@ -20,6 +20,7 @@ export default async function MerchPage({
   return (
     <MerchShop
       items={MERCH_ITEMS}
+      vendorItems={VENDOR_MERCH}
       ready={isPrintfulConfigured && isStripeConfigured}
       paid={Boolean(paid)}
       focus={typeof item === "string" ? item : null}

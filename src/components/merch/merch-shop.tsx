@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { quoteMerch, startMerchCheckout, type MerchQuote } from "@/lib/actions/merch-actions";
-import type { MerchItem, MerchLine } from "@/lib/merch";
+import type { MerchItem, MerchLine, VendorMerch } from "@/lib/merch";
 
 /**
  * Pick, price, pay. The price shown is Printful's quote for this exact order,
@@ -15,11 +15,13 @@ import type { MerchItem, MerchLine } from "@/lib/merch";
  */
 export function MerchShop({
   items,
+  vendorItems,
   ready,
   paid,
   focus,
 }: {
   items: MerchItem[];
+  vendorItems: VendorMerch[];
   ready: boolean;
   paid: boolean;
   focus: string | null;
@@ -159,6 +161,41 @@ export function MerchShop({
           </Button>
         )}
       </div>
+
+      <section className="space-y-4 pt-4">
+        <header className="space-y-1">
+          <h2 className="text-xl font-semibold">More designs</h2>
+          <p className="text-sm text-muted-foreground">
+            Staples and 4imprint don&apos;t take orders from other apps. Open the print file, save it, then upload it on
+            their page when you order.
+          </p>
+        </header>
+        {vendorItems.map((v) => (
+          <article key={v.id} id={`item-${v.id}`} className="space-y-3 rounded-lg border p-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={v.mockup} alt={`${v.name} mockup`} className="w-full rounded-md bg-muted object-contain" />
+            <div>
+              <h3 className="font-semibold">{v.name}</h3>
+              <p className="text-sm text-muted-foreground">{v.detail}</p>
+              <p className="text-xs text-muted-foreground">Starter order: {v.starter}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm">
+                <a href={v.url} target="_blank" rel="noopener noreferrer">
+                  Order at {v.vendor}
+                </a>
+              </Button>
+              {v.files.map((f) => (
+                <Button key={f.file} asChild size="sm" variant="outline">
+                  <a href={f.file} target="_blank" rel="noopener noreferrer" download>
+                    Print file: {f.label}
+                  </a>
+                </Button>
+              ))}
+            </div>
+          </article>
+        ))}
+      </section>
     </Shell>
   );
 }
@@ -204,6 +241,13 @@ function ItemCard({
         <h2 className="font-semibold">{item.name}</h2>
         <p className="text-sm text-muted-foreground">{item.blurb}</p>
         <p className="text-xs text-muted-foreground">{item.productName}</p>
+        <p className="flex flex-wrap gap-3 pt-1 text-xs">
+          {item.prints.map((p) => (
+            <a key={p.file} href={p.file} target="_blank" rel="noopener noreferrer" download className="underline">
+              Print file: {p.placement.replace("embroidery_", "")}
+            </a>
+          ))}
+        </p>
       </div>
       <div className="flex items-end gap-3">
         {item.sizes.length > 1 && (
