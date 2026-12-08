@@ -54,6 +54,8 @@ export interface MerchItem {
   /** Our own mockup, shown until Printful's arrives. */
   mockup: string;
   blurb: string;
+  /** The design idea this item belongs to (MERCH_DESIGNS key). */
+  design?: string;
 }
 
 const aop = (design: string): AllOverPrint => ({
@@ -68,120 +70,122 @@ const AOP_SIZES = ["XS", "S", "M", "L", "XL", "2XL"];
 const AOP_HOODIE = { productSearch: "All-Over Print Recycled Unisex Hoodie", productName: "All-Over Print Recycled Unisex Hoodie" };
 const AOP_TEE = { productSearch: "All-Over Print Men's Crew Neck T-Shirt", productName: "All-Over Print Men's Crew Neck T-Shirt" };
 
+/**
+ * The all-over design ideas. Each one is offered as a tee and a hoodie, and
+ * only shows up for ordering once the owner approves it on the merch page.
+ * `why` is the research behind it, shown next to the Approve button.
+ */
+export interface MerchDesign {
+  key: string;
+  file: string;
+  name: string;
+  blurb: string;
+  why: string;
+}
+
+export const MERCH_DESIGNS: MerchDesign[] = [
+  {
+    key: "topo",
+    file: "topo-turf",
+    name: "Topo Turf",
+    blurb: "Teal topographic map lines with lime logo marks.",
+    why: "Nature themes and a clear brand mark are what keep selling in print-on-demand; this one is the most 'brand' of the ten.",
+  },
+  {
+    key: "lights",
+    file: "holiday-lights",
+    name: "Holiday Lights",
+    blurb: "Night-blue, covered in glowing C9 light strings.",
+    why: "Seasonal designs sell on timing. Good for the lights crew and for gifting in December.",
+  },
+  {
+    key: "leaves",
+    file: "fall-leaf-camo",
+    name: "Fall Leaf Camo",
+    blurb: "Oak and maple leaves in fall colors.",
+    why: "Camo-style prints are big with outdoor and trade crowds; this ties it to our leaf season.",
+  },
+  {
+    key: "snow",
+    file: "snow-salt",
+    name: "Snow & Salt",
+    blurb: "Icy blue snowflakes on navy.",
+    why: "Winter crew look that advertises snow and salting while we're out in storms.",
+  },
+  {
+    key: "stripes",
+    file: "mowing-stripes",
+    name: "Mowing Stripes",
+    blurb: "Fresh-cut lawn stripes, edge to edge.",
+    why: "Simple and instantly reads 'lawn care'. Minimal designs are one of the steadiest sellers.",
+  },
+  {
+    key: "camo",
+    file: "woodland-camo",
+    name: "Woodland Camo",
+    blurb: "Classic woodland camo with faint logo marks hidden in it.",
+    why: "Hunting-style camo is one of the most worn looks in rural Harford County; people wear it off the clock too.",
+  },
+  {
+    key: "hivis",
+    file: "hi-vis",
+    name: "Hi-Vis Safety",
+    blurb: "Safety yellow-green with silver bands (look only, not rated safety gear).",
+    why: "Workwear suppliers push high-visibility color for crews; it's seen from the road and reads 'professional crew'.",
+  },
+  {
+    key: "botanical",
+    file: "botanical-night",
+    name: "Botanical Night",
+    blurb: "Dark leaves and small flowers on black.",
+    why: "Printful's own trend list calls out florals on black for all-over prints; the plantings side of the business.",
+  },
+  {
+    key: "wordmark",
+    file: "wordmark-repeat",
+    name: "Wordmark Repeat",
+    blurb: "JS LANDSCAPING repeated in rows, every few in lime.",
+    why: "Repeating-text prints are on Bonfire's 2026 trend list and say the name hundreds of times.",
+  },
+  {
+    key: "plaid",
+    file: "buffalo-plaid",
+    name: "Buffalo Plaid",
+    blurb: "Green and black buffalo-check flannel look.",
+    why: "Heritage workwear plaid; a cold-weather favorite that looks like a flannel, not a uniform.",
+  },
+];
+
+const designItems = (d: MerchDesign): MerchItem[] => [
+  {
+    id: `aop-tee-${d.key}`,
+    name: `All-over tee: ${d.name}`,
+    ...AOP_TEE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop(d.file),
+    mockup: `/merch/aop/${d.file}-front.jpg`,
+    design: d.key,
+    blurb: `${d.blurb} Chest logo up front; logo, name and phone across the back. Printed edge to edge, sleeves included.`,
+  },
+  {
+    id: `aop-hoodie-${d.key}`,
+    name: `All-over hoodie: ${d.name}`,
+    ...AOP_HOODIE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop(d.file),
+    mockup: `/merch/aop/${d.file}-front.jpg`,
+    design: d.key,
+    blurb: `${d.blurb} Chest logo up front; logo, name and phone across the back. Sleeves and hood carry the pattern.`,
+  },
+];
+
 /** What we order from Printful: things we can't make in-house. */
 export const MERCH_ITEMS: MerchItem[] = [
-  {
-    id: "aop-hoodie-topo",
-    name: "All-over hoodie: Topo Turf",
-    ...AOP_HOODIE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("topo-turf"),
-    mockup: "/merch/aop/mockup-topo-turf-hoodie.jpg",
-    blurb:
-      "Every inch printed: teal topographic map lines with lime logo marks. Chest logo up front; big logo, name, phone and services across the back. Sleeves and hood carry the pattern.",
-  },
-  {
-    id: "aop-tee-topo",
-    name: "All-over tee: Topo Turf",
-    ...AOP_TEE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("topo-turf"),
-    mockup: "/merch/aop/mockup-topo-turf-tee.jpg",
-    blurb: "Same Topo Turf design on a tee, printed edge to edge, sleeves included.",
-  },
-  {
-    id: "aop-hoodie-lights",
-    name: "All-over hoodie: Holiday Lights",
-    ...AOP_HOODIE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("holiday-lights"),
-    mockup: "/merch/aop/mockup-holiday-lights-hoodie.jpg",
-    blurb:
-      "Night-blue hoodie covered in glowing C9 light strings. Gold logo, name and phone on the back with 'Christmas lights installed & removed'.",
-  },
-  {
-    id: "aop-tee-lights",
-    name: "All-over tee: Holiday Lights",
-    ...AOP_TEE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("holiday-lights"),
-    mockup: "/merch/aop/mockup-holiday-lights-tee.jpg",
-    blurb: "The Holiday Lights design on a tee, printed edge to edge.",
-  },
-  {
-    id: "aop-tee-leaves",
-    name: "All-over tee: Fall Leaf Camo",
-    ...AOP_TEE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("fall-leaf-camo"),
-    mockup: "/merch/aop/fall-leaf-camo-front.jpg",
-    blurb: "Oak and maple leaves in fall colors, printed edge to edge. Chest logo up front; name and phone across the back.",
-  },
-  {
-    id: "aop-hoodie-leaves",
-    name: "All-over hoodie: Fall Leaf Camo",
-    ...AOP_HOODIE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("fall-leaf-camo"),
-    mockup: "/merch/aop/fall-leaf-camo-front.jpg",
-    blurb: "The Fall Leaf Camo design on a hoodie, sleeves and hood included.",
-  },
-  {
-    id: "aop-tee-snow",
-    name: "All-over tee: Snow & Salt",
-    ...AOP_TEE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("snow-salt"),
-    mockup: "/merch/aop/snow-salt-front.jpg",
-    blurb: "Icy blue snowflakes edge to edge. Chest logo up front; name, phone and snow services across the back.",
-  },
-  {
-    id: "aop-hoodie-snow",
-    name: "All-over hoodie: Snow & Salt",
-    ...AOP_HOODIE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("snow-salt"),
-    mockup: "/merch/aop/snow-salt-front.jpg",
-    blurb: "The Snow & Salt design on a hoodie, sleeves and hood included.",
-  },
-  {
-    id: "aop-tee-stripes",
-    name: "All-over tee: Mowing Stripes",
-    ...AOP_TEE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("mowing-stripes"),
-    mockup: "/merch/aop/mowing-stripes-front.jpg",
-    blurb: "Fresh-cut lawn stripes edge to edge. Chest logo up front; name and phone across the back.",
-  },
-  {
-    id: "aop-hoodie-stripes",
-    name: "All-over hoodie: Mowing Stripes",
-    ...AOP_HOODIE,
-    color: "",
-    sizes: AOP_SIZES,
-    prints: [],
-    allOver: aop("mowing-stripes"),
-    mockup: "/merch/aop/mowing-stripes-front.jpg",
-    blurb: "The Mowing Stripes design on a hoodie, sleeves and hood included.",
-  },
+  ...MERCH_DESIGNS.flatMap(designItems),
   {
     id: "hat",
     name: "Crew hat",

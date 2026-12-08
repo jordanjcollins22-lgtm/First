@@ -1,5 +1,8 @@
 import { isPrintfulConfigured, isStripeConfigured } from "@/lib/env";
-import { IRON_ON, MERCH_ITEMS, VENDOR_MERCH } from "@/lib/merch";
+import { IRON_ON, MERCH_DESIGNS, MERCH_ITEMS, VENDOR_MERCH } from "@/lib/merch";
+import { readDesignDecisions } from "@/lib/data/merch-approvals";
+import { getCurrentProfile } from "@/lib/data/team";
+import { isOwnerLevel } from "@/lib/roles";
 import { MerchShop } from "@/components/merch/merch-shop";
 
 /**
@@ -17,8 +20,15 @@ export default async function MerchPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { paid, item } = await searchParams;
+  const [decisions, profile] = await Promise.all([
+    readDesignDecisions().catch(() => ({})),
+    getCurrentProfile().catch(() => null),
+  ]);
   return (
     <MerchShop
+      designs={MERCH_DESIGNS}
+      decisions={decisions}
+      canApprove={Boolean(profile && isOwnerLevel(profile.roles))}
       items={MERCH_ITEMS}
       vendorItems={VENDOR_MERCH}
       ironOn={IRON_ON}
