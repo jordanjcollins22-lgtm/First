@@ -139,6 +139,17 @@ export function containPosition(img: { width: number; height: number }, area: { 
  * (sleeves, hood, pocket, cuffs). Placements and their sizes come from
  * Printful, so a product that adds a panel is still fully covered.
  */
+/** The body panels that carry the chest logo and the back text; sleeves, hood, cuffs and pockets get the pattern. */
+export const isFrontPanel = (placement: string) => /front/i.test(placement) && !/sleeve|hood|pocket|cuff|waist|collar|neck/i.test(placement);
+export const isBackPanel = (placement: string) => /back/i.test(placement) && !/sleeve|hood|pocket|cuff|waist|collar|neck/i.test(placement);
+
+/** Placement names Printful offers for an item (for checking which panel is which). */
+export async function placementsFor(itemId: string): Promise<string[]> {
+  const item = merchItem(itemId);
+  if (!item) return [];
+  return Object.keys((await printfilesFor(await productIdFor(item))).available_placements);
+}
+
 async function allOverFiles(item: MerchItem, variantIdValue: number, baseUrl: string) {
   const aop = item.allOver!;
   const info = await printfilesFor(await productIdFor(item));
@@ -147,7 +158,7 @@ async function allOverFiles(item: MerchItem, variantIdValue: number, baseUrl: st
   return Object.keys(info.available_placements)
     .filter((placement) => !/label|mockup/i.test(placement))
     .map((placement) => {
-      const file = /^front$/i.test(placement) ? aop.front : /^back$/i.test(placement) ? aop.back : aop.pattern;
+      const file = isFrontPanel(placement) ? aop.front : isBackPanel(placement) ? aop.back : aop.pattern;
       const pf =
         sizes.get(forVariant?.placements?.[placement] ?? -1) ??
         sizes.get(info.variant_printfiles.map((v) => v.placements?.[placement]).find((x) => x !== undefined) ?? -1) ??

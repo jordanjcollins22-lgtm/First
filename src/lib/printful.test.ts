@@ -18,3 +18,16 @@ describe("coverPosition", () => {
     expect(p.top).toBe(-2100);
   });
 });
+
+import { isFrontPanel, isBackPanel } from "@/lib/printful";
+
+describe("all-over panels", () => {
+  it("puts the logo art on the body panels only", () => {
+    expect(isFrontPanel("front")).toBe(true);
+    expect(isFrontPanel("front_dtfabric")).toBe(true);
+    expect(isFrontPanel("sleeve_left_front")).toBe(false);
+    expect(isFrontPanel("hood_front")).toBe(false);
+    expect(isBackPanel("back")).toBe(true);
+    expect(isBackPanel("hood_back")).toBe(false);
+  });
+});
