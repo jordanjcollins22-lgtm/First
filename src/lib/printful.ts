@@ -1,5 +1,5 @@
 import { env } from "@/lib/env";
-import { merchItem, type MerchLine, type MerchRecipient } from "@/lib/merch";
+import { merchItem, type MerchItem, type MerchLine, type MerchRecipient } from "@/lib/merch";
 
 /**
  * Printful's API (v1): price an order, place it, and draw its mockups.
@@ -47,6 +47,23 @@ interface CatalogVariant {
 }
 
 const variantCache = new Map<number, CatalogVariant[]>();
+const productIdCache = new Map<string, number>();
+
+/** The catalog id of an item, looked up by title when we don't hard-code it. */
+export async function productIdFor(item: MerchItem): Promise<number> {
+  if (item.productId) return item.productId;
+  const search = (item.productSearch ?? "").toLowerCase();
+  const hit = productIdCache.get(search);
+  if (hit) return hit;
+  const products = await call<Array<{ id: number; title?: string; model?: string; is_discontinued?: boolean }>>("/products");
+  const norm = (t: string) => t.toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  const match = products.find(
+    (p) => !p.is_discontinued && (norm(p.title ?? "").startsWith(search) || norm(p.model ?? "").startsWith(search))
+  );
+  if (!match) throw new PrintfulError(`Printful has no product called ${item.productSearch}`, 404);
+  productIdCache.set(search, match.id);
+  return match.id;
+}
 
 async function variantsFor(productId: number): Promise<CatalogVariant[]> {
   const hit = variantCache.get(productId);
@@ -60,12 +77,71 @@ async function variantsFor(productId: number): Promise<CatalogVariant[]> {
 export async function variantId(line: Pick<MerchLine, "item" | "size">): Promise<number> {
   const item = merchItem(line.item);
   if (!item) throw new PrintfulError(`unknown item ${line.item}`, 400);
-  const variants = await variantsFor(item.productId);
-  const sameColor = variants.filter((v) => v.color.toLowerCase() === item.color.toLowerCase());
+  const variants = await variantsFor(await productIdFor(item));
+  const sameColor = item.color
+    ? variants.filter((v) => v.color.toLowerCase() === item.color.toLowerCase())
+    : variants;
   const match =
     item.sizes.length === 1 ? sameColor[0] : sameColor.find((v) => v.size.toUpperCase() === line.size.toUpperCase());
   if (!match) throw new PrintfulError(`${item.name} in ${item.color} ${line.size} isn't available`, 400);
   return match.id;
+}
+
+interface PrintfileInfo {
+  available_placements: Record<string, string>;
+  printfiles: Array<{ printfile_id: number; width: number; height: number }>;
+  variant_printfiles: Array<{ variant_id: number; placements: Record<string, number> }>;
+}
+
+const printfileCache = new Map<number, PrintfileInfo>();
+
+async function printfilesFor(productId: number): Promise<PrintfileInfo> {
+  const hit = printfileCache.get(productId);
+  if (hit) return hit;
+  const info = await call<PrintfileInfo>(`/mockup-generator/printfiles/${productId}`);
+  printfileCache.set(productId, info);
+  return info;
+}
+
+/** Scale an image to cover an area, centred, cropped by the print area. */
+export function coverPosition(img: { width: number; height: number }, area: { width: number; height: number }) {
+  const scale = Math.max(area.width / img.width, area.height / img.height);
+  const width = Math.round(img.width * scale);
+  const height = Math.round(img.height * scale);
+  return {
+    area_width: area.width,
+    area_height: area.height,
+    width,
+    height,
+    top: Math.round((area.height - height) / 2),
+    left: Math.round((area.width - width) / 2),
+  };
+}
+
+/**
+ * Every panel of an all-over print gets a file: the composed front and back
+ * art where the placement is the front or back, the pattern everywhere else
+ * (sleeves, hood, pocket, cuffs). Placements and their sizes come from
+ * Printful, so a product that adds a panel is still fully covered.
+ */
+async function allOverFiles(item: MerchItem, variantIdValue: number, baseUrl: string) {
+  const aop = item.allOver!;
+  const info = await printfilesFor(await productIdFor(item));
+  const forVariant = info.variant_printfiles.find((v) => v.variant_id === variantIdValue) ?? info.variant_printfiles[0];
+  const sizes = new Map(info.printfiles.map((f) => [f.printfile_id, f]));
+  return Object.keys(info.available_placements)
+    .filter((placement) => !/label|mockup/i.test(placement))
+    .map((placement) => {
+      const file = /^front$/i.test(placement) ? aop.front : /^back$/i.test(placement) ? aop.back : aop.pattern;
+      const pf = sizes.get(forVariant?.placements?.[placement] ?? -1);
+      return {
+        type: placement,
+        url: new URL(file, baseUrl).toString(),
+        ...(pf
+          ? { position: { ...coverPosition(aop, pf), limit_to_print_area: true } }
+          : {}),
+      };
+    });
 }
 
 function printFiles(itemId: MerchLine["item"], baseUrl: string) {
@@ -79,11 +155,15 @@ function printFiles(itemId: MerchLine["item"], baseUrl: string) {
 
 async function orderItems(lines: MerchLine[], baseUrl: string) {
   return Promise.all(
-    lines.map(async (l) => ({
-      variant_id: await variantId(l),
-      quantity: l.quantity,
-      files: printFiles(l.item, baseUrl),
-    }))
+    lines.map(async (l) => {
+      const item = merchItem(l.item)!;
+      const id = await variantId(l);
+      return {
+        variant_id: id,
+        quantity: l.quantity,
+        files: item.allOver ? await allOverFiles(item, id, baseUrl) : printFiles(l.item, baseUrl),
+      };
+    })
   );
 }
 
@@ -144,17 +224,20 @@ export async function generateMockups(itemId: MerchLine["item"], baseUrl: string
   const item = merchItem(itemId);
   if (!item) return [];
   const id = await variantId({ item: item.id, size: item.sizes[item.sizes.length > 1 ? 2 : 0] });
-  const task = await call<{ task_key: string }>(`/mockup-generator/create-task/${item.productId}`, {
-    method: "POST",
-    body: {
-      variant_ids: [id],
-      format: "jpg",
-      files: item.prints.map((p) => ({
+  const files = item.allOver
+    ? (await allOverFiles(item, id, baseUrl)).map((f) => ({
+        placement: f.type,
+        image_url: f.url,
+        ...("position" in f && f.position ? { position: f.position } : {}),
+      }))
+    : item.prints.map((p) => ({
         placement: p.placement,
         image_url: new URL(p.file, baseUrl).toString(),
         ...(p.position ? { position: p.position } : {}),
-      })),
-    },
+      }));
+  const task = await call<{ task_key: string }>(`/mockup-generator/create-task/${await productIdFor(item)}`, {
+    method: "POST",
+    body: { variant_ids: [id], format: "jpg", files },
   });
   for (let i = 0; i < 12; i++) {
     await new Promise((r) => setTimeout(r, 2000));

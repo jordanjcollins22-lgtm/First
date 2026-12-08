@@ -23,55 +23,98 @@ export interface MerchPrint {
   position?: { area_width: number; area_height: number; width: number; height: number; top: number; left: number };
 }
 
+/**
+ * An all-over print: every panel Printful sews (front, back, sleeves, hood,
+ * pocket) is covered. Front and back carry the composed art; every other
+ * panel gets the plain pattern. All three files are 4500 x 5400 (15 x 18 in
+ * at 300 DPI) and are scaled to cover each panel, so the safe area for words
+ * is the middle two thirds.
+ */
+export interface AllOverPrint {
+  front: string;
+  back: string;
+  pattern: string;
+  width: number;
+  height: number;
+}
+
 export interface MerchItem {
-  id: "hoodie" | "tee" | "hat";
+  id: string;
   name: string;
-  /** Printful catalog product. */
-  productId: number;
+  /** Printful catalog product, when we know its id. */
+  productId?: number;
+  /** Otherwise the start of its catalog title, looked up at run time. */
+  productSearch?: string;
   productName: string;
-  /** Printful's color name for the variant we sell. */
+  /** Printful's color name for the variant we sell; empty for all-over prints. */
   color: string;
   sizes: string[];
   prints: MerchPrint[];
+  allOver?: AllOverPrint;
   /** Our own mockup, shown until Printful's arrives. */
   mockup: string;
   blurb: string;
 }
 
-/** DTG print area for a tee or hoodie front/back: 12 x 16 in at 150 DPI. */
-const AREA = { area_width: 1800, area_height: 2400 };
-/** 4 in logo on the left chest (the wearer's left, the viewer's right). */
-const CHEST = { ...AREA, width: 600, height: 603, top: 300, left: 1050 };
-/** 12 in back print, near the top of the back. */
-const BACK = { ...AREA, width: 1800, height: 1681, top: 150, left: 0 };
+const aop = (design: string): AllOverPrint => ({
+  front: `/merch/aop/${design}-front.jpg`,
+  back: `/merch/aop/${design}-back.jpg`,
+  pattern: `/merch/aop/${design}-pattern-panel.jpg`,
+  width: 4500,
+  height: 5400,
+});
 
-const SHIRT_PRINTS: MerchPrint[] = [
-  { placement: "front", file: "/merch/01-chest-logo-4in-white.png", position: CHEST },
-  { placement: "back", file: "/merch/02-back-print-12in-white.png", position: BACK },
-];
+const AOP_SIZES = ["XS", "S", "M", "L", "XL", "2XL"];
+const AOP_HOODIE = { productSearch: "All-Over Print Recycled Unisex Hoodie", productName: "All-Over Print Recycled Unisex Hoodie" };
+const AOP_TEE = { productSearch: "All-Over Print Men's Crew Neck T-Shirt", productName: "All-Over Print Men's Crew Neck T-Shirt" };
 
+/** What we order from Printful: things we can't make in-house. */
 export const MERCH_ITEMS: MerchItem[] = [
   {
-    id: "hoodie",
-    name: "Crew hoodie",
-    productId: 146,
-    productName: "Unisex Heavy Blend Hoodie (Gildan 18500)",
-    color: "Black",
-    sizes: ["S", "M", "L", "XL", "2XL", "3XL"],
-    prints: SHIRT_PRINTS,
-    mockup: "/merch/hoodie-back.jpg",
-    blurb: "Black hoodie, white logo on the left chest, logo, name and phone on the back.",
+    id: "aop-hoodie-topo",
+    name: "All-over hoodie: Topo Turf",
+    ...AOP_HOODIE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop("topo-turf"),
+    mockup: "/merch/aop/mockup-topo-turf-hoodie.jpg",
+    blurb:
+      "Every inch printed: teal topographic map lines with lime logo marks. Chest logo up front; big logo, name, phone and services across the back. Sleeves and hood carry the pattern.",
   },
   {
-    id: "tee",
-    name: "Crew T-shirt",
-    productId: 71,
-    productName: "Unisex Staple T-Shirt (Bella+Canvas 3001)",
-    color: "Black",
-    sizes: ["S", "M", "L", "XL", "2XL", "3XL"],
-    prints: SHIRT_PRINTS,
-    mockup: "/merch/tee-back.jpg",
-    blurb: "Black tee, same chest logo and back print as the hoodie.",
+    id: "aop-tee-topo",
+    name: "All-over tee: Topo Turf",
+    ...AOP_TEE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop("topo-turf"),
+    mockup: "/merch/aop/mockup-topo-turf-tee.jpg",
+    blurb: "Same Topo Turf design on a tee, printed edge to edge, sleeves included.",
+  },
+  {
+    id: "aop-hoodie-lights",
+    name: "All-over hoodie: Holiday Lights",
+    ...AOP_HOODIE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop("holiday-lights"),
+    mockup: "/merch/aop/mockup-holiday-lights-hoodie.jpg",
+    blurb:
+      "Night-blue hoodie covered in glowing C9 light strings. Gold logo, name and phone on the back with 'Christmas lights installed & removed'.",
+  },
+  {
+    id: "aop-tee-lights",
+    name: "All-over tee: Holiday Lights",
+    ...AOP_TEE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop("holiday-lights"),
+    mockup: "/merch/aop/mockup-holiday-lights-tee.jpg",
+    blurb: "The Holiday Lights design on a tee, printed edge to edge.",
   },
   {
     id: "hat",
@@ -91,7 +134,7 @@ export function merchItem(id: string): MerchItem | null {
 }
 
 export interface MerchLine {
-  item: MerchItem["id"];
+  item: string;
   size: string;
   quantity: number;
 }
@@ -177,7 +220,7 @@ export function decodeLines(encoded: string): MerchLine[] {
     .filter(Boolean)
     .map((part) => {
       const [item, size, quantity] = part.split(":");
-      return { item: item as MerchLine["item"], size, quantity: Number(quantity) };
+      return { item, size, quantity: Number(quantity) };
     });
 }
 
@@ -256,3 +299,17 @@ export const VENDOR_MERCH: VendorMerch[] = [
     starter: "200 minimum, about $333",
   },
 ];
+
+/**
+ * Simple one-logo shirts: made in-house with iron-on transfer paper, not
+ * ordered. Sheets are US letter at 300 DPI. Plain versions are for
+ * dark-fabric paper (opaque, print as is); mirrored versions are for
+ * light-fabric paper, which is ironed face down.
+ */
+export const IRON_ON = {
+  mockups: ["/merch/hoodie-back.jpg", "/merch/tee-back.jpg"],
+  sheets: [
+    { label: "Chest logo, 4 in", file: "/merch/iron-on/chest-logo-4in-letter.png", mirrored: "/merch/iron-on/chest-logo-4in-letter-mirrored.png" },
+    { label: "Back print, 10 in", file: "/merch/iron-on/back-print-10in-letter-landscape.png", mirrored: "/merch/iron-on/back-print-10in-letter-landscape-mirrored.png" },
+  ],
+};
