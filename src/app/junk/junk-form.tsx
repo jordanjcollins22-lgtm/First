@@ -183,7 +183,7 @@ export function JunkForm() {
           </h2>
           <p className="mt-2 text-neutral-600">
             {outside
-              ? "We only work in Harford County, so your address is just outside our area. Sorry we can't help this time."
+              ? "Thanks for sending this. Jace will look over your address and get back to you shortly."
               : done.status === "proposal_sent" && done.link
                 ? "Your price is ready. We also sent the link to your phone and email."
                 : "We're putting your price together now. You'll get it by text and email shortly."}

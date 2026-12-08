@@ -539,16 +539,6 @@ export function askAddressMessage(input: MessageInput & { wants: Wants }): Outgo
   return asEmail(text, input.wants.kind === "lights" ? "Your Christmas lights quote" : "Your cleanup quote");
 }
 
-/** Outside Harford County: a polite no. */
-export function declineAreaMessage(input: MessageInput & { wants: Wants; town: string | null }): Outgoing {
-  const where = input.town ? `${input.town} is just outside our area` : "your home is just outside our area";
-  const text = [
-    hello(input),
-    `Thanks for reaching out about ${input.wants.phrase}. We only work in Harford County, so ${where}. Sorry we can't help this time, and I hope you have a wonderful holiday season!`,
-  ].join("\n\n");
-  return asEmail(text, "Thanks for reaching out");
-}
-
 /** Something we can't price by ourselves: say we have it, Jace prices it by hand. */
 export function holdingMessage(input: MessageInput & { wants: Wants }): Outgoing {
   const text = [
@@ -587,7 +577,7 @@ export const SAVED_ANSWERS = [
   "Payment: on their proposal page they can pay straight from their bank for free (link: the proposal link + /pay), or drop off a check at 835 Flanagan Way, Aberdeen.",
   "Booking: they accept on the proposal page; once payment comes in they're on the schedule.",
   "Prices come from Harford County's satellite property data, so they're as accurate as we can get without seeing it in person. If anything's different on site we tell them before we start.",
-  "Area: we only work in Harford County.",
+  "Area: Harford County and nearby (eastern Baltimore County like Perry Hall, Parkville, Towson, Essex and Dundalk, northeast Baltimore City, and Cecil County). Yes, we come to them; a small travel charge can apply outside Harford.",
   "Cleanups: two-person crew, everything hauled away, one price for the whole job.",
 ];
 

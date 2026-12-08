@@ -4,7 +4,6 @@ import {
   askAddressMessage,
   cleanupHours,
   currentDeal,
-  declineAreaMessage,
   e164,
   grossMargin,
   houseSizeFromLot,
@@ -140,10 +139,8 @@ describe("messages", () => {
     expect(m.text).not.toContain("this is Jace");
   });
 
-  it("asks for the address before any price, and declines outside Harford", () => {
+  it("asks for the address before any price", () => {
     expect(askAddressMessage({ firstName: "Ann", isNew: true, now, wants }).text).toContain("What's the street address");
-    const no = declineAreaMessage({ firstName: "Ruth", isNew: true, now, wants, town: "Perry Hall" });
-    expect(no.text).toContain("We only work in Harford County, so Perry Hall is just outside our area");
   });
 
   it("moves the deadline on after Cyber Monday", () => {
