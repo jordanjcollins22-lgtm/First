@@ -60,7 +60,7 @@ describe("metadata encoding", () => {
 describe("all-over items", () => {
   it("every ordered shirt is an all-over print with front, back and pattern files", () => {
     const shirts = MERCH_ITEMS.filter((m) => m.id.startsWith("aop-"));
-    expect(shirts).toHaveLength(10);
+    expect(shirts).toHaveLength(20);
     for (const m of shirts) {
       expect(m.allOver?.front).toMatch(/^\/merch\/aop\//);
       expect(m.allOver?.back).toMatch(/^\/merch\/aop\//);

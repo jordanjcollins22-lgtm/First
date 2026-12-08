@@ -11,11 +11,15 @@ import {
   dollars,
   encodeLines,
   merchItem,
+  MERCH_DESIGNS,
   priceWithFee,
   MERCH_FEE_CENTS,
   type MerchRecipient,
 } from "@/lib/merch";
 import { estimateCosts, placeOrder } from "@/lib/printful";
+import { getCurrentProfile } from "@/lib/data/team";
+import { readDesignDecisions, writeDesignDecisions, type DesignDecisions } from "@/lib/data/merch-approvals";
+import { isOwnerLevel } from "@/lib/roles";
 
 /**
  * The merch page's two steps, and the webhook's one.
@@ -143,4 +147,20 @@ export async function placeMerchOrderForSession(session: Stripe.Checkout.Session
       .update(intentId, { metadata: { printful_error: message.slice(0, 500) } })
       .catch(() => {});
   }
+}
+
+/** The owner approves or turns down a design idea; approved ones become orderable. */
+export async function decideMerchDesign(
+  key: string,
+  decision: "yes" | "no",
+  why?: string
+): Promise<{ ok: true; decisions: DesignDecisions } | { ok: false; message: string }> {
+  if (!MERCH_DESIGNS.some((d) => d.key === key)) return { ok: false, message: "Unknown design." };
+  if (decision !== "yes" && decision !== "no") return { ok: false, message: "Pick Yes or No." };
+  const profile = await getCurrentProfile();
+  if (!profile || !isOwnerLevel(profile.roles)) return { ok: false, message: "Only an owner can approve designs. Log in first." };
+  const all = await readDesignDecisions();
+  all[key] = { decision, ...(why?.trim() ? { why: why.trim().slice(0, 500) } : {}), at: new Date().toISOString() };
+  if (!(await writeDesignDecisions(all))) return { ok: false, message: "Couldn't save. Try again." };
+  return { ok: true, decisions: all };
 }

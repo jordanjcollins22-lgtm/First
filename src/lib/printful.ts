@@ -140,7 +140,7 @@ export function containPosition(img: { width: number; height: number }, area: { 
  * Printful, so a product that adds a panel is still fully covered.
  */
 /** The body panels that carry the chest logo and the back text; sleeves, hood, cuffs and pockets get the pattern. */
-export const isFrontPanel = (placement: string) => /front/i.test(placement) && !/sleeve|hood|pocket|cuff|waist|collar|neck/i.test(placement);
+export const isFrontPanel = (placement: string) => (/front/i.test(placement) || /^default$/i.test(placement)) && !/sleeve|hood|pocket|cuff|waist|collar|neck/i.test(placement);
 export const isBackPanel = (placement: string) => /back/i.test(placement) && !/sleeve|hood|pocket|cuff|waist|collar|neck/i.test(placement);
 
 /** Placement names Printful offers for an item (for checking which panel is which). */
