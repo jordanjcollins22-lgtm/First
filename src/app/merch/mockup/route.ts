@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { isPrintfulConfigured, isSupabaseAdminConfigured } from "@/lib/env";
 import { merchItem } from "@/lib/merch";
-import { generateMockups } from "@/lib/printful";
+import { generateMockups, placementsFor } from "@/lib/printful";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -13,7 +13,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * mockups are rendered once, copied into our public storage, and every later
  * visit is served from there. Bump MOCKUP_VERSION when a design changes.
  */
-const MOCKUP_VERSION = "v1";
+const MOCKUP_VERSION = "v2";
 const BUCKET = "flyer-ads";
 const folder = (id: string) => `merch-mockups/${MOCKUP_VERSION}/${id}`;
 
@@ -23,6 +23,10 @@ export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get("item") ?? "";
   const item = merchItem(id);
   if (!item || !isPrintfulConfigured || !isSupabaseAdminConfigured) return NextResponse.json({ urls: [] });
+
+  if (request.nextUrl.searchParams.get("info")) {
+    return NextResponse.json({ placements: await placementsFor(item.id).catch(() => []) });
+  }
 
   const admin = createAdminClient();
   const storage = admin.storage.from(BUCKET);
