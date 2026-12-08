@@ -225,11 +225,14 @@ export function Watched({
   section,
   label,
   className,
+  id,
   children,
 }: {
   section: string;
   label?: string;
   className?: string;
+  /** For a link or a button elsewhere on the page to scroll to it. */
+  id?: string;
   children: ReactNode;
 }) {
   const { watch } = useAttention();
@@ -238,7 +241,7 @@ export function Watched({
   useEffect(() => watch(ref.current, section, label ?? null), [watch, section, label]);
 
   return (
-    <div ref={ref} className={className}>
+    <div ref={ref} id={id} className={className}>
       {children}
     </div>
   );

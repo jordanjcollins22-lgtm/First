@@ -43,6 +43,7 @@ import { OptionCards } from "@/components/proposal/option-cards";
 import { AddonPicker } from "@/components/proposal/addon-picker";
 import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
 import { SameDayBanner } from "@/components/proposal/same-day-banner";
+import { StickyAcceptBar } from "@/components/proposal/sticky-accept-bar";
 import { sameDayDiscountCents } from "@/lib/same-day-offer";
 import { RenderingGallery } from "@/components/proposal/rendering-gallery";
 import { MhicContractBlock } from "@/components/proposal/mhic-contract-block";
@@ -88,6 +89,8 @@ export function ProposalView(props: {
   mhic?: MhicBlock | null;
   /** When the same-day bonus ends (midnight Eastern), or null when there is none to offer. */
   sameDayEndsAt?: string | null;
+  /** The office's Send bar is pinned under the page, so the Accept bar sits above it. */
+  hasSendBar?: boolean;
 }) {
   return (
     <AttentionProvider token={props.token} preview={props.preview}>
@@ -104,6 +107,7 @@ function ProposalBody({
   lot = null,
   mhic = null,
   sameDayEndsAt = null,
+  hasSendBar = false,
 }: {
   data: PublicProposal;
   token: string;
@@ -112,6 +116,7 @@ function ProposalBody({
   lot?: LotData | null;
   mhic?: MhicBlock | null;
   sameDayEndsAt?: string | null;
+  hasSendBar?: boolean;
 }) {
   const { click } = useAttention();
   const { proposal, propertyAddress, customerName, organizationName, serviceNames } = data;
@@ -178,6 +183,8 @@ function ProposalBody({
   // so the office knows which area a one-line question is about.
   const [reference, setReference] = useState<string | null>(null);
   const messageBoxRef = useRef<HTMLDivElement | null>(null);
+  // The real Accept buttons, so the sticky bar can step aside once they show.
+  const acceptRef = useRef<HTMLDivElement | null>(null);
   const router = useRouter();
 
   function respond(response: "accepted" | "declined", note = "") {
@@ -413,7 +420,7 @@ function ProposalBody({
           one whose reading time is worth the most: a client sitting on this
           for ninety seconds is deciding, and can be rung while they are. */}
       {offered ? (
-        <Watched section="price">
+        <Watched section="price" id="proposal-price">
           <OptionCards
             options={offered.options}
             selected={optionKey}
@@ -428,6 +435,7 @@ function ProposalBody({
       ) : (
       <Watched
         section="price"
+        id="proposal-price"
         className="flex flex-col items-center gap-1 rounded-2xl border border-primary/30 bg-primary/5 p-6 text-center"
       >
         {proposal.discount_amount > 0 && proposal.total_cost != null ? (
@@ -535,6 +543,7 @@ function ProposalBody({
           past after accepting protects nobody. */}
       <Watched
         section="terms"
+        id="proposal-terms"
         className="flex flex-col gap-3 rounded-2xl border border-border bg-muted/30 p-4"
       >
         <h2 className="text-lg font-semibold">
@@ -552,7 +561,7 @@ function ProposalBody({
         </ul>
       </Watched>
 
-      <div className="flex flex-col items-center gap-3">
+      <div ref={acceptRef} className="flex flex-col items-center gap-3">
         {status === "needs_approval" ? (
           <p className="text-sm text-muted-foreground">
             Not approved yet, the client can&apos;t see or act on this until it&apos;s sent.
@@ -722,6 +731,31 @@ function ProposalBody({
       />
       </div>
       </Watched>
+
+      {/* Accept and pay without scrolling to the end. Last in the column so
+          it sticks to the bottom of the screen the whole way down. */}
+      {(status === "sent" || (preview && status === "needs_approval")) &&
+        !isExpired(proposal.expires_at, new Date()) &&
+        !showDeclineForm && (
+          <StickyAcceptBar
+            watchRef={acceptRef}
+            fullCents={sameDayFullCents}
+            todayCents={showSameDay ? sameDayTodayCents : null}
+            sameDayEndsAt={showSameDay ? sameDayEndsAt : null}
+            needsOption={offered != null && !picked}
+            pending={isPending}
+            error={error}
+            liftForPreview={hasSendBar}
+            onAccept={() => {
+              click("accept-sticky");
+              respond("accepted");
+            }}
+            onChooseOption={() => {
+              click("sticky-choose-option");
+              document.getElementById("proposal-price")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
+        )}
     </div>
   );
 }
