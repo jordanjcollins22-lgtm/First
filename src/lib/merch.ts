@@ -62,7 +62,7 @@ export interface MerchItem {
  * Printful caches print files by URL, so a redrawn design needs a new URL.
  * Bump this (and MOCKUP_VERSION in the mockup route) whenever the art changes.
  */
-export const ART_VERSION = 6;
+export const ART_VERSION = 7;
 
 const aop = (design: string): AllOverPrint => ({
   front: `/merch/aop/${design}-front.jpg?v=${ART_VERSION}`,
@@ -101,7 +101,7 @@ export const MERCH_DESIGNS: MerchDesign[] = [
     key: "lights",
     file: "holiday-lights",
     name: "Holiday Lights",
-    blurb: "A real photo of glowing colored string lights on a dark background.",
+    blurb: "Rows of glowing C9 Christmas light strings, built from a real photo of a C9 bulb.",
     why: "Seasonal designs sell on timing. Good for the lights crew and for gifting in December.",
   },
   {
