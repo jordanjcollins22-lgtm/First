@@ -1,0 +1,186 @@
+/**
+ * The merch we drop-ship through Printful, and how it is priced.
+ *
+ * Pure: no network, so the page, the checkout and the tests all read the same
+ * catalog. The price is always Printful's own quote for the exact order
+ * (items, print, shipping, tax) plus one flat dollar. We never mark it up
+ * more than that, and we never trust a price the browser sends back: the
+ * checkout asks Printful again.
+ */
+
+/** Our flat fee on top of Printful's cost, in cents. */
+export const MERCH_FEE_CENTS = 100;
+
+/** Where a file goes on the garment, in Printful's own placement names. */
+export interface MerchPrint {
+  placement: "front" | "back" | "embroidery_front";
+  /** Path under /public. */
+  file: string;
+  /**
+   * Where the file sits inside Printful's print area, in pixels of a 150 DPI
+   * canvas the size of that area. Left out, Printful fits the file to the area.
+   */
+  position?: { area_width: number; area_height: number; width: number; height: number; top: number; left: number };
+}
+
+export interface MerchItem {
+  id: "hoodie" | "tee" | "hat";
+  name: string;
+  /** Printful catalog product. */
+  productId: number;
+  productName: string;
+  /** Printful's color name for the variant we sell. */
+  color: string;
+  sizes: string[];
+  prints: MerchPrint[];
+  /** Our own mockup, shown until Printful's arrives. */
+  mockup: string;
+  blurb: string;
+}
+
+/** DTG print area for a tee or hoodie front/back: 12 x 16 in at 150 DPI. */
+const AREA = { area_width: 1800, area_height: 2400 };
+/** 4 in logo on the left chest (the wearer's left, the viewer's right). */
+const CHEST = { ...AREA, width: 600, height: 603, top: 300, left: 1050 };
+/** 12 in back print, near the top of the back. */
+const BACK = { ...AREA, width: 1800, height: 1681, top: 150, left: 0 };
+
+const SHIRT_PRINTS: MerchPrint[] = [
+  { placement: "front", file: "/merch/01-chest-logo-4in-white.png", position: CHEST },
+  { placement: "back", file: "/merch/02-back-print-12in-white.png", position: BACK },
+];
+
+export const MERCH_ITEMS: MerchItem[] = [
+  {
+    id: "hoodie",
+    name: "Crew hoodie",
+    productId: 146,
+    productName: "Unisex Heavy Blend Hoodie (Gildan 18500)",
+    color: "Black",
+    sizes: ["S", "M", "L", "XL", "2XL", "3XL"],
+    prints: SHIRT_PRINTS,
+    mockup: "/merch/hoodie-back.jpg",
+    blurb: "Black hoodie, white logo on the left chest, logo, name and phone on the back.",
+  },
+  {
+    id: "tee",
+    name: "Crew T-shirt",
+    productId: 71,
+    productName: "Unisex Staple T-Shirt (Bella+Canvas 3001)",
+    color: "Black",
+    sizes: ["S", "M", "L", "XL", "2XL", "3XL"],
+    prints: SHIRT_PRINTS,
+    mockup: "/merch/tee-back.jpg",
+    blurb: "Black tee, same chest logo and back print as the hoodie.",
+  },
+  {
+    id: "hat",
+    name: "Crew hat",
+    productId: 206,
+    productName: "Classic Dad Hat (Yupoong 6245CM)",
+    color: "Black",
+    sizes: ["One size"],
+    prints: [{ placement: "embroidery_front", file: "/merch/03-hat-front-2.25in-lime.png" }],
+    mockup: "/merch/hat.jpg",
+    blurb: "Black dad hat, lime embroidered logo on the front, no words.",
+  },
+];
+
+export function merchItem(id: string): MerchItem | null {
+  return MERCH_ITEMS.find((m) => m.id === id) ?? null;
+}
+
+export interface MerchLine {
+  item: MerchItem["id"];
+  size: string;
+  quantity: number;
+}
+
+export interface MerchRecipient {
+  name: string;
+  address1: string;
+  address2?: string;
+  city: string;
+  state_code: string;
+  zip: string;
+  email: string;
+  phone?: string;
+}
+
+export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const MAX_PER_LINE = 50;
+
+/** Clean up an order from the browser before it goes anywhere near a price. */
+export function checkMerchOrder(input: { lines: unknown; recipient: unknown }): Checked<{
+  lines: MerchLine[];
+  recipient: MerchRecipient;
+}> {
+  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+    return { ok: false, message: "Pick at least one item." };
+  }
+  if (input.lines.length > 10) return { ok: false, message: "That's too many lines for one order." };
+
+  const lines: MerchLine[] = [];
+  for (const raw of input.lines as Array<Record<string, unknown>>) {
+    const item = merchItem(String(raw?.item ?? ""));
+    if (!item) return { ok: false, message: "One of those items isn't sold here." };
+    const size = String(raw?.size ?? "");
+    if (!item.sizes.includes(size)) return { ok: false, message: `Pick a size for the ${item.name.toLowerCase()}.` };
+    const quantity = Math.floor(Number(raw?.quantity));
+    if (!Number.isFinite(quantity) || quantity < 1 || quantity > MAX_PER_LINE) {
+      return { ok: false, message: `Quantity must be between 1 and ${MAX_PER_LINE}.` };
+    }
+    lines.push({ item: item.id, size, quantity });
+  }
+
+  const r = (input.recipient ?? {}) as Record<string, unknown>;
+  const text = (k: string, max = 100) => String(r[k] ?? "").trim().slice(0, max);
+  const recipient: MerchRecipient = {
+    name: text("name"),
+    address1: text("address1"),
+    address2: text("address2") || undefined,
+    city: text("city"),
+    state_code: text("state_code", 2).toUpperCase(),
+    zip: text("zip", 10),
+    email: text("email", 200),
+    phone: text("phone", 30) || undefined,
+  };
+  if (!recipient.name) return { ok: false, message: "Add the name to ship to." };
+  if (!recipient.address1 || !recipient.city) return { ok: false, message: "Add the street and city." };
+  if (!/^[A-Z]{2}$/.test(recipient.state_code)) return { ok: false, message: "Use the 2-letter state, like MD." };
+  if (!/^\d{5}(-\d{4})?$/.test(recipient.zip)) return { ok: false, message: "Add a 5-digit ZIP code." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.email)) return { ok: false, message: "Add an email for the receipt." };
+
+  return { ok: true, value: { lines, recipient } };
+}
+
+/** Printful's quoted total (a decimal string like "41.27") plus our fee, in cents. */
+export function priceWithFee(printfulTotal: string | number): number {
+  const cents = Math.round(Number(printfulTotal) * 100);
+  if (!Number.isFinite(cents) || cents <= 0) throw new Error(`bad Printful total: ${printfulTotal}`);
+  return cents + MERCH_FEE_CENTS;
+}
+
+/**
+ * The order squeezed into Stripe metadata (values cap at 500 characters), so
+ * the webhook can place exactly what was paid for without a table of our own.
+ * "hoodie:L:2,hat:One size:1".
+ */
+export function encodeLines(lines: MerchLine[]): string {
+  return lines.map((l) => `${l.item}:${l.size}:${l.quantity}`).join(",");
+}
+
+export function decodeLines(encoded: string): MerchLine[] {
+  return encoded
+    .split(",")
+    .filter(Boolean)
+    .map((part) => {
+      const [item, size, quantity] = part.split(":");
+      return { item: item as MerchLine["item"], size, quantity: Number(quantity) };
+    });
+}
+
+export function dollars(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
