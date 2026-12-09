@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { communicatorBrief, communicatorSystemPrompt, readDecision } from "./brain";
-import { sopFor } from "./sops";
+import { sopFor, sopForChannel } from "./sops";
 
 describe("communicator brain", () => {
   it("uses each group A item's own SOP and a group SOP for the rest", () => {
@@ -37,4 +37,10 @@ describe("communicator brain", () => {
     expect(readDecision('{"action":"explode"}')?.action).toBe("hold");
     expect(readDecision("not json")).toBeNull();
   });
+});
+
+it("inbox calls and emails get their own SOP", () => {
+  expect(sopForChannel("Call").key).toBe("D");
+  expect(sopForChannel("Email").key).toBe("E");
+  expect(sopForChannel("SMS").key).toBe("TEXT");
 });
