@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { handleIndeedMail, type IndeedOutcome } from "@/lib/data/indeed-invite";
+import type { SupabaseClient as AnyClient } from "@supabase/supabase-js";
+import { classifyNotificationEmail } from "@/lib/contact-triggers/catalog";
+import { recordContactEvent, type RecordOutcome } from "@/lib/data/contact-events";
 import { handleApplicantReply, type ApplicantReplyOutcome } from "@/lib/data/hiring-replies";
 import { jobFor } from "@/lib/data/thread-email";
 import { getReceivedEmail } from "@/lib/email/resend";
@@ -22,7 +25,8 @@ export type InboundOutcome =
   | "forged"
   | "unreadable"
   | `indeed_${IndeedOutcome}`
-  | `applicant_${ApplicantReplyOutcome}`;
+  | `applicant_${ApplicantReplyOutcome}`
+  | `trigger_${RecordOutcome}`;
 
 /**
  * A client's emailed reply, into their conversation.
@@ -69,6 +73,22 @@ export async function fileInboundEmail(admin: Admin, emailId: string): Promise<I
     return null;
   });
   if (indeed) return `indeed_${indeed}`;
+
+  // A platform telling us a customer reached out (Nextdoor mention, Yelp
+  // quote, TikTok comment...): saved as a contact trigger with its item number.
+  const trigger = from === "forwarding-noreply@google.com" ? null : classifyNotificationEmail(from, email.subject, replyText(email.text, email.html));
+  if (trigger) {
+    const saved = await recordContactEvent(admin as unknown as AnyClient, {
+      organizationId,
+      item: trigger.key,
+      source: "email",
+      externalId: email.message_id ?? emailId,
+      body: [email.subject, replyText(email.text, email.html).slice(0, 2000)].filter(Boolean).join("\n\n"),
+      link: firstLink(email.html ?? email.text ?? ""),
+      raw: { from, subject: email.subject, emailId },
+    });
+    return `trigger_${saved}`;
+  }
 
   // Somebody answering their job offer: "I accept" hires them.
   const applicant = await handleApplicantReply(admin, organizationId, from, replyText(email.text, email.html)).catch((err) => {
@@ -166,4 +186,10 @@ async function notePmReply(admin: Admin, organizationId: string, from: string, t
       }).catch(() => false)
     )
   );
+}
+
+/** The first link in a platform notification, usually "View comment" / "Reply". */
+function firstLink(htmlOrText: string): string | null {
+  const m = htmlOrText.match(/https?:\/\/[^\s"'<>]+/);
+  return m ? m[0].replace(/&amp;/g, "&") : null;
 }
