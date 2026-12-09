@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { communicatorBrief, communicatorSystemPrompt, readDecision, type CommunicatorDecision, type CommunicatorInput } from "@/lib/communicator/brain";
-import { sopFor } from "@/lib/communicator/sops";
+import { sopFor, sopForChannel } from "@/lib/communicator/sops";
 import { triggerItem } from "@/lib/contact-triggers/catalog";
 import { clientFacts, readMessages } from "@/lib/data/auto-reply";
 import { JS_ORG_ID } from "@/lib/ghl/capture";
@@ -77,10 +77,14 @@ export interface CommunicatorRun {
 
 const digits = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").slice(-10);
 
+const RETRIED = "[retried]";
+
 async function alreadyDecided(db: Db, table: string, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
-  const { data } = await db.from("communicator_decisions").select("source_id").eq("source_table", table).in("source_id", ids);
-  return new Set(((data ?? []) as { source_id: string }[]).map((r) => r.source_id));
+  const { data } = await db.from("communicator_decisions").select("source_id, status, note").eq("source_table", table).in("source_id", ids);
+  // A failed decision (usually an AI timeout) gets one more try on the next run.
+  const rows = (data ?? []) as { source_id: string; status: string; note: string | null }[];
+  return new Set(rows.filter((r) => r.status !== "failed" || (r.note ?? "").startsWith(RETRIED)).map((r) => r.source_id));
 }
 
 async function findCustomer(db: Db, ref: { contactId?: string | null; phone?: string | null; email?: string | null }) {
@@ -158,6 +162,18 @@ async function save(
   }
 ) {
   const d = row.decision;
+  let note = row.note ?? null;
+  const { data: prev } = await db
+    .from("communicator_decisions")
+    .select("id, status")
+    .eq("source_table", row.source_table)
+    .eq("source_id", row.source_id)
+    .eq("status", "failed")
+    .limit(1);
+  if (prev?.length) {
+    await db.from("communicator_decisions").delete().eq("id", (prev[0] as { id: string }).id);
+    if (row.status === "failed") note = `${RETRIED} ${note ?? ""}`.trim();
+  }
   const { error } = await db.from("communicator_decisions").insert({
     organization_id: JS_ORG_ID,
     source_table: row.source_table,
@@ -179,7 +195,7 @@ async function save(
     escalate_to: d?.escalateTo ?? null,
     sop_step: d?.sopStep || null,
     status: row.status,
-    note: row.note ?? null,
+    note,
   });
   if (error && error.code !== "23505") log.warn("communicator.save-failed", { error: error.message });
 }
@@ -231,7 +247,7 @@ export async function runCommunicator(now = new Date(), budgetMs = 20_000): Prom
     if (!fresh.length) continue;
     const customer = latest.customer_id ? { id: latest.customer_id, name: null } : await findCustomer(db, { contactId: latest.contact_id, phone: latest.phone, email: latest.email });
     const facts = await clientFacts(db, customer?.id ?? null);
-    const sop = sopFor(null);
+    const sop = sopForChannel(latest.channel);
     const said = fresh.map((r) => `[${r.channel}] ${r.body}`).join("\n");
     const { decision, error } = await decide({
       where: `${latest.channel} through HighLevel`,

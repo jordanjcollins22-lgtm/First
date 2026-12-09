@@ -61,3 +61,11 @@ export function sopFor(item: number | null): { key: SopKey; title: string; steps
   }
   return { key: "TEXT", title: "Text / HighLevel message", steps: GROUP_SOPS.TEXT };
 }
+
+/** SOP for a message the HighLevel inbox captured (no catalog item): calls use the call SOP, emails the email SOP, everything else the text SOP. */
+export function sopForChannel(channel: string | null | undefined): { key: SopKey; title: string; steps: string[] } {
+  const c = (channel ?? "").toLowerCase();
+  if (c.includes("call") || c.includes("voicemail")) return { key: "D", title: "Phone call / voicemail (HighLevel)", steps: GROUP_SOPS.D };
+  if (c.includes("email")) return { key: "E", title: "Email (HighLevel)", steps: GROUP_SOPS.E };
+  return sopFor(null);
+}
