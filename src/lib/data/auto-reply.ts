@@ -41,7 +41,7 @@ import {
  */
 
 // ghl_inbound_messages' auto-reply columns are newer than the generated types.
-type Db = SupabaseClient;
+export type Db = SupabaseClient;
 
 const JS_ORG_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -87,7 +87,7 @@ type Row = {
   ghl_message_id: string | null;
 };
 
-type Msg = { id: string | null; direction: "inbound" | "outbound"; body: string; at: string; status: string; isCall: boolean };
+export type Msg = { id: string | null; direction: "inbound" | "outbound"; body: string; at: string; status: string; isCall: boolean };
 
 /**
  * A reply from a person: an outbound text or call that went through. Not a
@@ -102,7 +102,7 @@ function isRealReply(m: Msg): boolean {
 
 const MISSED = /^(no-answer|busy|voicemail|missed|failed|canceled)$/i;
 
-function readMessages(payload: unknown): Msg[] {
+export function readMessages(payload: unknown): Msg[] {
   const p = (payload ?? {}) as Record<string, unknown>;
   const nested = (p.messages ?? {}) as Record<string, unknown>;
   const list = (Array.isArray(p.messages) ? p.messages : Array.isArray(nested.messages) ? nested.messages : []) as Record<string, unknown>[];
@@ -121,7 +121,7 @@ function readMessages(payload: unknown): Msg[] {
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
-async function clientFacts(db: Db, customerId: string | null): Promise<{ lines: string[]; name: string | null }> {
+export async function clientFacts(db: Db, customerId: string | null): Promise<{ lines: string[]; name: string | null }> {
   if (!customerId) return { lines: [], name: null };
   const { data: customer } = await db.from("customers").select("name, do_not_contact").eq("id", customerId).maybeSingle();
   const c = customer as { name: string | null; do_not_contact: boolean | null } | null;
