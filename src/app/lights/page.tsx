@@ -1,12 +1,16 @@
 import { Suspense } from "react";
 
-import { LightsForm } from "./lights-form";
+import { LightsLanding } from "./landing";
 
-/** /lights with no partner in the link: the same sign-up, saved as "direct". */
+/**
+ * /lights with no partner in the link: the Christmas lights landing page
+ * for ads and our own posts. Sign-ups are saved as "direct". Partner links
+ * (/lights/<partner>) keep their own plain form, which doesn't name us.
+ */
 export default function LightsPage() {
   return (
     <Suspense fallback={null}>
-      <LightsForm partner="direct" />
+      <LightsLanding partner="direct" />
     </Suspense>
   );
 }
