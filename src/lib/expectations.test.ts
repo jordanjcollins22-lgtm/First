@@ -113,3 +113,10 @@ describe("the evaluator briefing", () => {
     expect(last.say).toMatch(/\?$/);
   });
 });
+
+describe("christmas work", () => {
+  it("does not explain new planting on a Christmas tree proposal", () => {
+    const headings = expectationsFor([{ serviceLabel: "Christmas tree", scopeText: "A fresh-cut 6 ft Douglas fir set up in your tree stand" }]).map((e) => e.heading);
+    expect(headings).not.toContain("New plants spend their first year on roots");
+  });
+});
