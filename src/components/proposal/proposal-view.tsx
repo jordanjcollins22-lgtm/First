@@ -249,7 +249,8 @@ function ProposalBody({
             // one service, and it buries the one area that is different.
             const { shared, exceptions } = shareScope(group.zones.map((zone) => zone.scopeText ?? ""));
             const apart = new Set(exceptions);
-            const namesAreas = group.zones.length > 1 || !hasOwnBlock(group.zones[0], apart.has(0));
+            // One area: its name repeats the heading, so it is left off.
+            const namesAreas = group.zones.length > 1;
             return (
             <div key={group.service} className="flex flex-col gap-3">
               {/* Always. The service used to be named inside each area's box,
