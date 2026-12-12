@@ -44,7 +44,7 @@ import { AddonPicker } from "@/components/proposal/addon-picker";
 import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
 import { SameDayBanner } from "@/components/proposal/same-day-banner";
 import { StickyAcceptBar } from "@/components/proposal/sticky-accept-bar";
-import { sameDayDiscountCents } from "@/lib/same-day-offer";
+import { noFreeSalting, sameDayDiscountCents } from "@/lib/same-day-offer";
 import { RenderingGallery } from "@/components/proposal/rendering-gallery";
 import { MhicContractBlock } from "@/components/proposal/mhic-contract-block";
 import type { MhicBlock } from "@/lib/data/mhic-contract";
@@ -173,6 +173,8 @@ function ProposalBody({
   // office's preview of one not sent yet, to see what the client will get.
   const showSameDay = Boolean(sameDayEndsAt) && (status === "sent" || (preview && status === "needs_approval"));
   const sameDayTodayCents = sameDayFullCents == null ? null : sameDayFullCents - sameDayDiscountCents(sameDayFullCents);
+  // Off for work outside the salting area: the banners then offer the 10% alone.
+  const sameDaySalting = !noFreeSalting(proposal.options);
   const [respondedAt, setRespondedAt] = useState(proposal.responded_at);
   const [decliningNote, setDecliningNote] = useState("");
   const [showDeclineForm, setShowDeclineForm] = useState(false);
@@ -253,7 +255,7 @@ function ProposalBody({
 
       {/* A short line at the top so the offer is seen before the scroll; the
           full banner sits right above the price. */}
-      {showSameDay && <SameDayBanner mode="strip" endsAt={sameDayEndsAt!} todayCents={null} fullCents={null} />}
+      {showSameDay && <SameDayBanner mode="strip" salting={sameDaySalting} endsAt={sameDayEndsAt!} todayCents={null} fullCents={null} />}
 
       {proposal.site_image_path && proposal.site_image_transform && (
         <Watched section="property-map">
@@ -430,7 +432,7 @@ function ProposalBody({
             }}
             locked={status !== "sent" && status !== "needs_approval"}
           />
-          {showSameDay && <SameDayBanner mode="inline" endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
+          {showSameDay && <SameDayBanner mode="inline" salting={sameDaySalting} endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
         </Watched>
       ) : (
       <Watched
@@ -455,7 +457,7 @@ function ProposalBody({
             <p className="text-4xl font-bold text-primary">{formatTotal(proposal.total_cost)}</p>
           </>
         )}
-        {showSameDay && <SameDayBanner mode="inline" endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
+        {showSameDay && <SameDayBanner mode="inline" salting={sameDaySalting} endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
       </Watched>
       )}
 
