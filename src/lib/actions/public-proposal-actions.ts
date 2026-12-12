@@ -29,7 +29,7 @@ import type { ProposalZoneSnapshot } from "@/types/domain";
 import { applyOption, readOptions } from "@/lib/proposal-options";
 import { addonsCents, markChosen, pickAddons, readAddons, withAddons } from "@/lib/proposal-addons";
 import { atSigningForSnapshot } from "@/lib/sales/mhic";
-import { offerLive, sameDayReason, takeOffer, withSameDay } from "@/lib/same-day-offer";
+import { offerLive, sameDayReason, noFreeSalting, takeOffer, withSameDay } from "@/lib/same-day-offer";
 import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import type { Json } from "@/lib/supabase/database.types";
 
@@ -104,7 +104,7 @@ export async function respondToProposal(
   if (live) {
     const priorDiscount = Number(proposal.discount_amount ?? 0);
     const owedCents = Math.max(0, Math.round((newTotal - priorDiscount) * 100));
-    const record = takeOffer({ owedCents, previousReason: proposal.discount_reason ?? null, endsAt: live.endsAt, now });
+    const record = takeOffer({ owedCents, previousReason: proposal.discount_reason ?? null, endsAt: live.endsAt, now, noSalting: noFreeSalting(proposal.options) });
     if (record.discountCents > 0) {
       newOptions = withSameDay(newOptions ?? proposal.options, record);
       sameDay = { discountAmount: Math.round(priorDiscount * 100 + record.discountCents) / 100, reason: sameDayReason(proposal.discount_reason ?? null) };
