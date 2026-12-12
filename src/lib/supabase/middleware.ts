@@ -43,10 +43,11 @@ import type { Database } from "./database.types";
 // /u: they have no account and must never meet a sign-in wall.
 // /lights/<partner> is the Christmas lights sign-up a partner sends their
 // customers (Dec 5); each sign-up is saved under that partner.
+// /overnight-tree is the overnight Christmas tree booking, paid up front.
 // /lead is a new lead's price and draft reply, texted to the account
 // manager for a Yes or No from their phone (lib/data/lead-quote.ts). The
 // long random token in the link is the key, like /crew.
-export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk", "/lights", "/bid", "/merch"] as const;
+export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk", "/lights", "/bid", "/merch", "/overnight-tree"] as const;
 
 export function isPublic(pathname: string): boolean {
   return PUBLIC_PREFIXES.some(
