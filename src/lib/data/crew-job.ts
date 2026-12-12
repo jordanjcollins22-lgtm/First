@@ -119,7 +119,10 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
   const chosen = list.find((p) => p.status === "accepted") ?? list[0] ?? null;
 
   const place = (job as unknown as { properties: { address: string; lat: number | null; lng: number | null; customers: { name: string } | null } | null }).properties;
-  const snapshot = (Array.isArray(chosen?.scope_snapshot) ? chosen?.scope_snapshot : []) as unknown as (ProposalZoneSnapshot & { lines?: Line[] })[];
+  const view = readCrewView(chosen?.options);
+  const snapshot = ((Array.isArray(chosen?.scope_snapshot) ? chosen?.scope_snapshot : []) as unknown as (ProposalZoneSnapshot & { lines?: Line[] })[]).filter(
+    (z) => !view.hideAreas.has(z.zoneName)
+  );
 
   const materials = areaMaterials(snapshot, chosen?.estimate);
   const setPay = readSetPay(chosen?.options);
@@ -130,7 +133,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
 
   return {
     jobId,
-    title: cleanTitle(job.name ?? "", place?.address ?? ""),
+    title: view.title ?? cleanTitle(job.name ?? "", place?.address ?? ""),
     clientName: place?.customers?.name ?? "",
     address: place?.address ?? "",
     lat: place?.lat ?? null,
@@ -202,6 +205,19 @@ export function areaMaterials(zones: { priceCents?: number | null; serviceLabel?
     if (total) zones.forEach((z, i) => (out[i] += Math.round((rest * Math.max(0, z.priceCents ?? 0)) / total)));
   }
   return out;
+}
+
+/**
+ * What the office chose to leave off one crew sheet, from the proposal's
+ * options: `crewHideAreas` (area names this crew isn't doing, say the prepaid
+ * salting on a leaf-only visit) and `crewTitle` (what the sheet is called
+ * instead of the job's name). The job itself keeps every area.
+ */
+export function readCrewView(rawOptions: unknown): { hideAreas: Set<string>; title: string | null } {
+  const o = (rawOptions && typeof rawOptions === "object" ? rawOptions : {}) as { crewHideAreas?: unknown; crewTitle?: unknown };
+  const hide = Array.isArray(o.crewHideAreas) ? o.crewHideAreas.filter((n): n is string => typeof n === "string") : [];
+  const title = typeof o.crewTitle === "string" && o.crewTitle.trim() ? o.crewTitle.trim() : null;
+  return { hideAreas: new Set(hide), title };
 }
 
 /** "1792 Cosner Road, Forest Hill, ..., Retaining wall repair" reads as "Retaining wall repair". */
