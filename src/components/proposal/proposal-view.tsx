@@ -224,11 +224,6 @@ function ProposalBody({
           renderings={offered?.renderings ?? []}
           options={offered?.options ?? []}
           selected={optionKey}
-          onSelect={(key) => {
-            click("choose-option", key);
-            setOptionKey(key);
-          }}
-          locked={!open}
           layers={addonLayers(addons, addonKeys, !open)}
           addonPicture={addonPicture}
         />
@@ -236,7 +231,9 @@ function ProposalBody({
 
       {/* 2. The main scope. */}
       <Watched section="scope" className="flex flex-col gap-6">
-        <h2 className="text-lg font-semibold">Scope of work</h2>
+        {/* With packages, the package cards below are the scope: the same
+            work written out here too asked the client the same question twice. */}
+        {!offered && <h2 className="text-lg font-semibold">Scope of work</h2>}
         {proposal.scope_snapshot.length === 0 ? (
           <p className="text-sm text-muted-foreground">No work areas on this proposal.</p>
         ) : (
@@ -257,13 +254,13 @@ function ProposalBody({
                   and areas that say nothing of their own no longer have a box
                   to name it in. For a service with one area the heading is
                   just its name, which is what that box said anyway. */}
-              <h3 className="text-base font-semibold">{groupHeading(group)}</h3>
+              {!offered && <h3 className="text-base font-semibold">{groupHeading(group)}</h3>}
 
               {/* Framed like everything else on the page. The scope moved out
                   of the per-area boxes and briefly lost the box with it, which
                   left the one thing a client is agreeing to as loose text
                   between two headings. */}
-              {(shared || namesAreas) && (
+              {!offered && (shared || namesAreas) && (
                 <div className="flex flex-col gap-3 rounded-2xl border border-border p-4">
                   {shared && <ScopeText text={shared} />}
                   {namesAreas && (
@@ -284,8 +281,8 @@ function ProposalBody({
               {group.zones.map((zone, i) => {
                 // An area earns a block of its own by having something of its
                 // own to show: wording written about it, or photographs of it.
-                const ownScope = apart.has(i) ? (zone.scopeText ?? "").trim() : "";
-                if (!hasOwnBlock(zone, apart.has(i))) return null;
+                const ownScope = !offered && apart.has(i) ? (zone.scopeText ?? "").trim() : "";
+                if (offered ? zone.photoPaths.length === 0 : !hasOwnBlock(zone, apart.has(i))) return null;
                 return (
             <div key={`${group.service}-${i}`} className="flex flex-col gap-3 rounded-2xl border border-border p-4">
               <div className="flex items-start justify-between gap-2">
@@ -563,6 +560,7 @@ function ProposalBody({
             todayCents={showSameDay ? sameDayTodayCents : null}
             sameDayEndsAt={showSameDay ? sameDayEndsAt : null}
             needsOption={offered != null && !picked}
+            fromCents={offered ? Math.min(...offered.options.map((o) => o.totalCents)) : null}
             pending={isPending}
             error={error}
             liftForPreview={hasSendBar}

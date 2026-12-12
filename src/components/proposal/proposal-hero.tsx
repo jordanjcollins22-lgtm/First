@@ -3,7 +3,6 @@
 import { FocusableSiteMap } from "@/components/proposal/focusable-site-map";
 import { ResizedImage } from "@/components/proposal/resized-image";
 import { LotPicker } from "@/components/intake/lot-picker";
-import { cn } from "@/lib/utils";
 import { PREVIEW } from "@/lib/storage-image-url";
 import type { LotData } from "@/lib/lot-map";
 import type { ProposalOption, RenderingZone } from "@/lib/proposal-options";
@@ -19,7 +18,8 @@ import type { ProposalSiteImageTransform, ProposalZoneSnapshot } from "@/types/d
  * package's drawing, and every add-on they tick is laid over it (add-ons with a
  * see-through layer). An add-on with only a whole picture of its own shows that
  * picture while it is the last one ticked, so the top still answers "what does
- * it look like with that".
+ * it look like with that". No package buttons here: the package cards are the
+ * one place the client picks, and the picture follows them.
  */
 export function ProposalHero({
   siteImagePath,
@@ -29,8 +29,6 @@ export function ProposalHero({
   renderings,
   options,
   selected,
-  onSelect,
-  locked,
   layers,
   addonPicture,
 }: {
@@ -41,8 +39,6 @@ export function ProposalHero({
   renderings: RenderingZone[];
   options: ProposalOption[];
   selected: string | null;
-  onSelect: (key: string) => void;
-  locked: boolean;
   /** See-through add-on pictures to lay over the main one. */
   layers: string[];
   /** A ticked add-on's own whole picture, shown in place of the main one. */
@@ -67,32 +63,5 @@ export function ProposalHero({
   }
   if (!picture) return null;
 
-  return (
-    <div className="flex flex-col gap-3">
-      {picture}
-      {options.length > 1 && (
-        <div className="flex flex-wrap justify-center gap-2">
-          {options.map((o) => {
-            const on = showing === o.key;
-            return (
-              <button
-                key={o.key}
-                type="button"
-                disabled={locked && !on}
-                onClick={() => onSelect(o.key)}
-                aria-pressed={on}
-                className={cn(
-                  "rounded-full border-2 px-4 py-1.5 text-sm font-semibold transition-colors",
-                  on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary/50",
-                  locked && !on && "opacity-50"
-                )}
-              >
-                {o.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
+  return picture;
 }

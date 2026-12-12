@@ -31,6 +31,7 @@ export function StickyAcceptBar({
   todayCents,
   sameDayEndsAt,
   needsOption,
+  fromCents,
   pending,
   error,
   liftForPreview,
@@ -46,6 +47,8 @@ export function StickyAcceptBar({
   sameDayEndsAt: string | null;
   /** More than one option and none picked yet: the button takes them to pick. */
   needsOption: boolean;
+  /** The cheapest package, shown while none is picked. */
+  fromCents?: number | null;
   pending: boolean;
   error: string | null;
   /** The office preview's Send bar is pinned at the bottom; sit above it. */
@@ -121,7 +124,7 @@ export function StickyAcceptBar({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           {needsOption || fullCents == null ? (
-            <p className="text-sm font-semibold leading-tight">Pick the option that suits you</p>
+            <p className="text-lg font-bold leading-tight">{fromCents != null ? `From ${money(fromCents)}` : ""}</p>
           ) : offerOn ? (
             <>
               <p className="text-lg font-bold leading-tight">
