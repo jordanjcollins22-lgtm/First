@@ -12,29 +12,19 @@ import { shareScope } from "@/lib/scope-format";
 import { ResizedImage } from "./resized-image";
 import { groupByService, groupHeading } from "@/lib/service-grouping";
 import { respondToProposal } from "@/lib/actions/public-proposal-actions";
-import { ObjectionsPanel } from "@/components/proposal/objections-panel";
-import type { ScopeLine } from "@/lib/objections";
-import { postPublicClientMessage } from "@/lib/actions/public-job-message-actions";
-import { HOW_TO_REPLY } from "@/lib/message-via";
 import { declinedWording } from "@/lib/proposal-close";
 import { clientValidityLine, expiredWording, isExpired } from "@/lib/proposal-validity";
-import { PROPOSAL_REFERENCE, zoneReference } from "@/lib/needs-reply";
 import {
   PROPOSAL_ACCEPT_NOTE,
   PROPOSAL_TERMS,
   PROPOSAL_TERMS_TITLE,
   PROPOSAL_TERMS_TITLE_AGREED,
-  SETTLING_IN_BLURB,
-  SETTLING_IN_TITLE,
 } from "@/lib/proposal-terms";
-import { expectationsFor } from "@/lib/expectations";
 import {
   AttentionProvider,
   Watched,
   useAttention,
 } from "@/components/proposal/attention-tracker";
-import { FocusableSiteMap } from "./focusable-site-map";
-import { MessageThread } from "@/components/job/message-thread";
 import type { PublicProposal } from "@/lib/data/public-proposal";
 import { displayLabel } from "@/lib/zone-scope";
 import { payPath, PREVIEW_BLOCKED } from "@/lib/proposal-flow";
@@ -42,13 +32,11 @@ import { readOptions } from "@/lib/proposal-options";
 import { OptionCards } from "@/components/proposal/option-cards";
 import { AddonPicker } from "@/components/proposal/addon-picker";
 import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
-import { SameDayBanner } from "@/components/proposal/same-day-banner";
 import { StickyAcceptBar } from "@/components/proposal/sticky-accept-bar";
-import { noFreeSalting, sameDayDiscountCents } from "@/lib/same-day-offer";
-import { RenderingGallery } from "@/components/proposal/rendering-gallery";
+import { ProposalHero } from "@/components/proposal/proposal-hero";
+import { sameDayDiscountCents } from "@/lib/same-day-offer";
 import { MhicContractBlock } from "@/components/proposal/mhic-contract-block";
 import type { MhicBlock } from "@/lib/data/mhic-contract";
-import { LotPicker } from "@/components/intake/lot-picker";
 import type { LotData } from "@/lib/lot-map";
 import type { JobMessage, ProposalStatus } from "@/types/domain";
 
@@ -102,7 +90,6 @@ export function ProposalView(props: {
 function ProposalBody({
   data,
   token,
-  messages,
   preview = false,
   lot = null,
   mhic = null,
@@ -135,19 +122,7 @@ function ProposalBody({
   function labelFor(stored: string): string {
     return displayLabel(stored, serviceNames[stored] ? { name: serviceNames[stored] } : undefined);
   }
-  /**
-   * What their own work will look like as it settles in.
-   *
-   * Derived from the scope snapshot rather than stored, so it follows the
-   * work: a client who trims the seeding off the job stops being told about
-   * germination, which a frozen paragraph would go on saying.
-   */
-  const settlingIn = expectationsFor(
-    proposal.scope_snapshot.map((zone) => ({
-      serviceLabel: labelFor(zone.serviceLabel),
-      scopeText: zone.scopeText,
-    }))
-  );
+
 
   // More than one way to do the job: the client picks one, and Accept accepts it.
   const offered = readOptions(proposal.options, proposal.scope_snapshot.length);
@@ -158,6 +133,10 @@ function ProposalBody({
   const digitalEstimate =
     !!proposal.options && typeof proposal.options === "object" && (proposal.options as { digitalEstimate?: unknown }).digitalEstimate === true;
   const [addonKeys, setAddonKeys] = useState<string[]>([]);
+  // The last ticked add-on that has only a whole picture of its own (no
+  // see-through layer): the top picture shows it while it is ticked.
+  const lastPictured = [...addonKeys].reverse().map((k) => addons.find((a) => a.key === k)).find((a) => a && !a.layerUrl && a.imageUrl);
+  const addonPicture = lastPictured ? { url: lastPictured.imageUrl!, name: lastPictured.name } : null;
   const addedCents = addonsCents(pickAddons(addons, addonKeys));
   // What they would pay at the full price with what they have picked so far,
   // for the same-day banner's "today" figure. Null until an option is picked.
@@ -169,22 +148,17 @@ function ProposalBody({
       ? null
       : Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) + addedCents;
   const [status, setStatus] = useState<ProposalStatus>(proposal.status);
+  const open = status === "sent" || status === "needs_approval";
   // The same-day offer: on the client's page while it is live, and on the
   // office's preview of one not sent yet, to see what the client will get.
   const showSameDay = Boolean(sameDayEndsAt) && (status === "sent" || (preview && status === "needs_approval"));
   const sameDayTodayCents = sameDayFullCents == null ? null : sameDayFullCents - sameDayDiscountCents(sameDayFullCents);
-  // Off for work outside the salting area: the banners then offer the 10% alone.
-  const sameDaySalting = !noFreeSalting(proposal.options);
   const [respondedAt, setRespondedAt] = useState(proposal.responded_at);
   const [decliningNote, setDecliningNote] = useState("");
   const [showDeclineForm, setShowDeclineForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [senderName, setSenderName] = useState(customerName);
-  // What they tapped "Ask about this" on, if anything. Sent with the message
-  // so the office knows which area a one-line question is about.
-  const [reference, setReference] = useState<string | null>(null);
-  const messageBoxRef = useRef<HTMLDivElement | null>(null);
+
   // The real Accept buttons, so the sticky bar can step aside once they show.
   const acceptRef = useRef<HTMLDivElement | null>(null);
   const router = useRouter();
@@ -237,66 +211,30 @@ function ProposalBody({
         <p className="text-muted-foreground">
           {customerName ? `Prepared for ${customerName}` : "Prepared for you"} · {propertyAddress}
         </p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          Here&apos;s exactly what we&apos;d recommend for your property: the scope, and what it takes to get it
-          all done right.
-        </p>
-        {/* Priced from the satellite view and county records, nobody has been
-            out. Saying we walked it would be untrue, and the client should
-            know the price can move once we see it in person. */}
-        {digitalEstimate && (
-          <p className="max-w-md rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-            This is a digital estimate, made from satellite imagery and county property records. If anything is
-            different once we&apos;re on site, we may need to adjust the proposal, and we&apos;ll always let you
-            know before we start.
-          </p>
-        )}
       </div>
 
-      {/* A short line at the top so the offer is seen before the scroll; the
-          full banner sits right above the price. */}
-      {showSameDay && <SameDayBanner mode="strip" salting={sameDaySalting} endsAt={sameDayEndsAt!} todayCents={null} fullCents={null} />}
+      {/* 1. The picture: their property with what they have picked on it,
+          changing as they tap a package or tick an add-on. */}
+      <Watched section="property-map">
+        <ProposalHero
+          siteImagePath={proposal.site_image_transform ? proposal.site_image_path : null}
+          transform={proposal.site_image_transform ?? null}
+          zones={proposal.scope_snapshot}
+          lot={lot}
+          renderings={offered?.renderings ?? []}
+          options={offered?.options ?? []}
+          selected={optionKey}
+          onSelect={(key) => {
+            click("choose-option", key);
+            setOptionKey(key);
+          }}
+          locked={!open}
+          layers={addonLayers(addons, addonKeys, !open)}
+          addonPicture={addonPicture}
+        />
+      </Watched>
 
-      {proposal.site_image_path && proposal.site_image_transform && (
-        <Watched section="property-map">
-          <h2 className="mb-2 text-lg font-semibold">Your property</h2>
-          <FocusableSiteMap
-            imagePath={proposal.site_image_path}
-            transform={proposal.site_image_transform}
-            zones={proposal.scope_snapshot}
-            // What they have ticked below is drawn on their photo as they tick it.
-            layers={addonLayers(addons, addonKeys, status !== "sent" && status !== "needs_approval")}
-          />
-        </Watched>
-      )}
-
-      {/* No site map was drawn (a quick lawn quote, say): their lot from the
-          county instead, with the house on it, so the page still shows the
-          place we are talking about. */}
-      {!(proposal.site_image_path && proposal.site_image_transform) && lot && (
-        <Watched section="property-map">
-          <h2 className="mb-2 text-lg font-semibold">Your property</h2>
-          <LotPicker lot={lot} picked={["whole"]} readOnly caption="Your property line and house from the county map." />
-        </Watched>
-      )}
-
-      {/* Drawn proposals: today beside each package, area by area. Above the
-          scope, because the pictures are what a client is buying. */}
-      {offered?.renderings && offered.renderings.length > 0 && (
-        <Watched section="renderings">
-          <RenderingGallery
-            zones={offered.renderings}
-            options={offered.options}
-            selected={optionKey}
-            onSelect={(key) => {
-              click("choose-option", key);
-              setOptionKey(key);
-            }}
-            locked={status !== "sent" && status !== "needs_approval"}
-          />
-        </Watched>
-      )}
-
+      {/* 2. The main scope. */}
       <Watched section="scope" className="flex flex-col gap-6">
         <h2 className="text-lg font-semibold">Scope of work</h2>
         {proposal.scope_snapshot.length === 0 ? (
@@ -335,22 +273,7 @@ function ProposalBody({
                        named in it, so it is not named twice. */
                     <p className="border-t border-border/60 pt-3 text-sm text-muted-foreground">
                       Covers{" "}
-                      {group.zones.map((zone, i) => (
-                        <span key={`${group.service}-name-${i}`}>
-                          {i > 0 ? ", " : ""}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              click("ask-about-area", zone.zoneName);
-                              setReference(zoneReference(zone.zoneName, labelFor(zone.serviceLabel)));
-                              messageBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-                            }}
-                            className="font-medium text-foreground underline-offset-2 hover:text-primary hover:underline"
-                          >
-                            {zone.zoneName}
-                          </button>
-                        </span>
-                      ))}
+                      {group.zones.map((zone) => zone.zoneName).join(", ")}
                       .
                     </p>
                   )}
@@ -368,23 +291,6 @@ function ProposalBody({
                 <div className="min-w-0">
                   <p className="font-semibold">{zone.zoneName}</p>
                 </div>
-                {/* One tap to ask about this area specifically. The
-                    alternative is a client typing "the one by the fence" and
-                    somebody in the office guessing which that is. */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    // The most informative thing a client can do short of
-                    // replying: it names the part of the job they are unsure
-                    // about without them having to write anything.
-                    click("ask-about-area", zone.zoneName);
-                    setReference(zoneReference(zone.zoneName, labelFor(zone.serviceLabel)));
-                    messageBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }}
-                  className="shrink-0 text-xs font-semibold text-primary underline-offset-2 hover:underline"
-                >
-                  Ask about this
-                </button>
               </div>
               {ownScope && <ScopeText text={ownScope} />}
               {zone.photoPaths.length > 0 && (
@@ -418,9 +324,8 @@ function ProposalBody({
         )}
       </Watched>
 
-      {/* The price. Nearly always the most read thing on the page, and the
-          one whose reading time is worth the most: a client sitting on this
-          for ninety seconds is deciding, and can be rung while they are. */}
+      {/* The packages, when there is more than one way to do it: part of the
+          scope, since picking one is picking the work. */}
       {offered ? (
         <Watched section="price" id="proposal-price">
           <OptionCards
@@ -430,43 +335,30 @@ function ProposalBody({
               click("choose-option", key);
               setOptionKey(key);
             }}
-            locked={status !== "sent" && status !== "needs_approval"}
+            locked={!open}
           />
-          {showSameDay && <SameDayBanner mode="inline" salting={sameDaySalting} endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
         </Watched>
       ) : (
-      <Watched
-        section="price"
-        id="proposal-price"
-        className="flex flex-col items-center gap-1 rounded-2xl border border-primary/30 bg-primary/5 p-6 text-center"
-      >
-        {proposal.discount_amount > 0 && proposal.total_cost != null ? (
-          <>
-            <p className="text-sm text-muted-foreground line-through">{formatTotal(proposal.total_cost)}</p>
-            <p className="text-sm font-medium text-muted-foreground">
-              You save {formatTotal(proposal.discount_amount)}
-              {proposal.discount_reason && `, ${proposal.discount_reason}`}
-            </p>
-            <p className="text-4xl font-bold text-primary">
-              {formatTotal(Math.max(0, proposal.total_cost - proposal.discount_amount))}
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="text-sm font-medium text-muted-foreground">Total investment</p>
-            <p className="text-4xl font-bold text-primary">{formatTotal(proposal.total_cost)}</p>
-          </>
-        )}
-        {showSameDay && <SameDayBanner mode="inline" salting={sameDaySalting} endsAt={sameDayEndsAt!} fullCents={sameDayFullCents} todayCents={sameDayTodayCents} />}
-      </Watched>
+        <Watched section="price" id="proposal-price" className="flex items-baseline justify-between rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3">
+          <p className="text-sm font-medium text-muted-foreground">
+            Total{proposal.discount_amount > 0 && proposal.discount_reason ? `, ${proposal.discount_reason}` : ""}
+          </p>
+          <p className="text-2xl font-bold text-primary">
+            {proposal.discount_amount > 0 && proposal.total_cost != null && (
+              <span className="mr-2 text-sm font-normal text-muted-foreground line-through">{formatTotal(proposal.total_cost)}</span>
+            )}
+            {formatTotal(proposal.total_cost == null ? null : Math.max(0, proposal.total_cost - proposal.discount_amount))}
+          </p>
+        </Watched>
       )}
 
+      {/* 3. Add-ons. */}
       {addons.length > 0 && (
         <Watched section="addons">
           <AddonPicker
             addons={addons}
             selected={addonKeys}
-            locked={status !== "sent" && status !== "needs_approval"}
+            locked={!open}
             onToggle={(key) => {
               click("toggle-addon", key);
               setAddonKeys((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]));
@@ -487,57 +379,13 @@ function ProposalBody({
         </Watched>
       )}
 
-      {/* Before the terms and the buttons: a client with an unanswered worry
-          does not read terms, they close the tab. Most of those worries have
-          an answer we already give on the phone. */}
-      <Watched section="questions">
-      <ObjectionsPanel
-        token={token}
-        readOnly={preview}
-        disabled={status !== "sent"}
-        lines={proposal.scope_snapshot.map<ScopeLine>((zone) => ({
-          zoneName: zone.zoneName,
-          serviceLabel: labelFor(zone.serviceLabel),
-          performedBy: zone.performedBy ?? "own",
-          partnerName: zone.partnerName ?? null,
-          priceCents: zone.priceCents ?? null,
-          priceDerived: zone.priceDerived ?? false,
-        }))}
-      />
-      </Watched>
-
-      {/* Above the general terms, because it is about their garden rather
-          than about us, and a client who skips the terms should still read
-          this. The complaint it prevents is not about quality, it is about
-          time: somebody comparing a two week old lawn to a photograph of a
-          three year old one. */}
-      {settlingIn.length > 0 && (
-        <Watched
-          section="settling-in"
-          className="flex flex-col gap-3 rounded-2xl border border-border p-4"
-        >
-          <div>
-            <h2 className="text-lg font-semibold">{SETTLING_IN_TITLE}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{SETTLING_IN_BLURB}</p>
-          </div>
-          <ul className="flex flex-col gap-3">
-            {settlingIn.map((item) => (
-              <li key={item.heading} className="border-t border-border pt-3 first:border-0 first:pt-0">
-                <p className="text-sm font-semibold">{item.heading}</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">{item.body}</p>
-                <p className="mt-1 text-xs font-medium">{item.timeframe}</p>
-                {item.theirPart && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    <span className="font-medium">Your part: </span>
-                    {item.theirPart}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Watched>
+      {/* 4. The contract. */}
+      {digitalEstimate && (
+        <p className="rounded-2xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+          This is a digital estimate, made from satellite imagery and county property records. If anything is different
+          once we&apos;re on site, we may need to adjust the proposal, and we&apos;ll always let you know before we start.
+        </p>
       )}
-
       {mhic && <MhicContractBlock block={mhic} />}
 
       {/* Between the price and the buttons deliberately. These terms exist
@@ -599,8 +447,8 @@ function ProposalBody({
                     ? picked
                       ? `Accept ${picked.name}, ${formatTotal((picked.totalCents + addedCents) / 100)}`
                       : "Choose an option above"
-                    : addedCents > 0
-                      ? `Accept, ${formatTotal(Math.max(0, (proposal.total_cost ?? 0) - proposal.discount_amount) + addedCents / 100)}`
+                    : proposal.total_cost != null
+                      ? `Accept, ${formatTotal(Math.max(0, proposal.total_cost - proposal.discount_amount) + addedCents / 100)}`
                       : "Accept this proposal"}
                 </Button>
                 <Button
@@ -702,37 +550,6 @@ function ProposalBody({
         )}
       </div>
 
-      <Watched section="message">
-      <div ref={messageBoxRef}>
-      <MessageThread
-        title="Questions? Send us a message"
-        notice={HOW_TO_REPLY}
-        messages={messages}
-        onSend={async (body, sentReference) => {
-          // Read-only in preview: a test message from the office would land
-          // in the client's thread looking like it came from them.
-          if (preview) return;
-          click("sent-message", sentReference ?? null);
-          // Falls back to the proposal itself, so every message from this
-          // page arrives with something to hang it on.
-          await postPublicClientMessage(
-            token,
-            senderName,
-            body,
-            sentReference ?? PROPOSAL_REFERENCE
-          );
-        }}
-        reference={reference}
-        onClearReference={() => setReference(null)}
-        viewerAuthorType="client"
-        showNameField
-        nameValue={senderName}
-        onNameChange={setSenderName}
-        placeholder="Ask us anything about this proposal..."
-        emptyLabel="No messages yet, ask us anything."
-      />
-      </div>
-      </Watched>
 
       {/* Accept and pay without scrolling to the end. Last in the column so
           it sticks to the bottom of the screen the whole way down. */}
