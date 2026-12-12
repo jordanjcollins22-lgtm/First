@@ -2,7 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getIntakeByToken, type PublicIntake } from "@/lib/data/evaluation-intake";
 import { lotForProperty } from "@/lib/data/lot-map";
-import { readTiers, type EvaluationTier, type TierId } from "@/lib/evaluation-tiers";
+import { offeredTiers, type EvaluationTier, type TierId } from "@/lib/evaluation-tiers";
 import type { InstantPrice } from "@/lib/instant-price";
 import type { LngLat, LotData } from "@/lib/lot-map";
 import { readTapSpots, type TapSpot } from "@/lib/tap-estimate";
@@ -90,7 +90,7 @@ function toEstimate(row: EstimateRow): ClientEstimate {
 /** The tiers a business offers, as the service role reads them. */
 export async function tiersForOrganization(organizationId: string): Promise<EvaluationTier[]> {
   const { data } = await createAdminClient().from("organizations").select("evaluation_tiers").eq("id", organizationId).maybeSingle();
-  return readTiers(data?.evaluation_tiers);
+  return offeredTiers(data?.evaluation_tiers);
 }
 
 /**
@@ -119,7 +119,7 @@ export async function getTapPreEval(token: string): Promise<TapPreEval | null> {
     home,
     lot,
     estimate: estimate ? toEstimate(estimate as unknown as EstimateRow) : null,
-    tiers: intakeRow ? await tiersForOrganization(intakeRow.organization_id) : readTiers(null),
+    tiers: intakeRow ? await tiersForOrganization(intakeRow.organization_id) : offeredTiers(null),
     photoUrls: Object.fromEntries(intake.photoUrls.map((p) => [p.path, p.url])),
     test: jobRow?.is_test === true,
   };
