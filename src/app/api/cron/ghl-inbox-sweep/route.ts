@@ -9,6 +9,7 @@ import { getConversationMessages, searchRecentConversations } from "@/lib/ghl/cl
 import { captureHealth, conversationsToOpen, inboundFromMessages, parseConversation } from "@/lib/ghl/inbox";
 import { captureInbound, JS_ORG_ID } from "@/lib/ghl/capture";
 import { syncActiveProjectTags } from "@/lib/data/active-project-tags";
+import { syncPaidClientTags } from "@/lib/data/paid-clients";
 import { adLeadSweep } from "@/lib/data/ad-lead-autopilot";
 import { runAutoReplies, runStaffRetexts, textStaff } from "@/lib/data/auto-reply";
 import { runStalledLeadAlerts } from "@/lib/data/stalled-leads";
@@ -96,6 +97,9 @@ export async function GET(request: NextRequest) {
   // app's approved and in-progress jobs. Its own failure doesn't fail the run.
   if (started.getUTCMinutes() % 10 === 0) {
     await syncActiveProjectTags(JS_ORG_ID).catch((error) => log.error("active-project.sync-failed", error));
+    // And "paid-client" follows payments and accepted proposals, taking the
+    // lead tags off, so nobody who paid gets a "move forward" text (Dec 8).
+    await syncPaidClientTags(JS_ORG_ID).catch((error) => log.error("paid-client.sync-failed", error));
   }
 
   const { data: stateRows } = await admin.from("ghl_capture_state").select("*").eq("id", 1).limit(1);
