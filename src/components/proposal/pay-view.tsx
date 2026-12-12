@@ -44,7 +44,10 @@ export function PayView({
   returnUrl,
   sameDayEndsAt = null,
   sameDayCents = 0,
+  sameDaySalting = true,
 }: {
+  /** False when the free salting was switched off on this proposal. */
+  sameDaySalting?: boolean;
   /** The same-day 10% in the price shown, which cash or check gives back. */
   sameDayCents?: number;
   /** Accepted with the same-day bonus, still unpaid: when it ends. */
@@ -159,7 +162,7 @@ export function PayView({
         </p>
       </div>
 
-      {sameDayEndsAt && !paying && <SameDayBanner mode="kept" endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
+      {sameDayEndsAt && !paying && <SameDayBanner mode="kept" salting={sameDaySalting} endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
 
       {preview && (
         <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-center text-xs font-semibold text-amber-700">
@@ -281,7 +284,7 @@ export function PayView({
             </p>
             {sameDayEndsAt && sameDayCents > 0 && (
               <p className="mt-1 text-sm font-medium text-amber-700">
-                Cash or check is the full price. The 10% off and free salting are for paying online today.
+                Cash or check is the full price. The 10% off{sameDaySalting ? " and free salting are" : " is"} for paying online today.
               </p>
             )}
           </div>

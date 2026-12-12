@@ -93,6 +93,7 @@ export default async function ProposalPayPage({
       returnUrl={returnUrl}
       organizationName={data.organizationName}
       sameDayEndsAt={keptEndsAt}
+      sameDaySalting={!sameDay || sameDay.freeSaltings > 0}
       // What cash or check would add back to what is due now (the 10%, or its
       // share of a deposit on home-improvement work).
       sameDayCents={

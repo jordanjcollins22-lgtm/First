@@ -53,6 +53,7 @@ export function SameDayBanner({
   todayCents,
   fullCents,
   mode = "offer",
+  salting = true,
 }: {
   endsAt: string;
   /** What they pay today with the 10% off. */
@@ -60,6 +61,8 @@ export function SameDayBanner({
   /** The price without it. */
   fullCents: number | null;
   mode?: "offer" | "kept" | "strip" | "inline";
+  /** False on a proposal with the free salting switched off: the 10% only. */
+  salting?: boolean;
 }) {
   const left = useLeft(Date.parse(endsAt));
   if (left?.over) return null;
@@ -79,7 +82,7 @@ export function SameDayBanner({
           </span>
         </div>
         <p className="mt-0.5 text-sm text-emerald-900/80">
-          {SAME_DAY_PERCENT}% off{saveCents != null && saveCents > 0 ? ` (you save ${money(saveCents)})` : ""} plus a free salting this winter. Accept and pay online by
+          {SAME_DAY_PERCENT}% off{saveCents != null && saveCents > 0 ? ` (you save ${money(saveCents)})` : ""}{salting ? " plus a free salting this winter" : ""}. Accept and pay online by
           midnight.
         </p>
       </div>
@@ -94,7 +97,7 @@ export function SameDayBanner({
       >
         <span className="flex items-center gap-2 text-sm font-semibold">
           <Gift className="h-4 w-4 shrink-0 text-amber-300" />
-          Book today: {SAME_DAY_PERCENT}% off + free salting
+          Book today: {SAME_DAY_PERCENT}% off{salting ? " + free salting" : ""}
         </span>
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-emerald-950">
           <Timer className="h-3.5 w-3.5" />
@@ -116,7 +119,9 @@ export function SameDayBanner({
           <p className="text-xs font-medium text-white/80">Ends at midnight</p>
         </div>
         <p className="mt-2 text-xl font-bold leading-snug">
-          {mode === "offer" ? `Book today and save ${SAME_DAY_PERCENT}%, plus a free salting.` : `Pay before midnight to keep your ${SAME_DAY_PERCENT}% off and free salting.`}
+          {mode === "offer"
+            ? `Book today and save ${SAME_DAY_PERCENT}%${salting ? ", plus a free salting" : ""}.`
+            : `Pay before midnight to keep your ${SAME_DAY_PERCENT}% off${salting ? " and free salting" : ""}.`}
         </p>
         <div className="mt-3 flex items-center gap-2">
           <Tile value={left ? String(left.h) : "--"} label="Hours" />
@@ -141,6 +146,7 @@ export function SameDayBanner({
             <span className="shrink-0 rounded-full bg-amber-400 px-3 py-1 text-sm font-bold text-emerald-950 shadow-sm">You save {money(saveCents)}</span>
           </div>
         )}
+        {salting && (
         <div className="flex items-center gap-3 rounded-xl bg-white p-3 ring-1 ring-emerald-900/10">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700">
             <Snowflake className="h-5 w-5" />
@@ -150,6 +156,7 @@ export function SameDayBanner({
             {money(FREE_SALTING_VALUE_CENTS)}.
           </p>
         </div>
+        )}
         <p className="text-xs text-emerald-900/60">
           Accept and pay online today by card, Apple Pay, Google Pay or bank. At midnight it goes back to the full price.
         </p>
