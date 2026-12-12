@@ -6,6 +6,7 @@
  */
 
 import { isTestLead } from "@/lib/am-home";
+import type { LeadCall } from "@/lib/lead-calls";
 
 export type LeadStage = "lost" | "new" | "visit" | "proposal" | "sold" | "done";
 
@@ -49,6 +50,17 @@ export interface LeadSignal {
   note?: string | null;
   bookings?: LeadBooking[];
   href?: string | null;
+  /** HighLevel, texted-in and ad sightings: the app's own jobs say more about where someone is. */
+  weak?: boolean;
+  /** The job is going on now. */
+  working?: boolean;
+  /** Paid in full. */
+  paid?: boolean;
+  /** Said they're happy: a good rating or approved the finished job. */
+  happy?: boolean;
+  /** Only carries calls to this person; not a sighting of a lead by itself. */
+  callsOnly?: boolean;
+  calls?: LeadCall[];
 }
 
 export interface Lead {
@@ -67,6 +79,42 @@ export interface Lead {
   last: LeadBooking | null;
   href: string | null;
   ghlContactId: string | null;
+  customerId: string | null;
+  working: boolean;
+  paid: boolean;
+  happy: boolean;
+  /** Calls to them, newest first. */
+  calls: LeadCall[];
+}
+
+/**
+ * The whole journey (Jordan, Dec 1): from the moment someone enters our
+ * system to the job finished and them happy.
+ */
+export const JOURNEY = [
+  { key: "new", label: "New lead" },
+  { key: "booked", label: "Visit booked" },
+  { key: "visited", label: "Visited, to price" },
+  { key: "proposal", label: "Proposal sent" },
+  { key: "won", label: "Won, needs a crew day" },
+  { key: "scheduled", label: "Crew day set" },
+  { key: "working", label: "Job going on" },
+  { key: "done", label: "Done, to collect" },
+  { key: "paid", label: "Paid" },
+  { key: "happy", label: "Happy" },
+  { key: "lost", label: "Said no" },
+] as const;
+export type Journey = (typeof JOURNEY)[number]["key"];
+
+export function journeyOf(l: Pick<Lead, "stage" | "next" | "last" | "working" | "paid" | "happy" | "calls">): Journey {
+  if (l.stage === "lost") return "lost";
+  if (l.stage === "done") return l.happy ? "happy" : l.paid ? "paid" : "done";
+  if (l.stage === "sold") return l.working ? "working" : l.next?.kind === "work" ? "scheduled" : "won";
+  if (l.calls[0]?.outcome === "not_interested") return "lost";
+  if (l.stage === "proposal") return "proposal";
+  if (l.next?.kind === "visit") return "booked";
+  if (l.stage === "visit" || l.last?.kind === "visit") return "visited";
+  return "new";
 }
 
 /** The last ten digits, so +1 (443) 555-0100 and 4435550100 match. */
@@ -109,16 +157,20 @@ export function bookingDay(b: LeadBooking): string {
 /**
  * How soon a lead needs someone to act, smallest first (Jordan, Dec 1: the
  * ones that need the most action, soonest, at the top; no action at the
- * bottom). 0 a visit today, 1 nobody has booked them yet, 2 a proposal is out
+ * bottom). 0 a visit today or a call back due, 1 nobody has booked them yet, 2 a proposal is out
  * waiting on an answer, 3 a visit coming up, 4 sold with no crew day yet,
  * 5 sold and on the calendar or already done, 6 said no.
  */
 export function actionRank(
-  l: Pick<Lead, "stage" | "next">,
+  l: Pick<Lead, "stage" | "next" | "calls">,
   today: string,
 ): number {
   if (l.next && l.next.kind === "visit" && bookingDay(l.next) === today)
     return 0;
+  const call = l.calls?.[0];
+  const open = l.stage !== "sold" && l.stage !== "done" && l.stage !== "lost";
+  if (open && call?.outcome === "not_interested") return 6;
+  if (open && call?.callbackOn && call.callbackOn <= today) return 0;
   if (l.stage === "lost") return 6;
   if (l.stage === "done") return 5;
   if (l.stage === "sold") return l.next ? 5 : 4;
@@ -154,7 +206,8 @@ export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
   });
 
   const leads: Lead[] = [];
-  for (const [root, group] of groups) {
+  for (const [root, all] of groups) {
+    let group = all;
     const first = <T>(
       pick: (s: LeadSignal) => T | null | undefined,
     ): T | null => {
@@ -164,9 +217,24 @@ export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
       }
       return null;
     };
+    const calls = group
+      .flatMap((s) => s.calls ?? [])
+      .sort((a, b) => b.at.localeCompare(a.at));
+    group = group.filter((s) => !s.callsOnly);
+    if (group.length === 0) continue;
+    // The app's own jobs say where someone is; a HighLevel or texted-in
+    // sighting only counts when it's newer than all of them (a past client
+    // asking for new work). Among those, a job still going wins over an old
+    // one that's done or said no.
+    const strong = group.filter((s) => !s.weak);
+    const newestStrong = strong.map((s) => s.cameIn).sort().pop() ?? "";
+    const counted = strong.length
+      ? group.filter((s) => !s.weak || s.cameIn > newestStrong)
+      : group;
+    const going = counted.filter((s) => s.stage !== "done" && s.stage !== "lost");
     let stage: LeadStage = "new";
     let best = -1;
-    for (const s of group) {
+    for (const s of going.length ? going : counted) {
       const r = STAGE_RANK[s.stage ?? "new"];
       if (r > best) {
         best = r;
@@ -217,6 +285,11 @@ export function mergeLeads(signals: LeadSignal[], today: string): Lead[] {
       last,
       href: first((s) => s.href),
       ghlContactId: first((s) => s.ghlContactId),
+      customerId: first((s) => s.customerId),
+      working: group.some((s) => s.working),
+      paid: group.some((s) => s.paid),
+      happy: group.some((s) => s.happy),
+      calls,
     });
   }
   return leads.sort((a, b) => {
@@ -298,6 +371,9 @@ export function jobSignal(j: Row): LeadSignal | null {
     stage,
     bookings,
     href: c.id ? `/clients/${str(c.id)}` : `/jobs/${str(j.id)}`,
+    working: status === "in_progress",
+    paid: j._paid === true,
+    happy: j._happy === true,
   };
 }
 
@@ -313,5 +389,6 @@ export function textInSignal(q: Row): LeadSignal {
     cameIn: str(q.created_at),
     stage: str(q.status) === "declined" ? "lost" : "new",
     href: `/lead/${str(q.token)}`,
+    weak: true,
   };
 }
