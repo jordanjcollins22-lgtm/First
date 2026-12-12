@@ -230,6 +230,7 @@ function ProposalBody({
       </Watched>
 
       {/* 2. The main scope. */}
+      {(!offered || proposal.scope_snapshot.some((zone) => zone.photoPaths.length > 0)) && (
       <Watched section="scope" className="flex flex-col gap-6">
         {/* With packages, the package cards below are the scope: the same
             work written out here too asked the client the same question twice. */}
@@ -321,6 +322,7 @@ function ProposalBody({
           })
         )}
       </Watched>
+      )}
 
       {/* The packages, when there is more than one way to do it: part of the
           scope, since picking one is picking the work. */}
