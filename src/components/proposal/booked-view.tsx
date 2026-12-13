@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 
 /**
@@ -12,11 +13,14 @@ export function BookedView({
   heading,
   body,
   preview,
+  children,
 }: {
   organizationName: string;
   heading: string;
   body: string;
   preview: boolean;
+  /** Anything under the message, such as the refer-a-friend block. */
+  children?: ReactNode;
 }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 px-4 py-10 text-center">
@@ -33,6 +37,7 @@ export function BookedView({
       <CheckCircle2 className="h-10 w-10 text-primary" />
       <h1 className="text-2xl font-bold">{heading}</h1>
       <p className="text-muted-foreground">{body}</p>
+      {children && <div className="mt-6 w-full">{children}</div>}
     </div>
   );
 }

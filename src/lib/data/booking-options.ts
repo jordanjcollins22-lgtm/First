@@ -12,6 +12,7 @@ import { publicProof, serviceForCode } from "@/lib/data/booking-proof";
 import { NO_PROOF } from "@/lib/booking-proof";
 import { readPhotoQuotes } from "@/lib/data/photo-quotes";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveFriendCode } from "@/lib/data/client-referral";
 import type { BookingOptions } from "@/app/book/booking-options";
 
 /**
@@ -20,7 +21,7 @@ import type { BookingOptions } from "@/app/book/booking-options";
  * person here. The public page fetches it through /book/options; the
  * owner's preview calls it directly, so both show the same thing.
  */
-export async function loadBookingOptions(params: { ref?: string; org?: string; rec?: string }): Promise<BookingOptions> {
+export async function loadBookingOptions(params: { ref?: string; org?: string; rec?: string; friend?: string }): Promise<BookingOptions> {
   const context = await resolveBookingContext(params);
   if (!context) return { status: "unknown-link" };
 
@@ -41,6 +42,7 @@ export async function loadBookingOptions(params: { ref?: string; org?: string; r
     }),
     serviceForCode(params.rec).catch(() => null),
     readPhotoQuotes(createAdminClient(), context.organizationId).catch(() => null),
+    params.friend ? resolveFriendCode(createAdminClient(), context.organizationId, params.friend) : Promise.resolve(null),
   ]);
   // Handled here too, so a page that closes early never leaves it unhandled.
   rest.catch(() => {});
@@ -51,7 +53,7 @@ export async function loadBookingOptions(params: { ref?: string; org?: string; r
 
   if (evaluatorIds.length === 0) return { status: "closed" };
 
-  const [[services, busy, notice, proof, service, photoQuotes], availability] = await Promise.all([rest, listAvailabilityData(evaluatorIds)]);
+  const [[services, busy, notice, proof, service, photoQuotes, friend], availability] = await Promise.all([rest, listAvailabilityData(evaluatorIds)]);
 
   const now = new Date();
   const slots = computeAvailableSlots({
@@ -78,5 +80,6 @@ export async function loadBookingOptions(params: { ref?: string; org?: string; r
     proof,
     service,
     photoQuoteLine: photoQuotes?.ready && photoQuotes.enabled ? photoQuotes.line : null,
+    friendName: friend?.firstName || null,
   };
 }
