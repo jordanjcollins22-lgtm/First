@@ -140,10 +140,14 @@ export const UNGOVERNED_ROUTES: Record<string, string> = {
     "Everyone's own home in the phone layout. Each person sees only their own day, link, wallet and stage; the account manager's " +
     "and owner's cards read through the same loaders their v2 home screens use, and only the owner can open another role's layout.",
   "/sales":
-    "The Sales app from the home screen (evaluations, proposals, closed projects). It is the account manager's own cards, " +
-    "for the account manager and the owner only; reads go through the same loaders and row-level security.",
+    "The Sales app from the home screen (leads, evaluations, proposals with closed projects at the bottom). It is the account manager's own cards, " +
+    "for the account manager and the owner only; reads go through the same loaders and row-level security. The Leads tab also reads " +
+    "texted-in and ad leads with the service role, and HighLevel's open opportunities with the app's HighLevel key.",
+  "/todo":
+    "To do: replies owed, estimates, jobs and follow-ups on one page. For the account manager and the owner only (checked on the page); " +
+    "reads use the service role, like the Sales Leads tab, and show names, job titles and message text the account manager already sees.",
   "/schedule":
-    "The one Schedule app from the home screen (today, next month, history). Signed-in team only; reads go through row-level " +
+    "The one Schedule app from the home screen (today, one month at a time, history). Signed-in team only; reads go through row-level " +
     "security, and site visits are the owner's all or the account manager's own clients.",
 };
 

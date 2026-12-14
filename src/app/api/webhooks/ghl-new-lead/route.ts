@@ -4,6 +4,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { isSupabaseAdminConfigured } from "@/lib/env";
 import { log } from "@/lib/log";
 import { quoteLead } from "@/lib/data/lead-quote";
+import { handleGhlFacebookContact } from "@/lib/data/ad-lead-autopilot";
 
 export const maxDuration = 60;
 
@@ -53,6 +54,20 @@ export async function POST(request: NextRequest) {
   const contactId = pick(body.contact_id, body.contactId, contact.id, custom.contact_id);
   if (!contactId) return NextResponse.json({ ok: true, ignored: "no contact id", receivedKeys: Object.keys(body) });
   const kind = pick(body.lead_kind, custom.lead_kind, request.nextUrl.searchParams.get("kind"));
+
+  // A Facebook / Instagram lead form (HighLevel's own Facebook sync made the
+  // contact): closed on autopilot like one read from Meta (Jordan, Nov 30).
+  const source = pick(contact.source, body.source, custom.source) ?? "";
+  if (/facebook|instagram|lead form|instant form/i.test(`${kind ?? ""} ${source}`)) {
+    after(() =>
+      handleGhlFacebookContact(contactId)
+        .then((r) => {
+          if (!r.ok) log.warn("ad-lead.ghl-failed", { error: r.error });
+        })
+        .catch((error) => log.error("ad-lead.ghl-failed", error))
+    );
+    return NextResponse.json({ ok: true, queued: "ad-lead" });
+  }
 
   after(() =>
     quoteLead({ contactId, kind })

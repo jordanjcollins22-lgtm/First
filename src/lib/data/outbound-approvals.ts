@@ -37,8 +37,15 @@ export interface PendingApproval {
  * email ask holdDecisionFor (src/lib/data/approval-policy.ts) instead, which
  * applies this switch and the per-kind policy together.
  */
-export async function approvalRequired(admin: Admin, organizationId: string): Promise<boolean> {
-  const { data } = await admin.from("organizations").select("require_email_approval").eq("id", organizationId).maybeSingle();
+export async function approvalRequired(
+  admin: Admin,
+  organizationId: string,
+): Promise<boolean> {
+  const { data } = await admin
+    .from("organizations")
+    .select("require_email_approval")
+    .eq("id", organizationId)
+    .maybeSingle();
   return Boolean(data?.require_email_approval);
 }
 
@@ -64,12 +71,15 @@ export async function queueApproval(
     /** Goes on its own at autoSendAt if nobody has said no. */
     sendOnExpiry?: boolean;
     autoSendAt?: Date | null;
-  }
+  },
 ): Promise<"queued" | "already"> {
   // The two policy columns are newer than database.types.ts, and are only
   // written when they say something, so an email parked the old way is
   // written exactly as it always was.
-  const policy = input.sendOnExpiry && input.autoSendAt ? { send_on_expiry: true, auto_send_at: input.autoSendAt.toISOString() } : {};
+  const policy =
+    input.sendOnExpiry && input.autoSendAt
+      ? { send_on_expiry: true, auto_send_at: input.autoSendAt.toISOString() }
+      : {};
   const { data, error } = await (admin as unknown as SupabaseClient)
     .from("outbound_approvals")
     .upsert(
@@ -85,10 +95,11 @@ export async function queueApproval(
         to_name: input.toName,
         subject: input.subject,
         body: input.body,
-        payload: (input.payload ?? {}) as Database["public"]["Tables"]["outbound_approvals"]["Row"]["payload"],
+        payload: (input.payload ??
+          {}) as Database["public"]["Tables"]["outbound_approvals"]["Row"]["payload"],
         expires_at: input.expiresAt ? input.expiresAt.toISOString() : null,
       },
-      { onConflict: "organization_id,dedupe_key", ignoreDuplicates: true }
+      { onConflict: "organization_id,dedupe_key", ignoreDuplicates: true },
     )
     .select("id");
   if (error) throw error;
@@ -101,7 +112,9 @@ export async function listPendingApprovals(): Promise<PendingApproval[]> {
   const organizationId = await getCurrentOrganizationId();
   const { data } = await supabase
     .from("outbound_approvals")
-    .select("id, source, kind, to_email, to_name, subject, body, job_id, customer_id, expires_at, created_at")
+    .select(
+      "id, source, kind, to_email, to_name, subject, body, job_id, customer_id, expires_at, created_at",
+    )
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .order("created_at", { ascending: true })
@@ -128,9 +141,16 @@ export async function listPendingApprovals(): Promise<PendingApproval[]> {
  * and how long each has. Called by whoever parked a batch, once, rather than
  * once per email.
  */
-export async function notifyApprovers(admin: Admin, organizationId: string): Promise<void> {
+export async function notifyApprovers(
+  admin: Admin,
+  organizationId: string,
+): Promise<void> {
   const [{ data: org }, { data: rows }] = await Promise.all([
-    admin.from("organizations").select("name, business_email").eq("id", organizationId).maybeSingle(),
+    admin
+      .from("organizations")
+      .select("name, business_email")
+      .eq("id", organizationId)
+      .maybeSingle(),
     admin
       .from("outbound_approvals")
       .select("to_email, to_name, kind, expires_at")
@@ -146,7 +166,12 @@ export async function notifyApprovers(admin: Admin, organizationId: string): Pro
   // the sign-in page and comes back here rather than to the front door.
   const link = `${await outboundBaseUrl()}/my-day#approvals`;
   const note = digest({
-    items: rows.map((row) => ({ toName: row.to_name, toEmail: row.to_email, kind: row.kind, expiresAt: row.expires_at })),
+    items: rows.map((row) => ({
+      toName: row.to_name,
+      toEmail: row.to_email,
+      kind: row.kind,
+      expiresAt: row.expires_at,
+    })),
     link,
     now: new Date(),
   });
@@ -158,8 +183,17 @@ export async function notifyApprovers(admin: Admin, organizationId: string): Pro
     text: note.text,
     stream: "transactional",
   });
-  if (sent.ok) log.info("approvals.notified", { organizationId, waiting: rows.length, to: maskEmail(to) });
-  else log.warn("approvals.notify_failed", { organizationId, error: sent.message });
+  if (sent.ok)
+    log.info("approvals.notified", {
+      organizationId,
+      waiting: rows.length,
+      to: maskEmail(to),
+    });
+  else
+    log.warn("approvals.notify_failed", {
+      organizationId,
+      error: sent.message,
+    });
 }
 
 /**
@@ -170,7 +204,10 @@ export async function notifyApprovers(admin: Admin, organizationId: string): Pro
  * low-risk ones nobody stopped in time go out on their own. Then whatever
  * is past its moment is closed unsent, as before.
  */
-export async function sweepApprovals(admin: Admin, now = new Date()): Promise<{ moot: number; autoSent: number; expired: number }> {
+export async function sweepApprovals(
+  admin: Admin,
+  now = new Date(),
+): Promise<{ moot: number; autoSent: number; expired: number }> {
   const moot = await closeMootApprovals(admin, now).catch(() => 0);
   const autoSent = await autoSendDueApprovals(admin, now).catch(() => 0);
   const expired = await expireOnly(admin, now);
@@ -178,16 +215,37 @@ export async function sweepApprovals(admin: Admin, now = new Date()): Promise<{ 
 }
 
 /** Kept for the crons that already call it: now the whole sweep. */
-export async function expireStaleApprovals(admin: Admin, now = new Date()): Promise<number> {
+export async function expireStaleApprovals(
+  admin: Admin,
+  now = new Date(),
+): Promise<number> {
   const result = await sweepApprovals(admin, now);
   return result.expired;
 }
 
-type ApprovalCheckRow = Pick<ApprovalRow, "id" | "source" | "dedupe_key" | "organization_id" | "customer_id" | "kind" | "job_id" | "body" | "payload">;
+type ApprovalCheckRow = Pick<
+  ApprovalRow,
+  | "id"
+  | "source"
+  | "dedupe_key"
+  | "organization_id"
+  | "customer_id"
+  | "kind"
+  | "job_id"
+  | "body"
+  | "payload"
+>;
 
 /** Why a held email no longer makes sense, read from its job or proposal. */
-export async function mootForApproval(admin: Admin, row: ApprovalCheckRow, now = new Date()): Promise<MootReason | null> {
-  const payload = (row.payload ?? {}) as { reference_id?: string | null; evaluation_at?: string | null };
+export async function mootForApproval(
+  admin: Admin,
+  row: ApprovalCheckRow,
+  now = new Date(),
+): Promise<MootReason | null> {
+  const payload = (row.payload ?? {}) as {
+    reference_id?: string | null;
+    evaluation_at?: string | null;
+  };
   const reference = payload.reference_id ?? null;
   return mootFor(admin, {
     organizationId: row.organization_id,
@@ -203,7 +261,9 @@ export async function mootForApproval(admin: Admin, row: ApprovalCheckRow, now =
 async function closeMootApprovals(admin: Admin, now: Date): Promise<number> {
   const { data: rows } = await admin
     .from("outbound_approvals")
-    .select("id, source, dedupe_key, organization_id, customer_id, kind, job_id, body, payload")
+    .select(
+      "id, source, dedupe_key, organization_id, customer_id, kind, job_id, body, payload",
+    )
     .eq("status", "pending")
     .neq("source", "team_request")
     .order("created_at", { ascending: true })
@@ -220,8 +280,16 @@ async function closeMootApprovals(admin: Admin, now: Date): Promise<number> {
 }
 
 /** Close one unsent because the app can see it no longer makes sense. */
-export async function closeAsMoot(admin: Admin, row: ApprovalCheckRow, reason: MootReason): Promise<void> {
-  await settle(admin, row, { status: "expired", detail: MOOT_LABEL[reason], moot: reason });
+export async function closeAsMoot(
+  admin: Admin,
+  row: ApprovalCheckRow,
+  reason: MootReason,
+): Promise<void> {
+  await settle(admin, row, {
+    status: "expired",
+    detail: MOOT_LABEL[reason],
+    moot: reason,
+  });
 }
 
 /**
@@ -238,8 +306,21 @@ async function autoSendDueApprovals(admin: Admin, now: Date): Promise<number> {
     .order("auto_send_at", { ascending: true })
     .limit(50);
   let sent = 0;
-  for (const row of (data ?? []) as (ApprovalRow & { send_on_expiry: boolean; auto_send_at: string | null })[]) {
-    if (!dueToAutoSend({ sendOnExpiry: row.send_on_expiry, autoSendAt: row.auto_send_at, expiresAt: row.expires_at }, now)) continue;
+  for (const row of (data ?? []) as (ApprovalRow & {
+    send_on_expiry: boolean;
+    auto_send_at: string | null;
+  })[]) {
+    if (
+      !dueToAutoSend(
+        {
+          sendOnExpiry: row.send_on_expiry,
+          autoSendAt: row.auto_send_at,
+          expiresAt: row.expires_at,
+        },
+        now,
+      )
+    )
+      continue;
     const result = await deliverApproval(admin, row, null);
     if (result.ok) sent += 1;
   }
@@ -251,13 +332,18 @@ async function autoSendDueApprovals(admin: Admin, now: Date): Promise<number> {
 async function expireOnly(admin: Admin, now: Date): Promise<number> {
   const { data: stale } = await admin
     .from("outbound_approvals")
-    .select("id, source, dedupe_key, organization_id, customer_id, kind, job_id, body")
+    .select(
+      "id, source, dedupe_key, organization_id, customer_id, kind, job_id, body",
+    )
     .eq("status", "pending")
     .lt("expires_at", now.toISOString())
     .limit(200);
   let closed = 0;
   for (const row of stale ?? []) {
-    await settle(admin, row, { status: "expired", detail: "Not approved in time." });
+    await settle(admin, row, {
+      status: "expired",
+      detail: "Not approved in time.",
+    });
     closed += 1;
   }
   if (closed > 0) log.info("approvals.expired", { closed });
@@ -273,8 +359,15 @@ type ApprovalRow = Database["public"]["Tables"]["outbound_approvals"]["Row"];
  * window closed. Either way it is checked once more first, because an
  * approval given on Monday should not send Tuesday's cancelled visit.
  */
-export async function deliverApproval(admin: Admin, approval: ApprovalRow, decidedBy: string | null): Promise<{ ok: boolean; message: string }> {
-  const payload = (approval.payload ?? {}) as { reply_thread_id?: string | null; reference_id?: string | null };
+export async function deliverApproval(
+  admin: Admin,
+  approval: ApprovalRow,
+  decidedBy: string | null,
+): Promise<{ ok: boolean; message: string }> {
+  const payload = (approval.payload ?? {}) as {
+    reply_thread_id?: string | null;
+    reference_id?: string | null;
+  };
   const now = new Date().toISOString();
 
   if (approval.source !== "team_request") {
@@ -283,12 +376,19 @@ export async function deliverApproval(admin: Admin, approval: ApprovalRow, decid
       await closeAsMoot(admin, approval, reason);
       // Worded so the existing list takes the row away, as it does for one
       // that went stale.
-      return { ok: false, message: `Too late for that one, so it was closed unsent: ${MOOT_LABEL[reason].toLowerCase()}` };
+      return {
+        ok: false,
+        message: `Too late for that one, so it was closed unsent: ${MOOT_LABEL[reason].toLowerCase()}`,
+      };
     }
   }
 
   if (approval.source === "evaluation_sequence") {
-    const { data: org } = await admin.from("organizations").select("name").eq("id", approval.organization_id).maybeSingle();
+    const { data: org } = await admin
+      .from("organizations")
+      .select("name")
+      .eq("id", approval.organization_id)
+      .maybeSingle();
     const sent = await sendOutbound({
       organizationId: approval.organization_id,
       to: approval.to_email,
@@ -299,7 +399,13 @@ export async function deliverApproval(admin: Admin, approval: ApprovalRow, decid
       inReplyTo: payload.reply_thread_id ?? null,
     });
     if (sent.ok) {
-      await threadSentEmail(admin, { organizationId: approval.organization_id, jobId: approval.job_id, customerId: approval.customer_id, subject: approval.subject, body: approval.body });
+      await threadSentEmail(admin, {
+        organizationId: approval.organization_id,
+        jobId: approval.job_id,
+        customerId: approval.customer_id,
+        subject: approval.subject,
+        body: approval.body,
+      });
       await admin.rpc("evaluation_sequence_sent", {
         p_dedupe_key: approval.dedupe_key,
         p_message_id: sent.id,
@@ -307,14 +413,28 @@ export async function deliverApproval(admin: Admin, approval: ApprovalRow, decid
       });
       await admin
         .from("outbound_approvals")
-        .update({ status: "sent", decided_at: now, decided_by: decidedBy, sent_at: now, provider_id: sent.id })
+        .update({
+          status: "sent",
+          decided_at: now,
+          decided_by: decidedBy,
+          sent_at: now,
+          provider_id: sent.id,
+        })
         .eq("id", approval.id);
       return { ok: true, message: "Sent." };
     }
-    await admin.rpc("evaluation_sequence_failed", { p_dedupe_key: approval.dedupe_key, p_detail: sent.message });
+    await admin.rpc("evaluation_sequence_failed", {
+      p_dedupe_key: approval.dedupe_key,
+      p_detail: sent.message,
+    });
     await admin
       .from("outbound_approvals")
-      .update({ status: "failed", decided_at: now, decided_by: decidedBy, detail: sent.message })
+      .update({
+        status: "failed",
+        decided_at: now,
+        decided_by: decidedBy,
+        detail: sent.message,
+      })
       .eq("id", approval.id);
     return { ok: false, message: sent.message };
   }
@@ -328,28 +448,40 @@ export async function deliverApproval(admin: Admin, approval: ApprovalRow, decid
     stream: "transactional",
   });
   // A note to somebody on the team is not client correspondence.
-  if (approval.source !== "team_request") await admin.from("client_message_log").upsert(
-    {
-      organization_id: approval.organization_id,
-      customer_id: approval.customer_id,
-      channel: "email",
-      kind: approval.kind,
-      reference_id: payload.reference_id ?? approval.job_id,
-      dedupe_key: approval.dedupe_key,
-      status: sent.ok ? "sent" : "failed",
-      skip_reason: null,
-      detail: sent.ok ? null : sent.message,
-      provider_id: sent.ok ? sent.id : null,
-      body: approval.body,
-    },
-    { onConflict: "organization_id,dedupe_key" }
-  );
+  if (approval.source !== "team_request")
+    await admin.from("client_message_log").upsert(
+      {
+        organization_id: approval.organization_id,
+        customer_id: approval.customer_id,
+        channel: "email",
+        kind: approval.kind,
+        reference_id: payload.reference_id ?? approval.job_id,
+        dedupe_key: approval.dedupe_key,
+        status: sent.ok ? "sent" : "failed",
+        skip_reason: null,
+        detail: sent.ok ? null : sent.message,
+        provider_id: sent.ok ? sent.id : null,
+        body: approval.body,
+      },
+      { onConflict: "organization_id,dedupe_key" },
+    );
   await admin
     .from("outbound_approvals")
     .update(
       sent.ok
-        ? { status: "sent", decided_at: now, decided_by: decidedBy, sent_at: now, provider_id: sent.id }
-        : { status: "failed", decided_at: now, decided_by: decidedBy, detail: sent.message }
+        ? {
+            status: "sent",
+            decided_at: now,
+            decided_by: decidedBy,
+            sent_at: now,
+            provider_id: sent.id,
+          }
+        : {
+            status: "failed",
+            decided_at: now,
+            decided_by: decidedBy,
+            detail: sent.message,
+          },
     )
     .eq("id", approval.id);
   if (sent.ok && approval.source !== "team_request") {
@@ -363,20 +495,45 @@ export async function deliverApproval(admin: Admin, approval: ApprovalRow, decid
   }
   // The proposal is sent from this moment, not from its approval.
   if (sent.ok && approval.kind === "proposal_ready" && approval.job_id) {
-    await admin.from("job_proposals").update({ sent_at: now }).eq("job_id", approval.job_id).is("sent_at", null);
+    await admin
+      .from("job_proposals")
+      .update({ sent_at: now })
+      .eq("job_id", approval.job_id)
+      .is("sent_at", null);
   }
-  return sent.ok ? { ok: true, message: "Sent." } : { ok: false, message: sent.message };
+  return sent.ok
+    ? { ok: true, message: "Sent." }
+    : { ok: false, message: sent.message };
 }
 
 /** Close one unsent, by a person or by the clock. */
 export async function settle(
   admin: Admin,
-  approval: Pick<ApprovalRow, "id" | "source" | "dedupe_key" | "organization_id" | "customer_id" | "kind" | "job_id" | "body">,
-  outcome: { status: "declined" | "expired"; detail: string; decidedBy?: string; declineReason?: DeclineReason; moot?: MootReason }
+  approval: Pick<
+    ApprovalRow,
+    | "id"
+    | "source"
+    | "dedupe_key"
+    | "organization_id"
+    | "customer_id"
+    | "kind"
+    | "job_id"
+    | "body"
+  >,
+  outcome: {
+    status: "declined" | "expired";
+    detail: string;
+    decidedBy?: string;
+    declineReason?: DeclineReason;
+    moot?: MootReason;
+  },
 ): Promise<void> {
   const now = new Date().toISOString();
   if (approval.source === "evaluation_sequence") {
-    await admin.rpc("evaluation_sequence_failed", { p_dedupe_key: approval.dedupe_key, p_detail: outcome.detail });
+    await admin.rpc("evaluation_sequence_failed", {
+      p_dedupe_key: approval.dedupe_key,
+      p_detail: outcome.detail,
+    });
   } else {
     await admin.from("client_message_log").upsert(
       {
@@ -387,11 +544,15 @@ export async function settle(
         reference_id: approval.job_id,
         dedupe_key: approval.dedupe_key,
         status: "skipped",
-        skip_reason: outcome.moot ? "moot" : outcome.status === "declined" ? "declined" : "not_approved_in_time",
+        skip_reason: outcome.moot
+          ? "moot"
+          : outcome.status === "declined"
+            ? "declined"
+            : "not_approved_in_time",
         detail: outcome.detail,
         body: approval.body,
       },
-      { onConflict: "organization_id,dedupe_key" }
+      { onConflict: "organization_id,dedupe_key" },
     );
   }
   // The reason columns are newer than database.types.ts.
@@ -402,7 +563,9 @@ export async function settle(
       decided_at: now,
       decided_by: outcome.decidedBy ?? null,
       detail: outcome.detail,
-      ...(outcome.declineReason ? { decline_reason: outcome.declineReason } : {}),
+      ...(outcome.declineReason
+        ? { decline_reason: outcome.declineReason }
+        : {}),
       ...(outcome.moot ? { moot_reason: outcome.moot } : {}),
     })
     .eq("id", approval.id)

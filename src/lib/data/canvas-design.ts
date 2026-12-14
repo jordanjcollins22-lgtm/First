@@ -1,7 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import type { CanvasDesignRow } from "@/types/domain";
 
-export async function getCanvasDesignForJob(jobId: string): Promise<CanvasDesignRow | null> {
+export async function getCanvasDesignForJob(
+  jobId: string,
+): Promise<CanvasDesignRow | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("canvas_designs")

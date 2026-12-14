@@ -78,28 +78,37 @@ export interface ClientContact {
  * Read in one go rather than per message: a run reminding forty people should
  * be a handful of queries, not a hundred and twenty.
  */
-export async function contactsFor(customerIds: string[]): Promise<Map<string, ClientContact>> {
+export async function contactsFor(
+  customerIds: string[],
+): Promise<Map<string, ClientContact>> {
   const admin = createAdminClient();
   const ids = [...new Set(customerIds)].filter(Boolean);
   if (ids.length === 0) return new Map();
 
-  const [{ data: customers }, { data: consent }, { data: texted }] = await Promise.all([
-    admin
-      .from("customers")
-      .select("id, name, email, phone, do_not_contact, unsubscribe_token")
-      .in("id", ids),
-    admin.from("client_consent").select("customer_id, channel, state").in("customer_id", ids),
-    admin
-      .from("client_message_log")
-      .select("customer_id")
-      .eq("channel", "sms")
-      .eq("status", "sent")
-      .in("customer_id", ids),
-  ]);
+  const [{ data: customers }, { data: consent }, { data: texted }] =
+    await Promise.all([
+      admin
+        .from("customers")
+        .select("id, name, email, phone, do_not_contact, unsubscribe_token")
+        .in("id", ids),
+      admin
+        .from("client_consent")
+        .select("customer_id, channel, state")
+        .in("customer_id", ids),
+      admin
+        .from("client_message_log")
+        .select("customer_id")
+        .eq("channel", "sms")
+        .eq("status", "sent")
+        .in("customer_id", ids),
+    ]);
 
   const stateOf = new Map<string, ConsentState>();
   for (const row of consent ?? []) {
-    stateOf.set(`${row.customer_id}:${row.channel}`, (row.state as ConsentState) ?? "unknown");
+    stateOf.set(
+      `${row.customer_id}:${row.channel}`,
+      (row.state as ConsentState) ?? "unknown",
+    );
   }
   const everTexted = new Set((texted ?? []).map((row) => row.customer_id));
 
@@ -117,12 +126,15 @@ export async function contactsFor(customerIds: string[]): Promise<Map<string, Cl
         textedBefore: everTexted.has(row.id),
         unsubscribeToken: row.unsubscribe_token,
       },
-    ])
+    ]),
   );
 }
 
 /** The keys already used, so nothing is sent twice. */
-export async function alreadySent(organizationId: string, keys: string[]): Promise<Set<string>> {
+export async function alreadySent(
+  organizationId: string,
+  keys: string[],
+): Promise<Set<string>> {
   if (keys.length === 0) return new Set();
   const admin = createAdminClient();
   const { data } = await admin
@@ -158,7 +170,7 @@ export async function sendClientMessage(
   message: ClientMessage,
   contact: ClientContact,
   window: QuietWindow,
-  now = new Date()
+  now = new Date(),
 ): Promise<SendOutcome> {
   const admin = createAdminClient();
 
@@ -166,15 +178,17 @@ export async function sendClientMessage(
   const verdict = consentVerdict({
     basis: message.basis,
     channel: message.channel,
-    state: message.channel === "sms" ? contact.smsConsent : contact.emailConsent,
+    state:
+      message.channel === "sms" ? contact.smsConsent : contact.emailConsent,
     doNotContact: contact.doNotContact,
-    providerReady: message.channel === "sms" ? isSmsConfigured : isResendConfigured,
+    providerReady:
+      message.channel === "sms" ? isSmsConfigured : isResendConfigured,
     address,
   });
 
   const record = async (
     status: "sent" | "skipped" | "failed",
-    extra: { skipReason?: string; detail?: string; providerId?: string | null }
+    extra: { skipReason?: string; detail?: string; providerId?: string | null },
   ) => {
     await admin.from("client_message_log").upsert(
       {
@@ -190,13 +204,21 @@ export async function sendClientMessage(
         provider_id: extra.providerId ?? null,
         body: message.body,
       },
-      { onConflict: "organization_id,dedupe_key" }
+      { onConflict: "organization_id,dedupe_key" },
     );
   };
 
   if (!verdict.send) {
-    log.warn("client_message.skipped", { kind: message.kind, channel: message.channel, customerId: message.customerId, reason: verdict.reason });
-    await record("skipped", { skipReason: verdict.reason, detail: verdict.detail });
+    log.warn("client_message.skipped", {
+      kind: message.kind,
+      channel: message.channel,
+      customerId: message.customerId,
+      reason: verdict.reason,
+    });
+    await record("skipped", {
+      skipReason: verdict.reason,
+      detail: verdict.detail,
+    });
     return { sent: false, reason: verdict.reason, detail: verdict.detail };
   }
 
@@ -215,7 +237,12 @@ export async function sendClientMessage(
       now,
     });
     if (moot) {
-      log.info("client_message.moot", { kind: message.kind, channel: message.channel, customerId: message.customerId, reason: moot });
+      log.info("client_message.moot", {
+        kind: message.kind,
+        channel: message.channel,
+        customerId: message.customerId,
+        reason: moot,
+      });
       await record("skipped", { skipReason: "moot", detail: MOOT_LABEL[moot] });
       return { sent: false, reason: "moot", detail: MOOT_LABEL[moot] };
     }
@@ -225,7 +252,11 @@ export async function sendClientMessage(
   // once the window is open, which is what a person means by "the evening
   // before" when the job was scheduled at midnight.
   if (isQuiet(now, window)) {
-    return { sent: false, reason: "quiet_hours", detail: "Held until the morning." };
+    return {
+      sent: false,
+      reason: "quiet_hours",
+      detail: "Held until the morning.",
+    };
   }
 
   // Parked for the owner where the policy for this kind says so (or the
@@ -234,7 +265,11 @@ export async function sendClientMessage(
   // everything needed to send it later.
   const hold =
     message.automatic && message.channel === "email"
-      ? await holdDecisionFor(admin, { organizationId: message.organizationId, kind: message.kind, aiWritten: message.aiWritten })
+      ? await holdDecisionFor(admin, {
+          organizationId: message.organizationId,
+          kind: message.kind,
+          aiWritten: message.aiWritten,
+        })
       : null;
   if (hold?.hold) {
     const staleAt = staleAfter(message.kind, now);
@@ -250,14 +285,29 @@ export async function sendClientMessage(
       toName: contact.name,
       subject: message.subject,
       body: message.body,
-      payload: { reference_id: message.referenceId ?? null, held_because: hold.reason },
+      payload: {
+        reference_id: message.referenceId ?? null,
+        held_because: hold.reason,
+      },
       expiresAt: staleAt,
       sendOnExpiry: Boolean(sendAt),
       autoSendAt: sendAt,
     });
-    if (queued === "already") return { sent: false, reason: "already_sent", detail: "Already waiting for approval." };
-    await record("skipped", { skipReason: "awaiting_approval", detail: "Waiting for approval." });
-    return { sent: false, reason: "awaiting_approval", detail: "Waiting for approval." };
+    if (queued === "already")
+      return {
+        sent: false,
+        reason: "already_sent",
+        detail: "Already waiting for approval.",
+      };
+    await record("skipped", {
+      skipReason: "awaiting_approval",
+      detail: "Waiting for approval.",
+    });
+    return {
+      sent: false,
+      reason: "awaiting_approval",
+      detail: "Waiting for approval.",
+    };
   }
 
   // Claimed before it is sent, so two runs at once cannot both pass here.
@@ -281,7 +331,12 @@ export async function sendClientMessage(
       const number = toE164(contact.phone ?? "");
       if (!number) throw new Error("Unreadable phone number.");
       await sendSms(number, message.body, { name: contact.name });
-      log.info("client_message.sent", { kind: message.kind, channel: "sms", customerId: message.customerId, to: maskPhone(number) });
+      log.info("client_message.sent", {
+        kind: message.kind,
+        channel: "sms",
+        customerId: message.customerId,
+        to: maskPhone(number),
+      });
       return { sent: true, providerId: null };
     }
 
@@ -302,11 +357,23 @@ export async function sendClientMessage(
       subject: message.subject,
       body: message.body,
     });
-    log.info("client_message.sent", { kind: message.kind, channel: "email", customerId: message.customerId, to: maskEmail(contact.email), providerId: result.id });
+    log.info("client_message.sent", {
+      kind: message.kind,
+      channel: "email",
+      customerId: message.customerId,
+      to: maskEmail(contact.email),
+      providerId: result.id,
+    });
     return { sent: true, providerId: result.id };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "The provider refused it.";
-    log.error("client_message.failed", error, { kind: message.kind, channel: message.channel, customerId: message.customerId, dedupeKey: message.dedupeKey });
+    const detail =
+      error instanceof Error ? error.message : "The provider refused it.";
+    log.error("client_message.failed", error, {
+      kind: message.kind,
+      channel: message.channel,
+      customerId: message.customerId,
+      dedupeKey: message.dedupeKey,
+    });
     await record("failed", { detail });
     return { sent: false, reason: "failed", detail };
   }
@@ -352,6 +419,6 @@ export async function recordConsent(input: {
       changed_at: new Date().toISOString(),
       changed_by: input.changedBy ?? null,
     },
-    { onConflict: "customer_id,channel" }
+    { onConflict: "customer_id,channel" },
   );
 }

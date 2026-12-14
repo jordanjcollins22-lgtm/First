@@ -29,7 +29,9 @@ export async function listKitTools(): Promise<KitTool[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tools")
-    .select("id, name, description, image_path, how_to_url, storage_location, quantity, kits, kit_quantities, active")
+    .select(
+      "id, name, description, image_path, how_to_url, storage_location, quantity, kits, kit_quantities, active",
+    )
     .eq("active", true)
     .order("name");
   if (error) throw error;
@@ -54,7 +56,11 @@ export async function listKitTools(): Promise<KitTool[]> {
  * become four megabytes of PDF. The bucket is public, which is why this is a
  * plain URL rather than a signed one.
  */
-export function toolPhotoJpegUrl(path: string, width: number, height: number): string {
+export function toolPhotoJpegUrl(
+  path: string,
+  width: number,
+  height: number,
+): string {
   const base = env.supabaseUrl.replace(/\/$/, "");
   const encoded = path.split("/").map(encodeURIComponent).join("/");
   const query = new URLSearchParams({

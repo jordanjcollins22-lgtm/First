@@ -49,12 +49,16 @@ const PHOTO_URL_SECONDS = 60 * 60;
 /** Signed links for the photos, in the order they were sent. */
 async function signPhotos(
   storage: SupabaseClient["storage"],
-  paths: string[]
+  paths: string[],
 ): Promise<{ path: string; url: string }[]> {
   if (paths.length === 0) return [];
-  const { data } = await storage.from("job-photos").createSignedUrls(paths, PHOTO_URL_SECONDS);
+  const { data } = await storage
+    .from("job-photos")
+    .createSignedUrls(paths, PHOTO_URL_SECONDS);
   const byPath = new Map((data ?? []).map((s) => [s.path, s.signedUrl]));
-  return paths.flatMap((path) => (byPath.get(path) ? [{ path, url: byPath.get(path)! }] : []));
+  return paths.flatMap((path) =>
+    byPath.get(path) ? [{ path, url: byPath.get(path)! }] : [],
+  );
 }
 
 /**
@@ -64,13 +68,15 @@ async function signPhotos(
  * token is the whole of the authorisation, which is why it is 24 random hex
  * characters and why nothing about the business's other clients is here.
  */
-export async function getIntakeByToken(token: string): Promise<PublicIntake | null> {
+export async function getIntakeByToken(
+  token: string,
+): Promise<PublicIntake | null> {
   if (!/^[0-9a-f]{24}$/.test(token)) return null;
   const admin = createAdminClient();
   const { data } = await admin
     .from("evaluation_intakes")
     .select(
-      "id, job_id, token, answers, submitted_at, submitted_by, organization:organizations(name, business_phone), job:jobs(evaluation_date, evaluation_status, cancelled_at, property:properties(id, address, lat, lng, customer:customers(name)))"
+      "id, job_id, token, answers, submitted_at, submitted_by, organization:organizations(name, business_phone), job:jobs(evaluation_date, evaluation_status, cancelled_at, property:properties(id, address, lat, lng, customer:customers(name)))",
     )
     .eq("token", token)
     .maybeSingle();
@@ -94,7 +100,13 @@ export async function getIntakeByToken(token: string): Promise<PublicIntake | nu
       evaluation_date: string | null;
       evaluation_status: string;
       cancelled_at: string | null;
-      property: { id: string; address: string; lat: number | null; lng: number | null; customer: { name: string } | null } | null;
+      property: {
+        id: string;
+        address: string;
+        lat: number | null;
+        lng: number | null;
+        customer: { name: string } | null;
+      } | null;
     } | null;
   };
 
@@ -109,14 +121,19 @@ export async function getIntakeByToken(token: string): Promise<PublicIntake | nu
     submittedBy: row.submitted_by,
     businessName: row.organization?.name ?? "",
     businessPhone: row.organization?.business_phone ?? null,
-    clientFirstName: row.job?.property?.customer?.name?.trim().split(/\s+/)[0] ?? null,
+    clientFirstName:
+      row.job?.property?.customer?.name?.trim().split(/\s+/)[0] ?? null,
     address: row.job?.property?.address ?? null,
     propertyId: row.job?.property?.id ?? null,
     evaluationAt: row.job?.evaluation_date ?? null,
-    cancelled: Boolean(row.job?.cancelled_at) || row.job?.evaluation_status === "cancelled",
+    cancelled:
+      Boolean(row.job?.cancelled_at) ||
+      row.job?.evaluation_status === "cancelled",
     lat: row.job?.property?.lat ?? null,
     lng: row.job?.property?.lng ?? null,
-    photoQuote: (kind as { photo_quote?: boolean } | null)?.photo_quote === true && !row.job?.evaluation_date,
+    photoQuote:
+      (kind as { photo_quote?: boolean } | null)?.photo_quote === true &&
+      !row.job?.evaluation_date,
   };
 }
 
@@ -125,7 +142,9 @@ export async function getIntakeForJob(jobId: string): Promise<Intake | null> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("evaluation_intakes")
-    .select("id, job_id, token, answers, submitted_at, submitted_by, photo_outdated_at, wrong_property_at, photo_seen")
+    .select(
+      "id, job_id, token, answers, submitted_at, submitted_by, photo_outdated_at, wrong_property_at, photo_seen",
+    )
     .eq("job_id", jobId)
     .maybeSingle();
   if (!data) return null;

@@ -7,6 +7,7 @@ import { stripeCustomerFor } from "@/lib/stripe-customer";
 import { sendSms, toE164 } from "@/lib/sms";
 import { stripeOptions } from "@/lib/stripe-options";
 import { invoicePaymentSettings } from "@/lib/finance/autopay";
+import { BANK_ACCOUNT_OPTIONS } from "@/lib/bank-fee";
 
 function getStripeClient(): Stripe {
   return new Stripe(env.stripeSecretKey, stripeOptions());
@@ -166,7 +167,21 @@ export async function openInvoiceFor(jobId: string): Promise<{ id: string; hoste
 export async function freshInvoiceLink(invoice: { id: string; hostedUrl: string | null; stripeInvoiceId: string | null }): Promise<string | null> {
   if (!isStripeConfigured || !invoice.stripeInvoiceId) return invoice.hostedUrl;
   try {
-    const live = await getStripeClient().invoices.retrieve(invoice.stripeInvoiceId);
+    const stripe = getStripeClient();
+    const live = await stripe.invoices.retrieve(invoice.stripeInvoiceId);
+    // Invoices raised before the bank sign-in was limited to "account
+    // details only" still ask for balances. Bring an open one up to date on
+    // the way to its page. Best-effort: a refusal leaves it as it was.
+    if (live.status === "open" && live.payment_settings?.payment_method_types?.includes("us_bank_account")) {
+      await stripe.invoices
+        .update(invoice.stripeInvoiceId, {
+          payment_settings: {
+            payment_method_types: live.payment_settings.payment_method_types,
+            payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS },
+          },
+        })
+        .catch((err) => console.error("could not limit the bank permissions on the invoice:", err));
+    }
     const url = live.hosted_invoice_url ?? invoice.hostedUrl;
     if (url && url !== invoice.hostedUrl) {
       await createAdminClient().from("invoices").update({ hosted_invoice_url: url, invoice_pdf: live.invoice_pdf ?? null }).eq("id", invoice.id);
@@ -175,6 +190,37 @@ export async function freshInvoiceLink(invoice: { id: string; hostedUrl: string 
   } catch (err) {
     console.error("could not read the invoice back from Stripe:", err);
     return invoice.hostedUrl;
+  }
+}
+
+/**
+ * Narrows an open invoice to US bank account (ACH) only.
+ *
+ * For the client who tapped "Pay from your bank". The invoice raised at
+ * signing takes a card as well, and a card paid there carries no surcharge:
+ * the business would absorb about 3% on a payment the client chose to make
+ * by bank. So once they have chosen the bank, the page they land on offers
+ * only the bank.
+ *
+ * Returns false when Stripe refuses (ACH not switched on, or the invoice is
+ * no longer open), so the caller can decide; it never throws.
+ */
+export async function limitInvoiceToBank(stripeInvoiceId: string | null): Promise<boolean> {
+  if (!isStripeConfigured || !stripeInvoiceId) return false;
+  try {
+    const stripe = getStripeClient();
+    const live = await stripe.invoices.retrieve(stripeInvoiceId);
+    if (live.status !== "open") return false;
+    await stripe.invoices.update(stripeInvoiceId, {
+      payment_settings: {
+        payment_method_types: ["us_bank_account"],
+        payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS },
+      },
+    });
+    return true;
+  } catch (err) {
+    console.error("could not limit the invoice to bank only:", err);
+    return false;
   }
 }
 

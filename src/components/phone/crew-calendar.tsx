@@ -34,7 +34,7 @@ export function crewName(j: BoardJob): string {
 }
 
 /**
- * The Crew schedule: the next two weeks as a calendar (Mon to Sat), each day
+ * The Crew schedule: one month as a calendar (Mon to Sun), each day
  * showing who is booked, then the same days written out in full, then the
  * wait list. Every booking says what we're doing there, in plain words.
  */
@@ -48,6 +48,7 @@ export function CrewCalendar({
   firstOpenDay,
   appointments = [],
   canEdit = false,
+  month,
 }: {
   /** Every day in the window, Monday first, whole weeks. */
   days: string[];
@@ -61,7 +62,10 @@ export function CrewCalendar({
   appointments?: Appointment[];
   /** Move and Schedule buttons: the account manager and up only. */
   canEdit?: boolean;
+  /** "2026-12": days outside this month only fill the grid. */
+  month?: string;
 }) {
+  const inMonth = (d: string) => !month || d.startsWith(month);
   const apptsByDay = new Map<string, Appointment[]>();
   for (const a of [...appointments].sort((x, y) => x.at.localeCompare(y.at))) {
     apptsByDay.set(a.day, [...(apptsByDay.get(a.day) ?? []), a]);
@@ -78,13 +82,14 @@ export function CrewCalendar({
 
   return (
     <div className="vx-cal">
-      <div className="vx-cal-grid" role="grid" aria-label="Booked jobs, next 2 weeks">
+      <div className="vx-cal-grid" role="grid" aria-label="Booked jobs this month">
         {WEEKDAYS.map((w) => (
           <div key={w} className="vx-cal-wd">
             {w}
           </div>
         ))}
         {days.map((d) => {
+          if (!inMonth(d)) return <div key={d} className="vx-cal-day is-out" aria-hidden="true" />;
           const jobs = byDay.get(d) ?? [];
           const appts = apptsByDay.get(d) ?? [];
           return (
@@ -122,6 +127,7 @@ export function CrewCalendar({
       )}
 
       {days
+        .filter(inMonth)
         .filter((d) => (byDay.get(d) ?? []).length > 0 || (apptsByDay.get(d) ?? []).length > 0)
         .map((d) => (
           <section key={d} id={`day-${d}`} className="vx-cal-agenda">

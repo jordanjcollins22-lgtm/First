@@ -1,0 +1,493 @@
+/**
+ * Apex Shine Mobile Detailing quotes: the partner writes one with a P&L, and
+ * the client gets a link to tick add-ons and pay.
+ *
+ * Pure functions only (no database, no Stripe), so the partner's editor, the
+ * client's page and the server all work the numbers out the same way.
+ *
+ * Two fees sit on every sale and the partner can never change them: Stripe's
+ * card fee and Jordan's commission (the partner's fee_bps, 5% by default).
+ * Jordan's rule (2026-12-14): Apex keeps at least 50% gross after labor,
+ * supplies, every expense and both fees, so a quote can't go out below that.
+ */
+
+export const STRIPE_PCT = 0.029;
+export const STRIPE_FIXED_CENTS = 30;
+export const TARGET_MARGIN = 0.5;
+
+export type VehicleType = "Sedan" | "SUV" | "Truck" | "Van" | "Other";
+export const VEHICLE_TYPES: VehicleType[] = [
+  "Sedan",
+  "SUV",
+  "Truck",
+  "Van",
+  "Other",
+];
+
+/** Starting price per vehicle for a complete detail, from Apex's own quote ($425 truck + SUV). */
+export const DEFAULT_VEHICLE_PRICE: Record<VehicleType, number> = {
+  Sedan: 17500,
+  SUV: 20000,
+  Truck: 22500,
+  Van: 22500,
+  Other: 20000,
+};
+
+export interface DetailVehicle {
+  key: string;
+  name: string;
+  type: VehicleType;
+  /** A photo of the vehicle, when there is one. */
+  photo?: string | null;
+}
+
+export interface DetailAddOn {
+  key: string;
+  label: string;
+  /** What the client pays, per vehicle. */
+  cents: number;
+  /** What it costs Apex to do (labor + product), per vehicle. */
+  costCents: number;
+}
+
+export interface DetailExpense {
+  label: string;
+  cents: number;
+  /** Predicted from Settings; replaced when the vehicles change, until the partner edits it. */
+  auto?: boolean;
+}
+
+export interface DetailQuote {
+  id: string;
+  slug: string;
+  status: "draft" | "sent" | "paid";
+  clientName: string;
+  address: string;
+  serviceDate: string;
+  vehicles: DetailVehicle[];
+  request: string;
+  serviceTitle: string;
+  serviceSubtitle: string;
+  serviceBlurb: string;
+  exterior: string[];
+  interior: string[];
+  baseCents: number;
+  completionTime: string;
+  addOns: DetailAddOn[];
+  expenses: DetailExpense[];
+  notes: string[];
+  feeBps: number;
+  /** The partner's cancellation policy, from Settings. */
+  cancellation: CancellationPolicy;
+  amountPaidCents: number | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export const DEFAULT_EXTERIOR = [
+  "Hand wash & dry",
+  "Wheel & tire cleaning",
+  "Bug and road grime removal",
+  "Exterior window cleaning",
+  "Tire dressing",
+  "Spray wax protection",
+];
+
+export const DEFAULT_INTERIOR = [
+  "Thorough vacuuming",
+  "Seat and carpet cleaning",
+  "Floor mat cleaning",
+  "Dashboard & console detailing",
+  "Door panel cleaning",
+  "Interior window cleaning",
+  "Final wipe down",
+];
+
+/** Apex's add-on menu. Costs are starting guesses the partner should correct. */
+export const DEFAULT_ADD_ONS: DetailAddOn[] = [
+  { key: "pet-hair", label: "Pet Hair Removal", cents: 2500, costCents: 800 },
+  {
+    key: "carpet",
+    label: "Carpet Extraction / Shampoo",
+    cents: 4000,
+    costCents: 1500,
+  },
+  { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 1200 },
+  {
+    key: "headlights",
+    label: "Headlight Restoration",
+    cents: 4000,
+    costCents: 1200,
+  },
+  {
+    key: "ceramic",
+    label: "Ceramic Spray Topper",
+    cents: 4000,
+    costCents: 1200,
+  },
+  {
+    key: "leather",
+    label: "Leather Conditioning",
+    cents: 2500,
+    costCents: 800,
+  },
+];
+
+export function defaultExpenses(vehicleCount: number): DetailExpense[] {
+  const n = Math.max(1, vehicleCount);
+  const hours = Math.max(3, Math.round(n * 3.5));
+  return [
+    { label: `Technician pay (${hours} hrs × $20/hr)`, cents: hours * 2000 },
+    { label: `Supplies & chemicals (${n} × $20)`, cents: n * 2000 },
+    { label: "Gas / travel", cents: 1500 },
+  ];
+}
+
+// ---------------------------------------------------------------- money
+
+export function money(cents: number): string {
+  const neg = cents < 0;
+  const s = (Math.abs(cents) / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${neg ? "-" : ""}$${s}`;
+}
+
+export function shortMoney(cents: number): string {
+  return money(cents).replace(/\.00$/, "");
+}
+
+/** "$12.50" or "12.5" -> 1250. Null when it isn't a number. */
+export function parseDollars(input: string): number | null {
+  const n = Number(String(input).replace(/[$,\s]/g, ""));
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+// ---------------------------------------------------------------- P&L
+
+export interface Pnl {
+  priceCents: number;
+  stripeCents: number;
+  feeCents: number;
+  expensesCents: number;
+  grossCents: number;
+  /** 0..1 */
+  margin: number;
+  ok: boolean;
+  /** The lowest price (rounded up to $5) that clears 50%. */
+  priceFor50Cents: number;
+}
+
+export function stripeFee(cents: number): number {
+  return cents > 0 ? Math.round(cents * STRIPE_PCT) + STRIPE_FIXED_CENTS : 0;
+}
+
+export function commission(cents: number, feeBps: number): number {
+  return Math.round((cents * feeBps) / 10000);
+}
+
+/** What's left per dollar after both fees and the 50% Apex keeps. */
+function room(feeBps: number): number {
+  return 1 - TARGET_MARGIN - STRIPE_PCT - feeBps / 10000;
+}
+
+function roundUp5(cents: number): number {
+  return Math.ceil(cents / 500) * 500;
+}
+
+/** The P&L of the main service (one card charge, so it carries Stripe's 30¢). */
+export function servicePnl(
+  baseCents: number,
+  expenses: DetailExpense[],
+  feeBps: number,
+): Pnl {
+  const expensesCents = expenses.reduce((s, e) => s + Math.max(0, e.cents), 0);
+  const stripeCents = stripeFee(baseCents);
+  const feeCents = commission(baseCents, feeBps);
+  const grossCents = baseCents - stripeCents - feeCents - expensesCents;
+  const margin = baseCents > 0 ? grossCents / baseCents : 0;
+  return {
+    priceCents: baseCents,
+    stripeCents,
+    feeCents,
+    expensesCents,
+    grossCents,
+    margin,
+    ok: baseCents > 0 && margin >= TARGET_MARGIN - 1e-9,
+    priceFor50Cents: roundUp5(
+      (expensesCents + STRIPE_FIXED_CENTS) / room(feeBps),
+    ),
+  };
+}
+
+/** The P&L of one add-on on one vehicle (rides on the same charge, so no 30¢). */
+export function addOnPnl(addOn: DetailAddOn, feeBps: number): Pnl {
+  const priceCents = addOn.cents;
+  const stripeCents = Math.round(priceCents * STRIPE_PCT);
+  const feeCents = commission(priceCents, feeBps);
+  const grossCents = priceCents - stripeCents - feeCents - addOn.costCents;
+  const margin = priceCents > 0 ? grossCents / priceCents : 0;
+  return {
+    priceCents,
+    stripeCents,
+    feeCents,
+    expensesCents: addOn.costCents,
+    grossCents,
+    margin,
+    ok: priceCents > 0 && margin >= TARGET_MARGIN - 1e-9,
+    priceFor50Cents: roundUp5(addOn.costCents / room(feeBps)),
+  };
+}
+
+/** Why a quote can't go out yet. Empty when it can. */
+export function blockers(
+  q: Pick<
+    DetailQuote,
+    "baseCents" | "expenses" | "addOns" | "feeBps" | "vehicles" | "address"
+  >,
+): string[] {
+  const out: string[] = [];
+  if (!q.address.trim()) out.push("Add the address of the detail.");
+  if (q.vehicles.length === 0) out.push("Add at least one vehicle.");
+  const s = servicePnl(q.baseCents, q.expenses, q.feeBps);
+  if (!s.ok)
+    out.push(
+      `The main price keeps ${Math.round(s.margin * 100)}%. Raise it to ${shortMoney(s.priceFor50Cents)} to keep 50%.`,
+    );
+  for (const a of q.addOns) {
+    const p = addOnPnl(a, q.feeBps);
+    if (!p.ok)
+      out.push(
+        `${a.label} keeps ${Math.round(p.margin * 100)}%. Raise it to ${shortMoney(p.priceFor50Cents)} or lower its cost.`,
+      );
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- client picks
+
+/** A pick is "<vehicle key>:<add-on key>". */
+export type DetailPick = string;
+
+export interface PricedPick {
+  vehicle: DetailVehicle;
+  addOn: DetailAddOn;
+}
+
+/** Only picks this quote actually offers, each once. Anything else is dropped. */
+export function pricePicks(
+  quote: Pick<DetailQuote, "vehicles" | "addOns">,
+  picks: DetailPick[],
+): PricedPick[] {
+  const seen = new Set<string>();
+  const out: PricedPick[] = [];
+  for (const pick of picks) {
+    if (typeof pick !== "string" || seen.has(pick)) continue;
+    const [vehicleKey, addOnKey] = pick.split(":");
+    const vehicle = quote.vehicles.find((v) => v.key === vehicleKey);
+    const addOn = quote.addOns.find((a) => a.key === addOnKey);
+    if (!vehicle || !addOn) continue;
+    seen.add(pick);
+    out.push({ vehicle, addOn });
+  }
+  return out;
+}
+
+export function totalCents(
+  quote: Pick<DetailQuote, "baseCents">,
+  picks: PricedPick[],
+): number {
+  return quote.baseCents + picks.reduce((sum, p) => sum + p.addOn.cents, 0);
+}
+
+export function vehicleSummary(vehicles: DetailVehicle[]): string {
+  return vehicles.map((v) => v.name || v.type).join(" + ") || "No vehicles yet";
+}
+
+// ---------------------------------------------------------------- settings
+
+/**
+ * The partner's own price list, set once on their Settings page. A quote only
+ * picks the vehicles; its price, add-ons and predicted expenses all come from
+ * here. Jordan 2026-12-14: "service pricing and add-ons are done through
+ * settings; expenses are the only thing added on the quote".
+ */
+/**
+ * Jordan 2026-12-14: cancellations go on every quote, set in Settings.
+ * Same day (or no-show) is charged in full; inside lateHours is latePct;
+ * earlier than that is free.
+ */
+export interface CancellationPolicy {
+  sameDayPct: number;
+  lateHours: number;
+  latePct: number;
+}
+
+export const DEFAULT_CANCELLATION: CancellationPolicy = { sameDayPct: 100, lateHours: 24, latePct: 50 };
+
+export function cancellationLines(c: CancellationPolicy): string[] {
+  const out = [`More than ${c.lateHours} hours' notice: free. Full refund or move to another day.`];
+  if (c.latePct > 0) out.push(`Less than ${c.lateHours} hours' notice: ${c.latePct}% of the price is charged.`);
+  out.push(
+    c.sameDayPct > 0
+      ? `Same-day cancellation or no-show (vehicle not there or not reachable): ${c.sameDayPct === 100 ? "the full price" : `${c.sameDayPct}% of the price`} is charged.`
+      : "Same-day cancellation or no-show: free.",
+  );
+  return out;
+}
+
+export interface DetailSettings {
+  serviceTitle: string;
+  serviceSubtitle: string;
+  serviceBlurb: string;
+  exterior: string[];
+  interior: string[];
+  /** Price and hours of work for each kind of vehicle. */
+  vehicles: Record<VehicleType, { priceCents: number; hours: number }>;
+  laborRateCents: number;
+  suppliesPerVehicleCents: number;
+  travelCents: number;
+  addOns: DetailAddOn[];
+  cancellation: CancellationPolicy;
+}
+
+export const DEFAULT_SETTINGS: DetailSettings = {
+  serviceTitle: "Complete Detail",
+  serviceSubtitle: "Interior & Exterior",
+  serviceBlurb:
+    "A deep clean inside and out to restore, refresh, and protect your vehicle.",
+  exterior: DEFAULT_EXTERIOR,
+  interior: DEFAULT_INTERIOR,
+  vehicles: {
+    Sedan: { priceCents: 17500, hours: 2.5 },
+    SUV: { priceCents: 20000, hours: 3 },
+    Truck: { priceCents: 22500, hours: 3 },
+    Van: { priceCents: 22500, hours: 3.5 },
+    Other: { priceCents: 20000, hours: 3 },
+  },
+  laborRateCents: 2000,
+  suppliesPerVehicleCents: 2000,
+  travelCents: 1500,
+  addOns: DEFAULT_ADD_ONS,
+  cancellation: DEFAULT_CANCELLATION,
+};
+
+/** Saved settings over the defaults, so a missing field never breaks a quote. */
+export function mergeSettings(raw: unknown): DetailSettings {
+  const r = (
+    raw && typeof raw === "object" ? raw : {}
+  ) as Partial<DetailSettings>;
+  const vehicles = { ...DEFAULT_SETTINGS.vehicles };
+  for (const t of VEHICLE_TYPES) {
+    const v = r.vehicles?.[t];
+    if (v && Number.isFinite(v.priceCents) && Number.isFinite(v.hours))
+      vehicles[t] = { priceCents: v.priceCents, hours: v.hours };
+  }
+  const num = (v: unknown, d: number) =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d;
+  return {
+    serviceTitle: r.serviceTitle || DEFAULT_SETTINGS.serviceTitle,
+    serviceSubtitle: r.serviceSubtitle ?? DEFAULT_SETTINGS.serviceSubtitle,
+    serviceBlurb: r.serviceBlurb ?? DEFAULT_SETTINGS.serviceBlurb,
+    exterior: Array.isArray(r.exterior)
+      ? r.exterior
+      : DEFAULT_SETTINGS.exterior,
+    interior: Array.isArray(r.interior)
+      ? r.interior
+      : DEFAULT_SETTINGS.interior,
+    vehicles,
+    laborRateCents: num(r.laborRateCents, DEFAULT_SETTINGS.laborRateCents),
+    suppliesPerVehicleCents: num(
+      r.suppliesPerVehicleCents,
+      DEFAULT_SETTINGS.suppliesPerVehicleCents,
+    ),
+    travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
+    addOns: Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns,
+    cancellation: {
+      sameDayPct: Math.min(100, num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct)),
+      lateHours: Math.min(168, num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours)),
+      latePct: Math.min(100, num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct)),
+    },
+  };
+}
+
+function hoursLabel(h: number): string {
+  return Number.isInteger(h) ? String(h) : h.toFixed(1);
+}
+
+/** What the settings predict this job costs: labor, supplies, gas. */
+export function predictExpenses(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+): DetailExpense[] {
+  if (vehicles.length === 0) return [];
+  const hours = vehicles.reduce((sum, v) => sum + s.vehicles[v.type].hours, 0);
+  const n = vehicles.length;
+  return [
+    {
+      label: `Technician pay (${hoursLabel(hours)} hrs × ${shortMoney(s.laborRateCents)}/hr)`,
+      cents: Math.round(hours * s.laborRateCents),
+      auto: true,
+    },
+    {
+      label: `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)})`,
+      cents: n * s.suppliesPerVehicleCents,
+      auto: true,
+    },
+    { label: "Gas / travel", cents: s.travelCents, auto: true },
+  ];
+}
+
+export function completionTime(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+): string {
+  const h = Math.round(
+    vehicles.reduce((sum, v) => sum + s.vehicles[v.type].hours, 0),
+  );
+  if (h <= 0) return "";
+  return h <= 2 ? `${h} – ${h + 1} Hours` : `${h - 1} – ${h + 1} Hours`;
+}
+
+export interface QuotePrice {
+  /** What the settings list these vehicles at. */
+  listCents: number;
+  /** What the client is charged: the list price, or more if that's what keeps 50%. */
+  baseCents: number;
+  raised: boolean;
+}
+
+/** The job's price: the settings price, raised just enough to keep 50% when the expenses call for it. */
+export function quotePrice(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+  expenses: DetailExpense[],
+  feeBps: number,
+): QuotePrice {
+  const listCents = vehicles.reduce(
+    (sum, v) => sum + s.vehicles[v.type].priceCents,
+    0,
+  );
+  if (listCents <= 0) return { listCents, baseCents: 0, raised: false };
+  const pnl = servicePnl(listCents, expenses, feeBps);
+  if (pnl.ok) return { listCents, baseCents: listCents, raised: false };
+  return {
+    listCents,
+    baseCents: Math.max(listCents, pnl.priceFor50Cents),
+    raised: true,
+  };
+}
+
+/** Add-ons that don't keep 50%, so Settings can't be saved with them. */
+export function settingsProblems(s: DetailSettings, feeBps: number): string[] {
+  return s.addOns
+    .filter((a) => a.label.trim() && a.cents > 0)
+    .map((a) => ({ a, p: addOnPnl(a, feeBps) }))
+    .filter(({ p }) => !p.ok)
+    .map(
+      ({ a, p }) =>
+        `${a.label} keeps ${Math.round(p.margin * 100)}%. Raise it to ${shortMoney(p.priceFor50Cents)} or lower its cost.`,
+    );
+}

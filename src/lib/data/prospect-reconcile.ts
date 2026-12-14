@@ -26,7 +26,9 @@ export interface ReconcileReport {
 
 type Client = SupabaseClient<Database>;
 
-export async function reconcileProspects(supabase: Client): Promise<ReconcileReport> {
+export async function reconcileProspects(
+  supabase: Client,
+): Promise<ReconcileReport> {
   const { data: prospects, error } = await supabase
     .from("lead_prospects")
     .select("id, address_key, owner_name, phone, email")
@@ -41,14 +43,17 @@ export async function reconcileProspects(supabase: Client): Promise<ReconcileRep
 
   const [properties, customers] = await Promise.all([
     fetchAllRows((from, to) =>
-      supabase.from("properties").select("address, customer_id").range(from, to)
+      supabase
+        .from("properties")
+        .select("address, customer_id")
+        .range(from, to),
     ),
     fetchAllRows((from, to) =>
       supabase
         .from("customers")
         .select("id, name, email, phone")
         .in("contact_type", CLIENT_SIDE_TYPES)
-        .range(from, to)
+        .range(from, to),
     ),
   ]);
 

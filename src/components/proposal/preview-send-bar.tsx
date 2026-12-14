@@ -18,7 +18,7 @@ export function PreviewSendBar({ jobId, sendTo, sentAt }: { jobId: string; sendT
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <div className="sticky bottom-0 z-40 border-t border-border bg-card/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur">
+    <div data-preview-send-bar className="sticky bottom-0 z-40 border-t border-border bg-card/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur">
       <div className="mx-auto flex max-w-2xl flex-col gap-2">
         {sent ? (
           <>

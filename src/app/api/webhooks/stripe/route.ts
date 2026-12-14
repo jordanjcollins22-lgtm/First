@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { describeError, log } from "@/lib/log";
 import { recordCheckoutSession } from "@/lib/actions/stripe-settlement";
+import { settleProposalPayment } from "@/lib/actions/proposal-settlement";
 import { env, isStripeConfigured } from "@/lib/env";
 import { contactForStripeCustomer } from "@/lib/stripe-customer";
 import { recordStripePayment } from "@/lib/actions/payment-plan-actions";
@@ -68,6 +69,16 @@ export async function POST(request: NextRequest) {
     // Shared with the sync on the money page, so a session Stripe never
     // delivered is recorded by exactly the same code when somebody looks.
     await recordCheckoutSession(event.data.object as Stripe.Checkout.Session);
+  } else if (event.type === "payment_intent.succeeded") {
+    // A payment taken in place on the proposal's pay page. Bank transfers
+    // (ACH) finish days after the client left, so this is where they land.
+    const intent = event.data.object as Stripe.PaymentIntent;
+    const { data: proposal } = await admin
+      .from("job_proposals")
+      .select("token")
+      .eq("checkout_session_id", intent.id)
+      .maybeSingle();
+    if (proposal?.token) await settleProposalPayment(proposal.token);
   } else if (event.type === "invoice.payment_succeeded") {
     // The instalments after the first, and every renewal of a subscription.
     await recordInvoicePayment(event.data.object as Stripe.Invoice);

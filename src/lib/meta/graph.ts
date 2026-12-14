@@ -16,7 +16,18 @@ export const GRAPH_VERSION = "v21.0";
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
 /** What "Connect Facebook" asks for: list the pages and post to them. */
-export const META_PERMISSIONS = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "business_management"] as const;
+export const META_PERMISSIONS = [
+  "pages_show_list",
+  "pages_read_engagement",
+  "pages_manage_posts",
+  "business_management",
+  // Lead form answers, straight from Meta (Jordan, Nov 30): read them, and
+  // have Meta tell the app the moment one comes in.
+  "leads_retrieval",
+  "pages_manage_ads",
+  "pages_manage_metadata",
+  "ads_management",
+] as const;
 
 export class GraphError extends Error {
   constructor(
@@ -141,4 +152,55 @@ export async function schedulePhotoPost(input: {
     { message: input.caption, attached_media: media, published: false, scheduled_publish_time: when }
   );
   return post.id;
+}
+
+/* ------------------------------------------------------- lead form answers */
+
+export interface GraphLead {
+  id: string;
+  created_time?: string;
+  form_id?: string;
+  ad_name?: string;
+  campaign_name?: string;
+  is_organic?: boolean;
+  field_data?: { name?: string; values?: unknown[] }[];
+}
+
+const LEAD_FIELDS = "id,created_time,form_id,ad_name,campaign_name,is_organic,field_data";
+
+/** One lead form answer, by the id Meta's webhook sends. */
+export async function getLead(leadId: string, pageToken: string): Promise<GraphLead> {
+  return call<GraphLead>("GET", `/${encodeURIComponent(leadId)}`, { fields: LEAD_FIELDS, access_token: pageToken });
+}
+
+export interface GraphLeadForm {
+  id: string;
+  name?: string;
+  status?: string;
+}
+
+/** The page's instant forms (active and archived). */
+export async function listLeadForms(pageId: string, pageToken: string): Promise<GraphLeadForm[]> {
+  const page = await call<{ data?: GraphLeadForm[] }>("GET", `/${encodeURIComponent(pageId)}/leadgen_forms`, {
+    fields: "id,name,status",
+    limit: 100,
+    access_token: pageToken,
+  });
+  return page.data ?? [];
+}
+
+/** A form's answers since a time, newest first. */
+export async function listFormLeads(formId: string, pageToken: string, since: Date): Promise<GraphLead[]> {
+  const page = await call<{ data?: GraphLead[] }>("GET", `/${encodeURIComponent(formId)}/leads`, {
+    fields: LEAD_FIELDS,
+    limit: 50,
+    filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: Math.floor(since.getTime() / 1000) }]),
+    access_token: pageToken,
+  });
+  return page.data ?? [];
+}
+
+/** Asks Meta to tell this app's webhook about every new lead on the page. */
+export async function subscribePageToLeads(pageId: string, pageToken: string): Promise<void> {
+  await call("POST", `/${encodeURIComponent(pageId)}/subscribed_apps`, { subscribed_fields: "leadgen", access_token: pageToken });
 }

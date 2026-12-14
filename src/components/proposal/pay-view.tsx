@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { surchargeCents, surchargeNotice } from "@/lib/card-surcharge";
+import { BANK_PAY_NOTICE } from "@/lib/bank-fee";
 import {
   optionsAfterAccept,
   type AcceptanceContext,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/actions/public-proposal-actions";
 import type { OfflineMethod } from "@/lib/collect-payment";
 import { PREVIEW_BLOCKED, schedulePath } from "@/lib/proposal-flow";
+import { SameDayBanner } from "@/components/proposal/same-day-banner";
 import { PayInPlace } from "@/components/proposal/pay-in-place";
 
 function money(cents: number): string {
@@ -40,7 +42,16 @@ export function PayView({
   canCharge,
   publishableKey,
   returnUrl,
+  sameDayEndsAt = null,
+  sameDayCents = 0,
+  sameDaySalting = true,
 }: {
+  /** False when the free salting was switched off on this proposal. */
+  sameDaySalting?: boolean;
+  /** The same-day 10% in the price shown, which cash or check gives back. */
+  sameDayCents?: number;
+  /** Accepted with the same-day bonus, still unpaid: when it ends. */
+  sameDayEndsAt?: string | null;
   token: string;
   context: AcceptanceContext;
   organizationName: string;
@@ -85,13 +96,13 @@ export function PayView({
 
   const options = optionsAfterAccept(context);
 
-  function choose(option: PaymentOption, overTime = false) {
+  function choose(option: PaymentOption, overTime = false, byBank = false) {
     if (preview) {
       setError(PREVIEW_BLOCKED);
       return;
     }
     setError(null);
-    setBusyId(overTime ? "over_time" : option.id);
+    setBusyId(overTime ? "over_time" : byBank ? "bank" : option.id);
 
     // Straight to the wallet sheet where we can. The redirect below is the
     // fallback for a business that has not put its publishable key in yet.
@@ -102,6 +113,7 @@ export function PayView({
           pathId: option.id,
           instalments: 1,
           overTime,
+          byBank,
         });
         setBusyId(null);
         if (result.ok) setPaying({ clientSecret: result.clientSecret, amount: result.amountCents });
@@ -118,6 +130,7 @@ export function PayView({
         // not chosen by a client on the proposal page.
         instalments: 1,
         overTime,
+        byBank,
       });
       if (!result.ok) {
         setBusyId(null);
@@ -148,6 +161,8 @@ export function PayView({
           Settle up and pick the day you would like us.
         </p>
       </div>
+
+      {sameDayEndsAt && !paying && <SameDayBanner mode="kept" salting={sameDaySalting} endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
 
       {preview && (
         <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-center text-xs font-semibold text-amber-700">
@@ -205,6 +220,30 @@ export function PayView({
         );
       })}
 
+      {/* Paying straight from their bank (ACH), free to the client, for
+          somebody who would otherwise write a check and drive it over. Only on the in-page form, which is where the bank sign-in
+          lives. */}
+      {canCharge && options.some((o) => o.id === "full") && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
+          <div>
+            <p className="font-semibold">Pay from your bank</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{BANK_PAY_NOTICE}</p>
+          </div>
+          <Button
+            type="button"
+            size="xl"
+            variant="outline"
+            className="w-full"
+            disabled={pending}
+            onClick={() => choose(options.find((o) => o.id === "full")!, false, true)}
+          >
+            {busyId === "bank"
+              ? "Opening bank payment…"
+              : `Pay ${money(context.totalCents)} by bank transfer`}
+          </Button>
+        </div>
+      )}
+
       {/* Paying over time: the lender pays us in full now and the client
           pays them monthly, so nothing here commits the business to terms.
           Only where we can take a payment at all. */}
@@ -241,8 +280,13 @@ export function PayView({
           <div>
             <p className="font-semibold">Pay by cash or check</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              No card fee. Your account manager will arrange a time to collect {money(context.totalCents)}.
+              No card fee. Your account manager will arrange a time to collect {money(context.totalCents + (sameDayEndsAt ? sameDayCents : 0))}.
             </p>
+            {sameDayEndsAt && sameDayCents > 0 && (
+              <p className="mt-1 text-sm font-medium text-amber-700">
+                Cash or check is the full price. The 10% off{sameDaySalting ? " and free salting are" : " is"} for paying online today.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => chooseOffline("check")}>
@@ -270,7 +314,7 @@ export function PayView({
       <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
         <Lock className="h-3.5 w-3.5" />
         {canCharge
-          ? "Card, Apple Pay and Google Pay, handled by Stripe."
+          ? "Card, Apple Pay, Google Pay and bank transfer, handled by Stripe."
           : "We will email your invoice, and a team member will reach out to get you booked in."}
       </p>
     </div>

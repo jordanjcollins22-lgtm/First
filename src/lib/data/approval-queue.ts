@@ -3,10 +3,26 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { log } from "@/lib/log";
 import { whatLabel } from "@/lib/outbound-approval";
 import { HOLD_REASON_LABEL, type HoldReason } from "@/lib/approvals/policy";
-import { exceptionNeedsOwner, sortQueue, type QueueItem, type QueueType } from "@/lib/approvals/queue";
-import { topDeclineReasons, type DeclineReason, type ReasonCount } from "@/lib/approvals/declines";
-import { KIND_LABEL as PLAY_LABEL, shortAddress, type PlayKind } from "@/lib/marketing-plays";
-import { KIND_LABEL as EXCEPTION_LABEL, isExceptionKind } from "@/lib/exceptions";
+import {
+  exceptionNeedsOwner,
+  sortQueue,
+  type QueueItem,
+  type QueueType,
+} from "@/lib/approvals/queue";
+import {
+  topDeclineReasons,
+  type DeclineReason,
+  type ReasonCount,
+} from "@/lib/approvals/declines";
+import {
+  KIND_LABEL as PLAY_LABEL,
+  shortAddress,
+  type PlayKind,
+} from "@/lib/marketing-plays";
+import {
+  KIND_LABEL as EXCEPTION_LABEL,
+  isExceptionKind,
+} from "@/lib/exceptions";
 import { backOfficeQueueItems } from "@/lib/data/back-office-queue";
 
 /**
@@ -26,16 +42,26 @@ function loose(client: unknown): Db {
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
-async function safely<T>(source: string, work: () => Promise<T[]>): Promise<T[]> {
+async function safely<T>(
+  source: string,
+  work: () => Promise<T[]>,
+): Promise<T[]> {
   try {
     return await work();
   } catch (err) {
-    log.warn("approval_queue.source_failed", { source, error: err instanceof Error ? err.message : String(err) });
+    log.warn("approval_queue.source_failed", {
+      source,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return [];
   }
 }
 
-export async function loadApprovalQueue(client: unknown, organizationId: string, now = new Date()): Promise<QueueItem[]> {
+export async function loadApprovalQueue(
+  client: unknown,
+  organizationId: string,
+  now = new Date(),
+): Promise<QueueItem[]> {
   const db = loose(client);
   const lists = await Promise.all([
     safely("email", () => heldEmails(db, organizationId)),
@@ -54,7 +80,10 @@ export async function loadApprovalQueue(client: unknown, organizationId: string,
  * people with no role: read live from the back office each time, since they
  * disappear by themselves once dealt with.
  */
-async function backOfficeItems(organizationId: string, now: Date): Promise<QueueItem[]> {
+async function backOfficeItems(
+  organizationId: string,
+  now: Date,
+): Promise<QueueItem[]> {
   const items = await backOfficeQueueItems(organizationId, now);
   return items.map((i) => ({
     type: "back_office" as const,
@@ -71,23 +100,44 @@ async function backOfficeItems(organizationId: string, now: Date): Promise<Queue
   }));
 }
 
-async function heldEmails(db: Db, organizationId: string): Promise<QueueItem[]> {
+async function heldEmails(
+  db: Db,
+  organizationId: string,
+): Promise<QueueItem[]> {
   const { data, error } = await db
     .from("outbound_approvals")
-    .select("id, kind, to_email, to_name, subject, body, expires_at, created_at, job_id, payload")
+    .select(
+      "id, kind, to_email, to_name, subject, body, expires_at, created_at, job_id, payload",
+    )
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .order("created_at", { ascending: true })
     .limit(100);
   if (error) throw error;
-  type Row = { id: string; kind: string; to_email: string; to_name: string | null; subject: string; body: string; expires_at: string | null; created_at: string; job_id: string | null; payload: { held_because?: string } | null };
+  type Row = {
+    id: string;
+    kind: string;
+    to_email: string;
+    to_name: string | null;
+    subject: string;
+    body: string;
+    expires_at: string | null;
+    created_at: string;
+    job_id: string | null;
+    payload: { held_because?: string } | null;
+  };
   return ((data ?? []) as Row[]).map((row) => {
     const why = row.payload?.held_because as HoldReason | undefined;
     return {
       type: "email" as const,
       id: row.id,
       title: `${whatLabel(row.kind)} to ${row.to_name?.trim() || row.to_email}`,
-      detail: [row.subject, why && HOLD_REASON_LABEL[why] ? HOLD_REASON_LABEL[why] : null].filter(Boolean).join(" · "),
+      detail: [
+        row.subject,
+        why && HOLD_REASON_LABEL[why] ? HOLD_REASON_LABEL[why] : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
       kind: row.kind,
       since: row.created_at,
       dueAt: row.expires_at,
@@ -100,10 +150,15 @@ async function heldEmails(db: Db, organizationId: string): Promise<QueueItem[]> 
   });
 }
 
-async function pricesToApprove(db: Db, organizationId: string): Promise<QueueItem[]> {
+async function pricesToApprove(
+  db: Db,
+  organizationId: string,
+): Promise<QueueItem[]> {
   const { data, error } = await db
     .from("job_proposals")
-    .select("id, job_id, total_cost, discount_amount, generated_at, created_at, job:jobs(name, property:properties(address, customer:customers(name)))")
+    .select(
+      "id, job_id, total_cost, discount_amount, generated_at, created_at, job:jobs(name, property:properties(address, customer:customers(name)))",
+    )
     .eq("organization_id", organizationId)
     .eq("status", "needs_approval")
     .limit(50);
@@ -115,12 +170,18 @@ async function pricesToApprove(db: Db, organizationId: string): Promise<QueueIte
     discount_amount: number | null;
     generated_at: string | null;
     created_at: string;
-    job: { name: string | null; property: { address: string; customer: { name: string } | null } | null } | null;
+    job: {
+      name: string | null;
+      property: { address: string; customer: { name: string } | null } | null;
+    } | null;
   };
   return ((data ?? []) as unknown as Row[]).map((row) => {
-    const total = Number(row.total_cost ?? 0) - Number(row.discount_amount ?? 0);
+    const total =
+      Number(row.total_cost ?? 0) - Number(row.discount_amount ?? 0);
     const who = row.job?.property?.customer?.name ?? null;
-    const where = row.job?.property?.address ? shortAddress(row.job.property.address) : row.job?.name ?? "a job";
+    const where = row.job?.property?.address
+      ? shortAddress(row.job.property.address)
+      : (row.job?.name ?? "a job");
     return {
       type: "price" as const,
       id: row.job_id,
@@ -137,7 +198,10 @@ async function pricesToApprove(db: Db, organizationId: string): Promise<QueueIte
   });
 }
 
-async function playsToApprove(db: Db, organizationId: string): Promise<QueueItem[]> {
+async function playsToApprove(
+  db: Db,
+  organizationId: string,
+): Promise<QueueItem[]> {
   const { data, error } = await db
     .from("marketing_plays")
     .select("id, kind, quantity, reason, house_id, created_at")
@@ -147,22 +211,39 @@ async function playsToApprove(db: Db, organizationId: string): Promise<QueueItem
     .order("created_at", { ascending: true })
     .limit(50);
   if (error) throw error;
-  type Row = { id: string; kind: string; quantity: number; reason: string; house_id: string; created_at: string };
+  type Row = {
+    id: string;
+    kind: string;
+    quantity: number;
+    reason: string;
+    house_id: string;
+    created_at: string;
+  };
   const rows = (data ?? []) as Row[];
   const houseIds = [...new Set(rows.map((r) => r.house_id))];
   const addresses = new Map<string, string>();
   if (houseIds.length > 0) {
-    const { data: houses } = await db.from("houses").select("id, address").in("id", houseIds);
-    for (const h of (houses ?? []) as { id: string; address: string }[]) addresses.set(h.id, h.address);
+    const { data: houses } = await db
+      .from("houses")
+      .select("id, address")
+      .in("id", houseIds);
+    for (const h of (houses ?? []) as { id: string; address: string }[])
+      addresses.set(h.id, h.address);
   }
   return rows.map((row) => {
-    const label = PLAY_LABEL[row.kind as PlayKind] ?? row.kind.replace(/_/g, " ");
+    const label =
+      PLAY_LABEL[row.kind as PlayKind] ?? row.kind.replace(/_/g, " ");
     const at = addresses.get(row.house_id);
     return {
       type: "play" as const,
       id: row.id,
       title: `${label}${row.quantity > 1 ? ` × ${row.quantity.toLocaleString("en-US")}` : ""}${at ? ` round ${shortAddress(at)}` : ""}`,
-      detail: row.reason === "client" ? "After a new client" : row.reason === "evaluation" ? "After an evaluation" : null,
+      detail:
+        row.reason === "client"
+          ? "After a new client"
+          : row.reason === "evaluation"
+            ? "After an evaluation"
+            : null,
       kind: row.kind,
       since: row.created_at,
       dueAt: null,
@@ -174,7 +255,11 @@ async function playsToApprove(db: Db, organizationId: string): Promise<QueueItem
   });
 }
 
-async function postsToSend(db: Db, organizationId: string, now: Date): Promise<QueueItem[]> {
+async function postsToSend(
+  db: Db,
+  organizationId: string,
+  now: Date,
+): Promise<QueueItem[]> {
   const { data, error } = await db
     .from("social_posts")
     .select("id, caption, hook, scheduled_for, placement, created_at")
@@ -184,14 +269,28 @@ async function postsToSend(db: Db, organizationId: string, now: Date): Promise<Q
     .order("scheduled_for", { ascending: true })
     .limit(50);
   if (error) throw error;
-  type Row = { id: string; caption: string | null; hook: string | null; scheduled_for: string; placement: string | null; created_at: string };
+  type Row = {
+    id: string;
+    caption: string | null;
+    hook: string | null;
+    scheduled_for: string;
+    placement: string | null;
+    created_at: string;
+  };
   return ((data ?? []) as Row[]).map((row) => {
     const words = (row.hook || row.caption || "").replace(/\s+/g, " ").trim();
     return {
       type: "social" as const,
       id: row.id,
-      title: row.placement === "group" ? "Group post to share by hand" : "Scheduled post that hasn't gone out",
-      detail: words ? (words.length > 90 ? `${words.slice(0, 87)}…` : words) : null,
+      title:
+        row.placement === "group"
+          ? "Group post to share by hand"
+          : "Scheduled post that hasn't gone out",
+      detail: words
+        ? words.length > 90
+          ? `${words.slice(0, 87)}…`
+          : words
+        : null,
       kind: row.placement === "group" ? "group_post" : "page_post",
       since: row.scheduled_for,
       dueAt: null,
@@ -212,12 +311,20 @@ async function pmDrafts(db: Db, organizationId: string): Promise<QueueItem[]> {
     .order("updated_at", { ascending: true })
     .limit(50);
   if (error) throw error;
-  type Row = { id: string; name: string; contact_name: string | null; email: string | null; updated_at: string };
+  type Row = {
+    id: string;
+    name: string;
+    contact_name: string | null;
+    email: string | null;
+    updated_at: string;
+  };
   return ((data ?? []) as Row[]).map((row) => ({
     type: "pm_draft" as const,
     id: row.id,
     title: `Emails to ${row.name}`,
-    detail: row.email ? `${row.contact_name ? `${row.contact_name}, ` : ""}${row.email}` : "No email address yet",
+    detail: row.email
+      ? `${row.contact_name ? `${row.contact_name}, ` : ""}${row.email}`
+      : "No email address yet",
     kind: "pm_draft",
     since: row.updated_at,
     dueAt: null,
@@ -228,7 +335,11 @@ async function pmDrafts(db: Db, organizationId: string): Promise<QueueItem[]> {
   }));
 }
 
-async function escalatedExceptions(db: Db, organizationId: string, now: Date): Promise<QueueItem[]> {
+async function escalatedExceptions(
+  db: Db,
+  organizationId: string,
+  now: Date,
+): Promise<QueueItem[]> {
   const { data, error } = await db
     .from("job_exceptions")
     .select("id, job_id, kind, state, summary, blocks_work, reported_at")
@@ -237,9 +348,26 @@ async function escalatedExceptions(db: Db, organizationId: string, now: Date): P
     .order("reported_at", { ascending: true })
     .limit(100);
   if (error) throw error;
-  type Row = { id: string; job_id: string; kind: string; state: string; summary: string; blocks_work: boolean; reported_at: string };
+  type Row = {
+    id: string;
+    job_id: string;
+    kind: string;
+    state: string;
+    summary: string;
+    blocks_work: boolean;
+    reported_at: string;
+  };
   return ((data ?? []) as Row[])
-    .filter((row) => exceptionNeedsOwner({ state: row.state, blocksWork: row.blocks_work, reportedAt: row.reported_at }, now))
+    .filter((row) =>
+      exceptionNeedsOwner(
+        {
+          state: row.state,
+          blocksWork: row.blocks_work,
+          reportedAt: row.reported_at,
+        },
+        now,
+      ),
+    )
     .map((row) => ({
       type: "exception" as const,
       id: row.id,
@@ -258,18 +386,29 @@ async function escalatedExceptions(db: Db, organizationId: string, now: Date): P
 /** Every "no" from the queue, kept so the top reasons can be read back. */
 export async function recordDecline(
   client: unknown,
-  input: { organizationId: string; itemType: QueueType; itemId: string; itemKind: string | null; reason: DeclineReason; note: string | null; decidedBy: string }
+  input: {
+    organizationId: string;
+    itemType: QueueType;
+    itemId: string;
+    itemKind: string | null;
+    reason: DeclineReason;
+    note: string | null;
+    decidedBy: string;
+  },
 ): Promise<void> {
-  const { error } = await loose(client).from("approval_declines").insert({
-    organization_id: input.organizationId,
-    item_type: input.itemType,
-    item_id: input.itemId,
-    item_kind: input.itemKind,
-    reason: input.reason,
-    note: input.note?.trim() || null,
-    decided_by: input.decidedBy,
-  });
-  if (error) log.warn("approval_queue.decline_not_recorded", { error: error.message });
+  const { error } = await loose(client)
+    .from("approval_declines")
+    .insert({
+      organization_id: input.organizationId,
+      item_type: input.itemType,
+      item_id: input.itemId,
+      item_kind: input.itemKind,
+      reason: input.reason,
+      note: input.note?.trim() || null,
+      decided_by: input.decidedBy,
+    });
+  if (error)
+    log.warn("approval_queue.decline_not_recorded", { error: error.message });
 }
 
 export interface DeclineReport {
@@ -284,11 +423,21 @@ export interface DeclineReport {
 }
 
 /** The top reasons the owner said no, over the last few weeks. */
-export async function declineReport(client: unknown, organizationId: string, days = 28, now = new Date()): Promise<DeclineReport> {
+export async function declineReport(
+  client: unknown,
+  organizationId: string,
+  days = 28,
+  now = new Date(),
+): Promise<DeclineReport> {
   const db = loose(client);
   const since = new Date(now.getTime() - days * 86_400_000).toISOString();
   const [{ data: declines }, { data: emails }] = await Promise.all([
-    db.from("approval_declines").select("reason, item_type, item_kind").eq("organization_id", organizationId).gte("decided_at", since).limit(1000),
+    db
+      .from("approval_declines")
+      .select("reason, item_type, item_kind")
+      .eq("organization_id", organizationId)
+      .gte("decided_at", since)
+      .limit(1000),
     db
       .from("outbound_approvals")
       .select("status, moot_reason")
@@ -297,12 +446,21 @@ export async function declineReport(client: unknown, organizationId: string, day
       .gte("decided_at", since)
       .limit(2000),
   ]);
-  const rows = ((declines ?? []) as { reason: string; item_type: string; item_kind: string | null }[]).map((r) => ({
+  const rows = (
+    (declines ?? []) as {
+      reason: string;
+      item_type: string;
+      item_kind: string | null;
+    }[]
+  ).map((r) => ({
     reason: r.reason,
     itemType: r.item_type,
     itemKind: r.item_kind,
   }));
-  const decided = (emails ?? []) as { status: string; moot_reason: string | null }[];
+  const decided = (emails ?? []) as {
+    status: string;
+    moot_reason: string | null;
+  }[];
   return {
     since,
     total: rows.length,
@@ -314,10 +472,19 @@ export async function declineReport(client: unknown, organizationId: string, day
 }
 
 /** The first moment the per-kind policy was in force. Written once. */
-export async function markPolicyStarted(client: unknown, organizationId: string, by: string | null): Promise<void> {
+export async function markPolicyStarted(
+  client: unknown,
+  organizationId: string,
+  by: string | null,
+): Promise<void> {
   const db = loose(client);
   const now = new Date().toISOString();
-  await db.from("approval_settings").upsert({ organization_id: organizationId }, { onConflict: "organization_id", ignoreDuplicates: true });
+  await db
+    .from("approval_settings")
+    .upsert(
+      { organization_id: organizationId },
+      { onConflict: "organization_id", ignoreDuplicates: true },
+    );
   await db
     .from("approval_settings")
     .update({ policy_started_at: now, updated_at: now, updated_by: by })

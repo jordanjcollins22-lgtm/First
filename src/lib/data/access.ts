@@ -12,12 +12,17 @@ import type { Profile } from "@/types/domain";
 // itself (/admin/permissions), which is gated on the "admin" role directly
 // rather than on this tabs table, and its nav link is never tab-gated — so
 // there's always a way back in no matter what's unchecked here.
-async function resolveTabAccess(tab: TabKey): Promise<{ allowed: boolean; profile: Profile | null }> {
+async function resolveTabAccess(
+  tab: TabKey,
+): Promise<{ allowed: boolean; profile: Profile | null }> {
   const profile = await getCurrentProfile();
   if (!profile) return { allowed: false, profile: null };
 
   const permissions = await listRolePermissions().catch(() => []);
-  return { allowed: tabsAllowedForRoles(profile.roles, permissions).has(tab), profile };
+  return {
+    allowed: tabsAllowedForRoles(profile.roles, permissions).has(tab),
+    profile,
+  };
 }
 
 /**
@@ -68,7 +73,8 @@ export async function requireAnyTab(tabs: TabKey[], fallback: string) {
 
   const permissions = await listRolePermissions().catch(() => []);
   const allowed = tabsAllowedForRoles(profile.roles, permissions);
-  if (!tabs.some((tab) => allowed.has(tab))) redirect(deniedUrl(fallback, tabs[0]));
+  if (!tabs.some((tab) => allowed.has(tab)))
+    redirect(deniedUrl(fallback, tabs[0]));
 }
 
 function deniedUrl(fallback: string, tab: TabKey): string {
@@ -89,7 +95,10 @@ export async function requireJobAccess(jobId: string, tabs: TabKey[]) {
   if (!profile) redirect(deniedUrl("/attractors", tabs[0]));
 
   const permissions = await listRolePermissions().catch(() => []);
-  if (tabs.some((tab) => tabsAllowedForRoles(profile.roles, permissions).has(tab))) return;
+  if (
+    tabs.some((tab) => tabsAllowedForRoles(profile.roles, permissions).has(tab))
+  )
+    return;
 
   // Being on the crew counts, not just leading it — every one of them has
   // this job on their Today screen and needs the link to work.

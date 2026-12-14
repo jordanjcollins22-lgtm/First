@@ -54,9 +54,19 @@ export async function resolveBookingContext(params: {
     // simply arrives with nobody credited rather than not arriving.
     if (!profile) return fallback(admin, params);
 
-    const [{ data: roleRows, error: roleError }, { data: org, error: orgError }] = await Promise.all([
-      admin.from("profile_roles").select("role_name").eq("profile_id", profile.id),
-      admin.from("organizations").select("id, name").eq("id", profile.organization_id).maybeSingle(),
+    const [
+      { data: roleRows, error: roleError },
+      { data: org, error: orgError },
+    ] = await Promise.all([
+      admin
+        .from("profile_roles")
+        .select("role_name")
+        .eq("profile_id", profile.id),
+      admin
+        .from("organizations")
+        .select("id, name")
+        .eq("id", profile.organization_id)
+        .maybeSingle(),
     ]);
     if (roleError) throw roleError;
     if (orgError) throw orgError;
@@ -71,7 +81,9 @@ export async function resolveBookingContext(params: {
       organizationId: org.id,
       organizationName: org.name,
       referredByProfileId: profile.id,
-      dedicatedEvaluatorId: canDoEvaluations(roles, profile.does_evaluations) ? profile.id : null,
+      dedicatedEvaluatorId: canDoEvaluations(roles, profile.does_evaluations)
+        ? profile.id
+        : null,
     };
   }
 
@@ -81,7 +93,7 @@ export async function resolveBookingContext(params: {
 /** The organisation, then the recommendation code, then the home business. */
 async function fallback(
   admin: ReturnType<typeof createAdminClient>,
-  params: { org?: string; rec?: string }
+  params: { org?: string; rec?: string },
 ): Promise<BookingContext | null> {
   if (params.org) {
     const byOrg = await resolveByOrg(admin, params.org);
@@ -98,7 +110,9 @@ async function fallback(
  * The business this app was set up for: the first one made. Nobody is
  * credited, because nothing on the link said who sent them.
  */
-async function resolveHomeBusiness(admin: ReturnType<typeof createAdminClient>): Promise<BookingContext | null> {
+async function resolveHomeBusiness(
+  admin: ReturnType<typeof createAdminClient>,
+): Promise<BookingContext | null> {
   const { data: org, error } = await admin
     .from("organizations")
     .select("id, name")
@@ -123,7 +137,7 @@ async function resolveHomeBusiness(admin: ReturnType<typeof createAdminClient>):
  */
 async function resolveByRecommendation(
   admin: ReturnType<typeof createAdminClient>,
-  code: string
+  code: string,
 ): Promise<BookingContext | null> {
   const { data: recommendation } = await admin
     .from("outreach_links")
@@ -150,7 +164,7 @@ async function resolveByRecommendation(
 /** The business by its public slug, with nobody credited for the referral. */
 async function resolveByOrg(
   admin: ReturnType<typeof createAdminClient>,
-  slug: string
+  slug: string,
 ): Promise<BookingContext | null> {
   const { data: org, error } = await admin
     .from("organizations")
@@ -172,7 +186,9 @@ export interface PublicService {
   name: string;
 }
 
-export async function listPublicServices(organizationId: string): Promise<PublicService[]> {
+export async function listPublicServices(
+  organizationId: string,
+): Promise<PublicService[]> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("services")
@@ -186,7 +202,9 @@ export async function listPublicServices(organizationId: string): Promise<Public
 
 /** All evaluators in the org — used when the client didn't arrive via a specific
  * evaluator's own link (a generic ad, or an account manager's referral link). */
-export async function listOrgEvaluatorIds(organizationId: string): Promise<string[]> {
+export async function listOrgEvaluatorIds(
+  organizationId: string,
+): Promise<string[]> {
   const admin = createAdminClient();
   const { data: profiles, error } = await admin
     .from("profiles")
@@ -200,7 +218,7 @@ export async function listOrgEvaluatorIds(organizationId: string): Promise<strin
     .select("profile_id, role_name")
     .in(
       "profile_id",
-      profiles.map((p) => p.id)
+      profiles.map((p) => p.id),
     );
   if (roleError) throw roleError;
 
@@ -212,7 +230,9 @@ export async function listOrgEvaluatorIds(organizationId: string): Promise<strin
   }
 
   return profiles
-    .filter((p) => canDoEvaluations(rolesByProfile.get(p.id) ?? [], p.does_evaluations))
+    .filter((p) =>
+      canDoEvaluations(rolesByProfile.get(p.id) ?? [], p.does_evaluations),
+    )
     .map((p) => p.id);
 }
 
@@ -221,9 +241,14 @@ export async function listOrgEvaluatorIds(organizationId: string): Promise<strin
  * role is off for now, so the visit someone pays for goes on an account
  * manager's calendar. With no account manager set up, the owners take it.
  */
-export async function listOrgAccountManagerIds(organizationId: string): Promise<string[]> {
+export async function listOrgAccountManagerIds(
+  organizationId: string,
+): Promise<string[]> {
   const admin = createAdminClient();
-  const { data: profiles, error } = await admin.from("profiles").select("id").eq("organization_id", organizationId);
+  const { data: profiles, error } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("organization_id", organizationId);
   if (error) throw error;
   if (!profiles || profiles.length === 0) return [];
   const { data: roleRows, error: roleError } = await admin
@@ -231,10 +256,16 @@ export async function listOrgAccountManagerIds(organizationId: string): Promise<
     .select("profile_id, role_name")
     .in(
       "profile_id",
-      profiles.map((p) => p.id)
+      profiles.map((p) => p.id),
     );
   if (roleError) throw roleError;
-  const withRole = (names: string[]) => [...new Set((roleRows ?? []).filter((r) => names.includes(r.role_name)).map((r) => r.profile_id))];
+  const withRole = (names: string[]) => [
+    ...new Set(
+      (roleRows ?? [])
+        .filter((r) => names.includes(r.role_name))
+        .map((r) => r.profile_id),
+    ),
+  ];
   const managers = withRole(["account manager"]);
   return managers.length > 0 ? managers : withRole(["owner", "admin"]);
 }
@@ -245,7 +276,9 @@ export async function listOrgAccountManagerIds(organizationId: string): Promise<
  * Read on the service role like everything else the booking page needs:
  * the caller is a stranger with a link, and the rule is the business's.
  */
-export async function getBookingNotice(organizationId: string): Promise<BookingNotice> {
+export async function getBookingNotice(
+  organizationId: string,
+): Promise<BookingNotice> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("organizations")
@@ -276,23 +309,41 @@ export interface AvailabilityData {
   bookedPlaces: BookedNearby[];
 }
 
-export async function listAvailabilityData(evaluatorIds: string[]): Promise<AvailabilityData> {
+export async function listAvailabilityData(
+  evaluatorIds: string[],
+): Promise<AvailabilityData> {
   if (evaluatorIds.length === 0) {
-    return { weeklyAvailability: [], daysOff: [], bookedTimes: [], bookedPlaces: [] };
+    return {
+      weeklyAvailability: [],
+      daysOff: [],
+      bookedTimes: [],
+      bookedPlaces: [],
+    };
   }
 
   const admin = createAdminClient();
-  const [{ data: weekly, error: weeklyError }, { data: daysOff, error: daysOffError }, { data: jobs, error: jobsError }] =
-    await Promise.all([
-      admin.from("availability_weekly").select("*").in("profile_id", evaluatorIds),
-      admin.from("availability_days_off").select("*").in("profile_id", evaluatorIds),
-      admin
-        .from("jobs")
-        .select("assigned_to, evaluation_date, evaluation_end_date, properties(lat, lng)")
-        .in("assigned_to", evaluatorIds)
-        .not("evaluation_date", "is", null)
-        .neq("status", "cancelled"),
-    ]);
+  const [
+    { data: weekly, error: weeklyError },
+    { data: daysOff, error: daysOffError },
+    { data: jobs, error: jobsError },
+  ] = await Promise.all([
+    admin
+      .from("availability_weekly")
+      .select("*")
+      .in("profile_id", evaluatorIds),
+    admin
+      .from("availability_days_off")
+      .select("*")
+      .in("profile_id", evaluatorIds),
+    admin
+      .from("jobs")
+      .select(
+        "assigned_to, evaluation_date, evaluation_end_date, properties(lat, lng)",
+      )
+      .in("assigned_to", evaluatorIds)
+      .not("evaluation_date", "is", null)
+      .neq("status", "cancelled"),
+  ]);
   if (weeklyError) throw weeklyError;
   if (daysOffError) throw daysOffError;
   if (jobsError) throw jobsError;
@@ -310,7 +361,9 @@ export async function listAvailabilityData(evaluatorIds: string[]): Promise<Avai
     bookedPlaces: (jobs ?? [])
       .filter((j) => j.evaluation_date)
       .map((j) => {
-        const place = embeddedOne(j.properties as { lat: number | null; lng: number | null } | null);
+        const place = embeddedOne(
+          j.properties as { lat: number | null; lng: number | null } | null,
+        );
         return {
           iso: j.evaluation_date as string,
           endIso: j.evaluation_end_date,

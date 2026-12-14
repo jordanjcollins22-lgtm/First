@@ -1,7 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { draftForDisplay, personaliseDraft } from "@/lib/comment-prompt";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { rankClosers, stageOf, type CloserStanding, type PostStage, type SoldJobInput } from "@/lib/affiliate-closes";
+import {
+  rankClosers,
+  stageOf,
+  type CloserStanding,
+  type PostStage,
+  type SoldJobInput,
+} from "@/lib/affiliate-closes";
 import { BUSINESS_TIME_ZONE, dateKeyIn, zonedToUtc } from "@/lib/time-zone";
 import { findPostUrl } from "@/lib/outreach-agent";
 import { describeAge, type Freshness } from "@/lib/post-age";
@@ -64,17 +70,25 @@ export interface BoardPost {
 
 /** Midnight this morning, the business's time. */
 export function startOfToday(now: Date): Date {
-  return zonedToUtc(dateKeyIn(now, BUSINESS_TIME_ZONE), "00:00", BUSINESS_TIME_ZONE);
+  return zonedToUtc(
+    dateKeyIn(now, BUSINESS_TIME_ZONE),
+    "00:00",
+    BUSINESS_TIME_ZONE,
+  );
 }
 
 async function freshRequests(organizationId: string, now: Date) {
   const supabase = await createClient();
   // A post read up to the age limit ago may already have been that old
   // when it was read; the exact test is done after.
-  const since = new Date(now.getTime() - BOARD_MAX_AGE_DAYS * 86_400_000).toISOString();
+  const since = new Date(
+    now.getTime() - BOARD_MAX_AGE_DAYS * 86_400_000,
+  ).toISOString();
   const { data, error } = await supabase
     .from("outreach_seen_posts")
-    .select("id, url, post_key, group_key, group_name, author, text, age_days, created_at, platform, posted_at, match_reason, sort_reason, service, added_by, draft_comment")
+    .select(
+      "id, url, post_key, group_key, group_name, author, text, age_days, created_at, platform, posted_at, match_reason, sort_reason, service, added_by, draft_comment",
+    )
     .eq("organization_id", organizationId)
     .eq("kind", "request")
     .eq("decision", "read")
@@ -82,38 +96,78 @@ async function freshRequests(organizationId: string, now: Date) {
     .order("created_at", { ascending: false })
     .limit(300);
   if (error) throw error;
-  return (data ?? []).filter((row) => stillFresh(ageWhenRead(row), row.created_at, now));
+  return (data ?? []).filter((row) =>
+    stillFresh(ageWhenRead(row), row.created_at, now),
+  );
 }
 
 /** How old the post was when it was read: from when it went up where known. */
-function ageWhenRead(row: { age_days: number | null; posted_at: string | null; created_at: string }): number | null {
-  if (row.posted_at) return Math.max(0, Math.floor((new Date(row.created_at).getTime() - new Date(row.posted_at).getTime()) / 86_400_000));
+function ageWhenRead(row: {
+  age_days: number | null;
+  posted_at: string | null;
+  created_at: string;
+}): number | null {
+  if (row.posted_at)
+    return Math.max(
+      0,
+      Math.floor(
+        (new Date(row.created_at).getTime() -
+          new Date(row.posted_at).getTime()) /
+          86_400_000,
+      ),
+    );
   return row.age_days;
 }
 
-async function answersFor(organizationId: string, postIds: string[]): Promise<Map<string, BoardAnswer[]>> {
+async function answersFor(
+  organizationId: string,
+  postIds: string[],
+): Promise<Map<string, BoardAnswer[]>> {
   const byPost = new Map<string, BoardAnswer[]>();
   if (postIds.length === 0) return byPost;
   const supabase = await createClient();
   const { data: rows, error } = await supabase
     .from("outreach_post_answers")
-    .select("id, seen_post_id, profile_id, link_id, comment, status, posted_at, created_at, updated_at")
+    .select(
+      "id, seen_post_id, profile_id, link_id, comment, status, posted_at, created_at, updated_at",
+    )
     .eq("organization_id", organizationId)
     .in("seen_post_id", postIds);
   if (error) throw error;
   const answers = rows ?? [];
 
   const profileIds = Array.from(new Set(answers.map((a) => a.profile_id)));
-  const linkIds = answers.map((a) => a.link_id).filter((id): id is string => Boolean(id));
+  const linkIds = answers
+    .map((a) => a.link_id)
+    .filter((id): id is string => Boolean(id));
   const [{ data: people }, { data: links }] = await Promise.all([
     profileIds.length > 0
-      ? supabase.from("profiles").select("id, full_name, email").in("id", profileIds)
-      : Promise.resolve({ data: [] as { id: string; full_name: string | null; email: string | null }[] }),
+      ? supabase
+          .from("profiles")
+          .select("id, full_name, email")
+          .in("id", profileIds)
+      : Promise.resolve({
+          data: [] as {
+            id: string;
+            full_name: string | null;
+            email: string | null;
+          }[],
+        }),
     linkIds.length > 0
-      ? supabase.from("outreach_links").select("id, code, click_count").in("id", linkIds)
-      : Promise.resolve({ data: [] as { id: string; code: string; click_count: number }[] }),
+      ? supabase
+          .from("outreach_links")
+          .select("id, code, click_count")
+          .in("id", linkIds)
+      : Promise.resolve({
+          data: [] as { id: string; code: string; click_count: number }[],
+        }),
   ]);
-  const names = new Map((people ?? []).map((p) => [p.id, (p.full_name || p.email || "Somebody").split(" ")[0]]));
+  const names = new Map(
+    (people ?? []).map((p) => [
+      p.id,
+      (p.full_name || p.email || "Somebody").split(" ")[0],
+    ]),
+  );
   const linkById = new Map((links ?? []).map((l) => [l.id, l]));
 
   for (const a of answers) {
@@ -141,11 +195,27 @@ async function answersFor(organizationId: string, postIds: string[]): Promise<Ma
  * working link, then one somebody answered, then the newest) and every
  * answer to any copy, each person once.
  */
-function oneRowPerPost<T extends { id: string; url: string; post_key?: string | null; author: string | null; text: string | null; created_at: string }>(
+function oneRowPerPost<
+  T extends {
+    id: string;
+    url: string;
+    post_key?: string | null;
+    author: string | null;
+    text: string | null;
+    created_at: string;
+  },
+>(
   rows: T[],
-  answers: Map<string, BoardAnswer[]>
+  answers: Map<string, BoardAnswer[]>,
 ): { row: T; answers: BoardAnswer[] }[] {
-  const groups = groupSamePosts(rows, (r) => postIdentityKeys({ url: r.url, postKey: r.post_key, author: r.author, text: r.text }));
+  const groups = groupSamePosts(rows, (r) =>
+    postIdentityKeys({
+      url: r.url,
+      postKey: r.post_key,
+      author: r.author,
+      text: r.text,
+    }),
+  );
   const byGroup = new Map<string, T[]>();
   for (const row of rows) {
     const g = groups.get(row.id) ?? row.id;
@@ -157,7 +227,7 @@ function oneRowPerPost<T extends { id: string; url: string; post_key?: string | 
       (a, b) =>
         Number(isPostLink(b.url)) - Number(isPostLink(a.url)) ||
         (answers.get(b.id)?.length ?? 0) - (answers.get(a.id)?.length ?? 0) ||
-        b.created_at.localeCompare(a.created_at)
+        b.created_at.localeCompare(a.created_at),
     )[0];
     return { row: pick, answers: onePerPerson(all) };
   });
@@ -169,17 +239,25 @@ export async function getPostBoard(
   profileId: string,
   now: Date = new Date(),
   /** Who is looking, so a written comment opens the way it is true of them. */
-  viewer: { roles: readonly string[]; businessName: string } = { roles: [], businessName: "" }
+  viewer: { roles: readonly string[]; businessName: string } = {
+    roles: [],
+    businessName: "",
+  },
 ): Promise<BoardPost[]> {
   const posts = await freshRequests(organizationId, now);
-  const answers = await answersFor(organizationId, posts.map((p) => p.id));
+  const answers = await answersFor(
+    organizationId,
+    posts.map((p) => p.id),
+  );
   // Every request comes in, link or not. One read without its link (Facebook
   // hides them on search pages) opens a search for its words instead, and
   // the card says whose post to look for and in which group.
   // The same post kept twice shows once, with everybody's answers to either.
   return oneRowPerPost(posts, answers)
     .sort((a, b) => boardOrder(a.row, b.row, now))
-    .map(({ row, answers: list }) => boardPost(row, list, profileId, now, viewer));
+    .map(({ row, answers: list }) =>
+      boardPost(row, list, profileId, now, viewer),
+    );
 }
 
 function boardPost(
@@ -187,33 +265,47 @@ function boardPost(
   list: BoardAnswer[],
   profileId: string,
   now: Date,
-  viewer: { roles: readonly string[]; businessName: string }
+  viewer: { roles: readonly string[]; businessName: string },
 ): BoardPost {
-    const standing = standingFor(list, profileId, now);
-    const text = row.text ?? "";
-    return {
-      id: row.id,
-      link: isPostLink(row.url) ? row.url : findPostUrl(text, row.group_key, [row.group_name, row.author]),
-      hasUrl: isPostLink(row.url),
-      groupName: row.group_name,
-      author: row.author,
-      text,
-      ageDays: ageNow(ageWhenRead(row), row.created_at, now),
-      platform: (row.platform ?? "facebook") as Platform,
-      postedAt: row.posted_at,
-      // The sorter's own words on why it is for us, when it gave them.
-      matchReason: row.sort_reason ?? row.match_reason,
-      addedByHand: Boolean(row.added_by),
-      draft: row.draft_comment ? draftForDisplay(personaliseDraft(row.draft_comment, viewer.roles, viewer.businessName)) : null,
-      foundAt: row.created_at,
-      ...(() => {
-        const age = describeAge(row.posted_at, row.created_at, now);
-        return { ageLabel: age.label, freshness: age.freshness, ageHint: age.hint };
-      })(),
-      pile: standing.pile,
-      mine: standing.mine,
-      others: standing.others,
-    };
+  const standing = standingFor(list, profileId, now);
+  const text = row.text ?? "";
+  return {
+    id: row.id,
+    link: isPostLink(row.url)
+      ? row.url
+      : findPostUrl(text, row.group_key, [row.group_name, row.author]),
+    hasUrl: isPostLink(row.url),
+    groupName: row.group_name,
+    author: row.author,
+    text,
+    ageDays: ageNow(ageWhenRead(row), row.created_at, now),
+    platform: (row.platform ?? "facebook") as Platform,
+    postedAt: row.posted_at,
+    // The sorter's own words on why it is for us, when it gave them.
+    matchReason: row.sort_reason ?? row.match_reason,
+    addedByHand: Boolean(row.added_by),
+    draft: row.draft_comment
+      ? draftForDisplay(
+          personaliseDraft(
+            row.draft_comment,
+            viewer.roles,
+            viewer.businessName,
+          ),
+        )
+      : null,
+    foundAt: row.created_at,
+    ...(() => {
+      const age = describeAge(row.posted_at, row.created_at, now);
+      return {
+        ageLabel: age.label,
+        freshness: age.freshness,
+        ageHint: age.hint,
+      };
+    })(),
+    pile: standing.pile,
+    mine: standing.mine,
+    others: standing.others,
+  };
 }
 
 /**
@@ -221,14 +313,26 @@ function boardPost(
  * extension: a post with one answer already has somebody on it, so the
  * number that needs saying is the ones with none.
  */
-export async function countOpenPosts(organizationId: string, now: Date = new Date()): Promise<number> {
+export async function countOpenPosts(
+  organizationId: string,
+  now: Date = new Date(),
+): Promise<number> {
   const posts = await freshRequests(organizationId, now);
-  const answers = await answersFor(organizationId, posts.map((p) => p.id));
-  return oneRowPerPost(posts, answers).filter(({ answers: list }) => standingFor(list, "", now).others.length === 0).length;
+  const answers = await answersFor(
+    organizationId,
+    posts.map((p) => p.id),
+  );
+  return oneRowPerPost(posts, answers).filter(
+    ({ answers: list }) => standingFor(list, "", now).others.length === 0,
+  ).length;
 }
 
 /** How many one person has taken today, not counting any they handed back. */
-export async function answeredToday(organizationId: string, profileId: string, now: Date = new Date()): Promise<number> {
+export async function answeredToday(
+  organizationId: string,
+  profileId: string,
+  now: Date = new Date(),
+): Promise<number> {
   const supabase = await createClient();
   const { count } = await supabase
     .from("outreach_post_answers")
@@ -243,7 +347,10 @@ export async function answeredToday(organizationId: string, profileId: string, n
 }
 
 /** Every answer to one post, for deciding whether somebody may take it. */
-export async function answersToPost(organizationId: string, postId: string): Promise<BoardAnswer[]> {
+export async function answersToPost(
+  organizationId: string,
+  postId: string,
+): Promise<BoardAnswer[]> {
   return (await answersFor(organizationId, [postId])).get(postId) ?? [];
 }
 
@@ -254,21 +361,51 @@ export async function answersToPost(organizationId: string, postId: string): Pro
  */
 export async function answersToSamePost(
   organizationId: string,
-  post: { id: string; url: string | null; post_key?: string | null; author: string | null; text: string | null }
-): Promise<{ ids: string[]; urls: string[]; answers: BoardAnswer[]; postOf: Map<string, string> }> {
+  post: {
+    id: string;
+    url: string | null;
+    post_key?: string | null;
+    author: string | null;
+    text: string | null;
+  },
+): Promise<{
+  ids: string[];
+  urls: string[];
+  answers: BoardAnswer[];
+  postOf: Map<string, string>;
+}> {
   const supabase = await createClient();
   // Anything that could be the same post: the same key, the same link, or
   // the same person. Which of them really are is decided below.
   const base = () =>
-    supabase.from("outreach_seen_posts").select("id, url, post_key, author, text, created_at").eq("organization_id", organizationId).limit(200);
-  const empty = Promise.resolve({ data: [] as { id: string; url: string; post_key: string | null; author: string | null; text: string | null; created_at: string }[] });
+    supabase
+      .from("outreach_seen_posts")
+      .select("id, url, post_key, author, text, created_at")
+      .eq("organization_id", organizationId)
+      .limit(200);
+  const empty = Promise.resolve({
+    data: [] as {
+      id: string;
+      url: string;
+      post_key: string | null;
+      author: string | null;
+      text: string | null;
+      created_at: string;
+    }[],
+  });
   const found = await Promise.all([
     post.post_key ? base().eq("post_key", post.post_key) : empty,
     post.url && isPostLink(post.url) ? base().eq("url", post.url) : empty,
     post.author ? base().eq("author", post.author) : empty,
   ]);
   const seen = new Set([post.id]);
-  const rows: { id: string; url: string | null; post_key?: string | null; author: string | null; text: string | null }[] = [post];
+  const rows: {
+    id: string;
+    url: string | null;
+    post_key?: string | null;
+    author: string | null;
+    text: string | null;
+  }[] = [post];
   for (const { data } of found) {
     for (const r of data ?? []) {
       if (seen.has(r.id)) continue;
@@ -276,7 +413,14 @@ export async function answersToSamePost(
       rows.push(r);
     }
   }
-  const groups = groupSamePosts(rows, (r) => postIdentityKeys({ url: r.url, postKey: r.post_key ?? null, author: r.author, text: r.text }));
+  const groups = groupSamePosts(rows, (r) =>
+    postIdentityKeys({
+      url: r.url,
+      postKey: r.post_key ?? null,
+      author: r.author,
+      text: r.text,
+    }),
+  );
   const group = groups.get(post.id);
   const same = rows.filter((r) => groups.get(r.id) === group);
   const ids = same.map((r) => r.id);
@@ -289,7 +433,12 @@ export async function answersToSamePost(
       answers.push(a);
     }
   }
-  return { ids, urls: same.map((r) => r.url ?? "").filter((u) => isPostLink(u)), answers, postOf };
+  return {
+    ids,
+    urls: same.map((r) => r.url ?? "").filter((u) => isPostLink(u)),
+    answers,
+    postOf,
+  };
 }
 
 /**
@@ -300,7 +449,10 @@ export async function answersToSamePost(
  * affiliate cannot see other people's jobs and the board has to read the
  * same on every screen.
  */
-export async function affiliateClosedBoard(organizationId: string, now: Date = new Date()): Promise<CloserStanding[]> {
+export async function affiliateClosedBoard(
+  organizationId: string,
+  now: Date = new Date(),
+): Promise<CloserStanding[]> {
   const admin = createAdminClient();
   const [
     { data: profiles, error: profilesError },
@@ -308,10 +460,22 @@ export async function affiliateClosedBoard(organizationId: string, now: Date = n
     { data: links, error: linksError },
     { data: answers },
   ] = await Promise.all([
-    admin.from("profiles").select("id, full_name, email").eq("organization_id", organizationId),
+    admin
+      .from("profiles")
+      .select("id, full_name, email")
+      .eq("organization_id", organizationId),
     orgJobs(organizationId),
-    admin.from("outreach_links").select("code, profile_id").eq("organization_id", organizationId).limit(10000),
-    admin.from("outreach_post_answers").select("profile_id").eq("organization_id", organizationId).eq("status", "posted").limit(10000),
+    admin
+      .from("outreach_links")
+      .select("code, profile_id")
+      .eq("organization_id", organizationId)
+      .limit(10000),
+    admin
+      .from("outreach_post_answers")
+      .select("profile_id")
+      .eq("organization_id", organizationId)
+      .eq("status", "posted")
+      .limit(10000),
   ]);
 
   // A query that fails throws, so the page says the board didn't load
@@ -319,21 +483,33 @@ export async function affiliateClosedBoard(organizationId: string, now: Date = n
   const failed = profilesError ?? linksError;
   if (failed) throw new Error(failed.message);
 
-  const posterByCode = new Map((links ?? []).map((l) => [l.code, l.profile_id]));
+  const posterByCode = new Map(
+    (links ?? []).map((l) => [l.code, l.profile_id]),
+  );
   const linksOut = new Map<string, number>();
-  for (const l of links ?? []) linksOut.set(l.profile_id, (linksOut.get(l.profile_id) ?? 0) + 1);
+  for (const l of links ?? [])
+    linksOut.set(l.profile_id, (linksOut.get(l.profile_id) ?? 0) + 1);
   const comments = new Map<string, number>();
-  for (const a of answers ?? []) comments.set(a.profile_id, (comments.get(a.profile_id) ?? 0) + 1);
+  for (const a of answers ?? [])
+    comments.set(a.profile_id, (comments.get(a.profile_id) ?? 0) + 1);
 
   const people = (profiles ?? []).map((p) => ({
     id: p.id,
     // First name, or the front of their email when no name is set.
-    name: ((p.full_name?.trim().split(/\s+/)[0] || p.email?.split("@")[0] || "Somebody") as string).replace(/^\w/, (c) => c.toUpperCase()),
+    name: (
+      (p.full_name?.trim().split(/\s+/)[0] ||
+        p.email?.split("@")[0] ||
+        "Somebody") as string
+    ).replace(/^\w/, (c) => c.toUpperCase()),
   }));
   return rankClosers(people, all, posterByCode, linksOut, comments, now);
 }
 
-type LinkedJob = SoldJobInput & { proposalStatus: string | null; proposalTotal: number | null; customerFirstName: string | null };
+type LinkedJob = SoldJobInput & {
+  proposalStatus: string | null;
+  proposalTotal: number | null;
+  customerFirstName: string | null;
+};
 
 /**
  * Every job in the business that came in through a link, in the shape the
@@ -346,13 +522,17 @@ async function orgJobs(organizationId: string): Promise<LinkedJob[]> {
     .from("jobs")
     .select(
       "id, status, declined_at, referral_code, referred_by_profile_id, assigned_to, project_start_date, " +
-        "property:properties!inner(customer:customers!inner(organization_id, account_manager_id, name)), job_proposals(status, total_cost, responded_at)"
+        "property:properties!inner(customer:customers!inner(organization_id, account_manager_id, name)), job_proposals(status, total_cost, responded_at)",
     )
     .or("referral_code.not.is.null,referred_by_profile_id.not.is.null")
     .limit(5000);
   if (error) throw new Error(error.message);
 
-  type ProposalRow = { status: string; total_cost: number | string | null; responded_at: string | null };
+  type ProposalRow = {
+    status: string;
+    total_cost: number | string | null;
+    responded_at: string | null;
+  };
   type JobRow = {
     id: string;
     status: string;
@@ -361,7 +541,13 @@ async function orgJobs(organizationId: string): Promise<LinkedJob[]> {
     referred_by_profile_id: string | null;
     assigned_to: string | null;
     project_start_date: string | null;
-    property: { customer: { organization_id: string; account_manager_id: string | null; name: string | null } | null } | null;
+    property: {
+      customer: {
+        organization_id: string;
+        account_manager_id: string | null;
+        name: string | null;
+      } | null;
+    } | null;
     // A job has one proposal, so the database hands it back as one row
     // rather than a list; take either.
     job_proposals: ProposalRow[] | ProposalRow | null;
@@ -369,9 +555,16 @@ async function orgJobs(organizationId: string): Promise<LinkedJob[]> {
   return ((data ?? []) as unknown as JobRow[])
     .filter((j) => j.property?.customer?.organization_id === organizationId)
     .map((j) => {
-      const proposals = j.job_proposals == null ? [] : Array.isArray(j.job_proposals) ? j.job_proposals : [j.job_proposals];
+      const proposals =
+        j.job_proposals == null
+          ? []
+          : Array.isArray(j.job_proposals)
+            ? j.job_proposals
+            : [j.job_proposals];
       const accepted = proposals.filter((p) => p.status === "accepted");
-      const best = accepted.sort((a, b) => Number(b.total_cost ?? 0) - Number(a.total_cost ?? 0))[0];
+      const best = accepted.sort(
+        (a, b) => Number(b.total_cost ?? 0) - Number(a.total_cost ?? 0),
+      )[0];
       const latest = proposals[0] ?? null;
       return {
         id: j.id,
@@ -384,9 +577,13 @@ async function orgJobs(organizationId: string): Promise<LinkedJob[]> {
         assignedTo: j.assigned_to,
         accountManager: j.property?.customer?.account_manager_id ?? null,
         closedAt: best?.responded_at ?? j.project_start_date,
-        proposalStatus: best ? "accepted" : latest?.status ?? null,
-        proposalTotal: (best ?? latest)?.total_cost != null ? Number((best ?? latest)!.total_cost) : null,
-        customerFirstName: j.property?.customer?.name?.trim().split(/\s+/)[0] || null,
+        proposalStatus: best ? "accepted" : (latest?.status ?? null),
+        proposalTotal:
+          (best ?? latest)?.total_cost != null
+            ? Number((best ?? latest)!.total_cost)
+            : null,
+        customerFirstName:
+          j.property?.customer?.name?.trim().split(/\s+/)[0] || null,
       };
     });
 }
@@ -418,29 +615,41 @@ export interface AnsweredPost {
  * said no. Jobs booked through their personal booking link are on it too,
  * since the leaderboard credits those to them.
  */
-export async function answeredPostsFor(organizationId: string, profileId: string): Promise<AnsweredPost[]> {
+export async function answeredPostsFor(
+  organizationId: string,
+  profileId: string,
+): Promise<AnsweredPost[]> {
   const admin = createAdminClient();
-  const [{ data: links, error: linksError }, jobs, { data: answers }] = await Promise.all([
-    admin
-      .from("outreach_links")
-      .select("id, code, kind, platform, note, comment, posted_comment, post_url, click_count, created_at")
-      .eq("organization_id", organizationId)
-      .eq("profile_id", profileId)
-      .order("created_at", { ascending: false })
-      .limit(1000),
-    orgJobs(organizationId),
-    admin
-      .from("outreach_post_answers")
-      .select("link_id, seen_post_id, seen:outreach_seen_posts(url)")
-      .eq("organization_id", organizationId)
-      .eq("profile_id", profileId)
-      .not("link_id", "is", null),
-  ]);
+  const [{ data: links, error: linksError }, jobs, { data: answers }] =
+    await Promise.all([
+      admin
+        .from("outreach_links")
+        .select(
+          "id, code, kind, platform, note, comment, posted_comment, post_url, click_count, created_at",
+        )
+        .eq("organization_id", organizationId)
+        .eq("profile_id", profileId)
+        .order("created_at", { ascending: false })
+        .limit(1000),
+      orgJobs(organizationId),
+      admin
+        .from("outreach_post_answers")
+        .select("link_id, seen_post_id, seen:outreach_seen_posts(url)")
+        .eq("organization_id", organizationId)
+        .eq("profile_id", profileId)
+        .not("link_id", "is", null),
+    ]);
   if (linksError) throw new Error(linksError.message);
 
   const jobByCode = new Map<string, LinkedJob>();
-  for (const j of jobs) if (j.referralCode && !jobByCode.has(j.referralCode)) jobByCode.set(j.referralCode, j);
-  type AnswerRow = { link_id: string; seen_post_id: string | null; seen: { url: string | null } | { url: string | null }[] | null };
+  for (const j of jobs)
+    if (j.referralCode && !jobByCode.has(j.referralCode))
+      jobByCode.set(j.referralCode, j);
+  type AnswerRow = {
+    link_id: string;
+    seen_post_id: string | null;
+    seen: { url: string | null } | { url: string | null }[] | null;
+  };
   const urlByLink = new Map<string, string>();
   const savedByLink = new Map<string, string>();
   for (const a of (answers ?? []) as unknown as AnswerRow[]) {
@@ -453,7 +662,10 @@ export async function answeredPostsFor(organizationId: string, profileId: string
   const rows: AnsweredPost[] = (links ?? []).map((l) => {
     codes.add(l.code);
     const job = jobByCode.get(l.code) ?? null;
-    const url = l.post_url && isPostLink(l.post_url) ? l.post_url : urlByLink.get(l.id) ?? null;
+    const url =
+      l.post_url && isPostLink(l.post_url)
+        ? l.post_url
+        : (urlByLink.get(l.id) ?? null);
     return {
       id: l.id,
       about: (l.note ?? "").trim() || "A post",
@@ -472,7 +684,11 @@ export async function answeredPostsFor(organizationId: string, profileId: string
 
   // Booked through their own booking link rather than a tracked one.
   for (const j of jobs) {
-    if (j.referredBy !== profileId || (j.referralCode && codes.has(j.referralCode))) continue;
+    if (
+      j.referredBy !== profileId ||
+      (j.referralCode && codes.has(j.referralCode))
+    )
+      continue;
     rows.push({
       id: j.id,
       about: "Booked through your booking link",
@@ -496,7 +712,13 @@ export interface PostInsights {
   total: number;
   byCategory: { category: string; count: number }[];
   /** What people asked to have done, most asked first. */
-  services: { service: string; count: number; ours: boolean; answered: number; booked: number }[];
+  services: {
+    service: string;
+    count: number;
+    ours: boolean;
+    answered: number;
+    booked: number;
+  }[];
   towns: { town: string; count: number }[];
 }
 
@@ -506,7 +728,11 @@ export interface PostInsights {
  * answered and booked. The data half of the sorting: everything that is not
  * for the affiliates still says something about what does well here.
  */
-export async function postInsights(organizationId: string, days = 30, now: Date = new Date()): Promise<PostInsights> {
+export async function postInsights(
+  organizationId: string,
+  days = 30,
+  now: Date = new Date(),
+): Promise<PostInsights> {
   const supabase = await createClient();
   const since = new Date(now.getTime() - days * 86_400_000).toISOString();
   const { data: rows, error } = await supabase
@@ -521,21 +747,44 @@ export async function postInsights(organizationId: string, days = 30, now: Date 
 
   const ours = posts.filter((p) => p.category === "for-us").map((p) => p.id);
   const { data: answers } = ours.length
-    ? await supabase.from("outreach_post_answers").select("seen_post_id, link_id, status").eq("organization_id", organizationId).in("seen_post_id", ours)
-    : { data: [] as { seen_post_id: string; link_id: string | null; status: string }[] };
-  const answeredIds = new Set((answers ?? []).filter((a) => a.status === "posted" || a.status === "already").map((a) => a.seen_post_id));
-  const linkIds = (answers ?? []).map((a) => a.link_id).filter((id): id is string => Boolean(id));
+    ? await supabase
+        .from("outreach_post_answers")
+        .select("seen_post_id, link_id, status")
+        .eq("organization_id", organizationId)
+        .in("seen_post_id", ours)
+    : {
+        data: [] as {
+          seen_post_id: string;
+          link_id: string | null;
+          status: string;
+        }[],
+      };
+  const answeredIds = new Set(
+    (answers ?? [])
+      .filter((a) => a.status === "posted" || a.status === "already")
+      .map((a) => a.seen_post_id),
+  );
+  const linkIds = (answers ?? [])
+    .map((a) => a.link_id)
+    .filter((id): id is string => Boolean(id));
   const { data: links } = linkIds.length
     ? await supabase.from("outreach_links").select("id, code").in("id", linkIds)
     : { data: [] as { id: string; code: string }[] };
   const codes = (links ?? []).map((l) => l.code);
   const { data: jobs } = codes.length
-    ? await supabase.from("jobs").select("referral_code").in("referral_code", codes)
+    ? await supabase
+        .from("jobs")
+        .select("referral_code")
+        .in("referral_code", codes)
     : { data: [] as { referral_code: string | null }[] };
   const bookedCodes = new Set((jobs ?? []).map((j) => j.referral_code));
   const codeByLink = new Map((links ?? []).map((l) => [l.id, l.code]));
   const bookedIds = new Set(
-    (answers ?? []).filter((a) => a.link_id && bookedCodes.has(codeByLink.get(a.link_id) ?? "")).map((a) => a.seen_post_id)
+    (answers ?? [])
+      .filter(
+        (a) => a.link_id && bookedCodes.has(codeByLink.get(a.link_id) ?? ""),
+      )
+      .map((a) => a.seen_post_id),
   );
 
   const count = <T extends string>(values: T[]) => {
@@ -543,15 +792,36 @@ export async function postInsights(organizationId: string, days = 30, now: Date 
     for (const v of values) m.set(v, (m.get(v) ?? 0) + 1);
     return m;
   };
-  const byCategory = [...count(posts.map((p) => p.category as string)).entries()]
+  const byCategory = [
+    ...count(posts.map((p) => p.category as string)).entries(),
+  ]
     .map(([category, n]) => ({ category, count: n }))
     .sort((a, b) => b.count - a.count);
 
-  const serviceRows = new Map<string, { service: string; count: number; ours: boolean; answered: number; booked: number }>();
+  const serviceRows = new Map<
+    string,
+    {
+      service: string;
+      count: number;
+      ours: boolean;
+      answered: number;
+      booked: number;
+    }
+  >();
   for (const p of posts) {
-    if (!p.service || !["for-us", "other-trade", "yard-question"].includes(p.category ?? "")) continue;
+    if (
+      !p.service ||
+      !["for-us", "other-trade", "yard-question"].includes(p.category ?? "")
+    )
+      continue;
     const key = p.service.toLowerCase();
-    const row = serviceRows.get(key) ?? { service: p.service, count: 0, ours: false, answered: 0, booked: 0 };
+    const row = serviceRows.get(key) ?? {
+      service: p.service,
+      count: 0,
+      ours: false,
+      answered: 0,
+      booked: 0,
+    };
     row.count += 1;
     if (p.category === "for-us") {
       row.ours = true;
@@ -560,7 +830,9 @@ export async function postInsights(organizationId: string, days = 30, now: Date 
     }
     serviceRows.set(key, row);
   }
-  const towns = [...count(posts.map((p) => (p.town ?? "").trim()).filter(Boolean)).entries()]
+  const towns = [
+    ...count(posts.map((p) => (p.town ?? "").trim()).filter(Boolean)).entries(),
+  ]
     .map(([town, n]) => ({ town, count: n }))
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
@@ -569,7 +841,9 @@ export async function postInsights(organizationId: string, days = 30, now: Date 
     days,
     total: posts.length,
     byCategory,
-    services: [...serviceRows.values()].sort((a, b) => b.count - a.count).slice(0, 12),
+    services: [...serviceRows.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12),
     towns,
   };
 }

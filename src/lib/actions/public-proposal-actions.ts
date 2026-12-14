@@ -1,12 +1,13 @@
 "use server";
 
+import { BANK_ACCOUNT_OPTIONS } from "@/lib/bank-fee";
 import { createHash } from "node:crypto";
 
 import { revalidateJobViews } from "@/lib/revalidate-job";
 import { headers } from "next/headers";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createAndSendInvoice, freshInvoiceLink, openInvoiceFor, voidOpenInvoice } from "@/lib/invoicing";
+import { createAndSendInvoice, freshInvoiceLink, limitInvoiceToBank, openInvoiceFor, voidOpenInvoice } from "@/lib/invoicing";
 import { zeroPriceBlocker } from "@/lib/proposal-guard";
 import { isExpired } from "@/lib/proposal-validity";
 import { reportStripeFailure } from "@/lib/data/payments-health";
@@ -28,6 +29,8 @@ import type { ProposalZoneSnapshot } from "@/types/domain";
 import { applyOption, readOptions } from "@/lib/proposal-options";
 import { addonsCents, markChosen, pickAddons, readAddons, withAddons } from "@/lib/proposal-addons";
 import { atSigningForSnapshot } from "@/lib/sales/mhic";
+import { offerLive, sameDayReason, noFreeSalting, takeOffer, withSameDay } from "@/lib/same-day-offer";
+import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import type { Json } from "@/lib/supabase/database.types";
 
 /**
@@ -52,7 +55,7 @@ export async function respondToProposal(
   const admin = createAdminClient();
   const { data: proposal, error } = await admin
     .from("job_proposals")
-    .select("id, job_id, status, total_cost, discount_amount, expires_at, options, scope_snapshot")
+    .select("id, job_id, status, total_cost, discount_amount, discount_reason, sent_at, expires_at, options, scope_snapshot")
     .eq("token", token)
     .maybeSingle();
   if (error) throw error;
@@ -92,24 +95,42 @@ export async function respondToProposal(
     newOptions = withAddons(newOptions ?? proposal.options, markChosen(addons, addonKeys));
   }
 
+  // Accepted on the day it was sent: 10% off and a free salting, as long as
+  // they pay today. The 10% goes on the discount so the invoice raised below
+  // is already at the lower price. See same-day-offer.ts.
+  const now = new Date();
+  const live = response === "accepted" ? offerLive(proposal, now) : null;
+  let sameDay: { discountAmount: number; reason: string } | null = null;
+  if (live) {
+    const priorDiscount = Number(proposal.discount_amount ?? 0);
+    const owedCents = Math.max(0, Math.round((newTotal - priorDiscount) * 100));
+    const record = takeOffer({ owedCents, previousReason: proposal.discount_reason ?? null, endsAt: live.endsAt, now, noSalting: noFreeSalting(proposal.options) });
+    if (record.discountCents > 0) {
+      newOptions = withSameDay(newOptions ?? proposal.options, record);
+      sameDay = { discountAmount: Math.round(priorDiscount * 100 + record.discountCents) / 100, reason: sameDayReason(proposal.discount_reason ?? null) };
+    }
+  }
+
   const { error: updateError } = await admin
     .from("job_proposals")
     .update({
       status: response,
-      responded_at: new Date().toISOString(),
+      responded_at: now.toISOString(),
       client_response_note: note.trim() || null,
       ...(chosen ? { scope_snapshot: chosen.snapshot as unknown as Json } : {}),
       ...(chosen || ticked.length ? { total_cost: newTotal } : {}),
       ...(newOptions ? { options: newOptions as unknown as Json } : {}),
+      ...(sameDay ? { discount_amount: sameDay.discountAmount, discount_reason: sameDay.reason } : {}),
     })
     .eq("id", proposal.id);
   if (updateError) throw updateError;
   if (chosen || ticked.length) proposal.total_cost = newTotal;
+  if (sameDay) proposal.discount_amount = sameDay.discountAmount;
 
   notifyJobTeam(
     proposal.job_id,
     "proposal_responses",
-    `A client ${response} their proposal${ticked.length ? `, with ${ticked.map((a) => a.name).join(" and ")} added` : ""}.`,
+    `A client ${response} their proposal${ticked.length ? `, with ${ticked.map((a) => a.name).join(" and ")} added` : ""}${sameDay ? ", on the same day it was sent (10% off and a free salting if they pay today)" : ""}.`,
     { dedupeKey: proposal.id }
   ).catch(() => {
     // Best-effort — the client's response is already recorded.
@@ -394,6 +415,8 @@ export async function chooseOfflinePayment(input: {
     if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
     if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
     if (proposal.payment_path) return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
+    // The same-day 10% is for paying online that day; cash or check is the full price.
+    proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id, "cash_check")) ?? proposal.discount_amount;
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     // A deposit of at most a third on home-improvement work (Maryland MHIC).
@@ -410,8 +433,13 @@ export async function chooseOfflinePayment(input: {
     if (!claimed) return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
 
     // The bill exists from signing; if it somehow does not, raise it so
-    // there is one thing to mark paid when the money arrives.
+    // there is one thing to mark paid when the money arrives. One raised at a
+    // price that no longer stands (the same-day 10% put back) is raised again.
     let open = await openInvoiceFor(proposal.job_id).catch(() => null);
+    if (open && Math.abs(Math.round(open.amount * 100) - amountCents) >= 50) {
+      await voidOpenInvoice(proposal.job_id).catch((err) => console.error("could not void the stale invoice:", err));
+      open = null;
+    }
     if (!open) {
       await createAndSendInvoice(proposal.job_id, proposal.id, amountCents / 100).catch((err) =>
         console.error("could not raise the invoice for an offline payment:", err)
@@ -520,6 +548,60 @@ async function emailCollector(input: { organizationId: string; jobId: string; am
   return only ? only.first_name || (only.full_name ?? "").split(" ")[0] || null : null;
 }
 
+async function payByBankViaInvoice(
+  admin: ReturnType<typeof createAdminClient>,
+  token: string
+): Promise<PublicResult<{ message: string; checkoutUrl?: string; next?: string }>> {
+  const { data: proposal } = await admin
+    .from("job_proposals")
+    .select("id, job_id, status, total_cost, discount_amount, payment_path, paid_at, scope_snapshot")
+    .eq("token", token)
+    .maybeSingle();
+  if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
+  if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
+  if (proposal.paid_at) return { ok: false, message: "This one is already paid. Thank you!" };
+  // A plan bills in parts on its own invoices; this is for paying in full.
+  if (proposal.payment_path && proposal.payment_path !== "full" && proposal.payment_path !== "cash_check") {
+    return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
+  }
+  // The same-day 10% holds only if the money starts moving that day.
+  proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
+
+  const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
+  const totalCents = Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents);
+  const dueNowCents = atSigningForSnapshot(totalCents, proposal.scope_snapshot).dueNowCents;
+  if (!(dueNowCents > 0)) return { ok: false, message: "There is nothing to pay on this one." };
+
+  let open = await openInvoiceFor(proposal.job_id).catch(() => null);
+  if (open && Math.abs(Math.round(open.amount * 100) - dueNowCents) >= 50) {
+    await voidOpenInvoice(proposal.job_id).catch((err) => console.error("could not void the stale invoice:", err));
+    open = null;
+  }
+  if (!open) {
+    await createAndSendInvoice(proposal.job_id, proposal.id, dueNowCents / 100).catch((err) =>
+      console.error("could not raise an invoice for a bank payment:", err)
+    );
+    open = await openInvoiceFor(proposal.job_id).catch(() => null);
+  }
+  if (!open) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+  // They chose the bank, so the page offers only the bank. Left as it was,
+  // the invoice also takes a card with no surcharge, and the business eats
+  // the card fee on a payment the client meant to make for free.
+  if (!(await limitInvoiceToBank(open.stripeInvoiceId))) {
+    return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+  }
+  const link = await freshInvoiceLink(open);
+  if (!link) return { ok: false, message: "Couldn't open the bank payment. Give us a ring and we'll sort it." };
+
+  // Paying in full now, not by check: the office should stop expecting one.
+  await admin
+    .from("job_proposals")
+    .update({ payment_path: "full", payment_path_at: new Date().toISOString() })
+    .eq("id", proposal.id);
+
+  return { ok: true, message: "Opening your bank payment…", checkoutUrl: link };
+}
+
 export async function choosePaymentPath(input: {
   token: string;
   pathId: string;
@@ -527,6 +609,8 @@ export async function choosePaymentPath(input: {
   instalments?: number;
   /** Pay over time through Klarna, which pays us in full now. Paying in full only. */
   overTime?: boolean;
+  /** Pay from their bank (ACH) on the invoice page, no fee. Paying in full only. */
+  byBank?: boolean;
   /** Set by the internal preview, which reads the client's real proposal. */
   preview?: boolean;
 }): Promise<PublicResult<{ message: string; checkoutUrl?: string; next?: string }>> {
@@ -534,6 +618,12 @@ export async function choosePaymentPath(input: {
     if (input.preview) return previewResult();
 
     const admin = createAdminClient();
+
+    // Paying from their bank without the in-page form: the invoice raised at
+    // signing is Stripe's own page, and it already takes a US bank account
+    // with no fee to the client. Allowed after "cash or check" too, because
+    // switching from a check to a bank transfer is exactly who this is for.
+    if (input.byBank) return await payByBankViaInvoice(admin, input.token);
 
     const { data: proposal } = await admin
       .from("job_proposals")
@@ -551,6 +641,8 @@ export async function choosePaymentPath(input: {
     if (proposal.payment_path && !retrying) {
       return { ok: false, message: "You've already chosen how to pay. We'll be in touch." };
     }
+    // The same-day 10% holds only if the money starts moving that day.
+    proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     const context = {
@@ -1007,6 +1099,8 @@ export async function startProposalPayment(input: {
   instalments?: number;
   /** Pay over time through Klarna, which pays us in full now. */
   overTime?: boolean;
+  /** Pay straight from their bank (ACH), no fee to the client. Paying in full only. */
+  byBank?: boolean;
   preview?: boolean;
 }): Promise<PublicResult<{ clientSecret: string; amountCents: number }>> {
   try {
@@ -1024,6 +1118,8 @@ export async function startProposalPayment(input: {
 
     if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
     if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
+    // The same-day 10% holds only if the money starts moving that day.
+    proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     const context = {
@@ -1070,15 +1166,25 @@ export async function startProposalPayment(input: {
     const contact = await getJobCustomerContact(proposal.job_id);
     const existing = contact?.customerId ? await stripeCustomerFor(contact.customerId) : null;
 
+    // Paying from their bank is a bank-only payment at the price, no fee on
+    // top: the business covers Stripe's 0.8% (max $5).
+    const byBank = Boolean(input.byBank) && !input.overTime && option.id === "full";
+
     const intent = await stripeClient().paymentIntents.create({
       amount: amountCents,
       currency: "usd",
       // Lets Stripe offer the wallets and Link the browser can actually use,
       // rather than us guessing which and hiding the rest. Paying over time
-      // is the one exception: only the lender, so that is what they get.
-      ...(input.overTime && option.id === "full"
-        ? { payment_method_types: [...OVER_TIME_METHODS] }
-        : { automatic_payment_methods: { enabled: true } }),
+      // is one exception: only the lender, so that is what they get. Paying
+      // by bank is the other: only the bank form.
+      ...(byBank
+        ? {
+            payment_method_types: ["us_bank_account"],
+            payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS },
+          }
+        : input.overTime && option.id === "full"
+          ? { payment_method_types: [...OVER_TIME_METHODS] }
+          : { automatic_payment_methods: { enabled: true } }),
       ...(existing ? { customer: existing } : {}),
       ...(contact?.email ? { receipt_email: contact.email } : {}),
       metadata: {
@@ -1087,6 +1193,7 @@ export async function startProposalPayment(input: {
         job_id: proposal.job_id,
         ...(signing?.isDeposit ? { deposit: "1" } : {}),
         ...(input.overTime ? { over_time: "1" } : {}),
+        ...(byBank ? { by_bank: "1" } : {}),
       },
     });
 

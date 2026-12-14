@@ -1,3 +1,4 @@
+import { BANK_ACCOUNT_OPTIONS } from "@/lib/bank-fee";
 import type Stripe from "stripe";
 
 import { contactsFor, quietWindowFor, sendClientMessage } from "@/lib/data/client-messaging";
@@ -106,6 +107,7 @@ export async function createAutopaySetup(organizationId: string, customerId: str
       currency: "usd",
       customer: stripeCustomer,
       payment_method_types: types,
+      ...(settings.offerAch ? { payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS } } : {}),
       success_url: `${base}/my?autopay=saved`,
       cancel_url: `${base}/my`,
       metadata: { purpose: "autopay", customer_id: customerId, organization_id: organizationId },
@@ -292,7 +294,7 @@ export async function invoicePaymentSettings(organizationId: string): Promise<St
     if (!settings.ready || !settings.offerAch) return undefined;
     return {
       payment_method_types: ["card", "us_bank_account"],
-      payment_method_options: { us_bank_account: { verification_method: "automatic" } },
+      payment_method_options: { us_bank_account: BANK_ACCOUNT_OPTIONS },
     };
   } catch {
     return undefined;

@@ -10,6 +10,8 @@ import { recordConsent } from "@/lib/data/client-messaging";
 import type { InboundMessage } from "@/lib/ghl/inbox";
 import { isNegativeReply, readApproverReply } from "@/lib/lead-quote";
 import { handleApproverText, handleNegativeReply, quoteLead } from "@/lib/data/lead-quote";
+import { ticketPersonKey } from "@/lib/message-tickets";
+import { handleAdLeadReply } from "@/lib/data/ad-lead-autopilot";
 
 /**
  * Keeps one inbound GoHighLevel message, files it where the team works,
@@ -141,6 +143,25 @@ async function recentlyAnnounced(admin: Db, organizationId: string, m: InboundMe
   return Boolean(quotes?.length);
 }
 
+async function openOrJoinTicket(admin: Db, organizationId: string, m: InboundMessage, customerId: string | null): Promise<string | null> {
+  const personKey = ticketPersonKey(m);
+  if (!personKey) return null;
+  const { data, error } = await admin.rpc("touch_message_ticket", {
+    p_org: organizationId,
+    p_person_key: personKey,
+    p_contact_id: m.contactId ?? null,
+    p_phone: m.phone ?? null,
+    p_email: m.email ?? null,
+    p_name: m.name ?? null,
+    p_customer_id: customerId,
+    p_body: m.body,
+    p_channel: m.channel,
+    p_at: m.receivedAt,
+  });
+  if (error) throw new Error(error.message);
+  return (data as string | null) ?? null;
+}
+
 /** A person writing several texts in a row is announced once in this long. */
 const ANNOUNCE_QUIET_MINUTES = 60;
 
@@ -218,6 +239,14 @@ export async function captureInbound(
   const rowId = (claimed?.[0] as { id: string } | undefined)?.id;
   if (!rowId) return { stored: false, duplicate: true, customerId: customer?.id ?? null, jobId: null, alerted: 0 };
 
+  // A ticket for this person (Jordan, Nov 28): opened on their first
+  // message, and every later message joins it until someone closes it.
+  // Never allowed to stop the message being filed and announced.
+  const ticketId = await openOrJoinTicket(admin, organizationId, message, customer?.id ?? null).catch((error) => {
+    log.error("ticket.touch-failed", error);
+    return null;
+  });
+
   const who = message.name || customer?.name || (message.phone ? maskPhone(message.phone) : null) || "Someone";
   const intent = inboundIntent(message.body);
 
@@ -275,7 +304,13 @@ export async function captureInbound(
 
   await admin
     .from("ghl_inbound_messages")
-    .update({ job_id: jobId, job_message_id: jobMessageId, alerted_at: quiet ? null : new Date().toISOString() })
+    .update({
+      job_id: jobId,
+      job_message_id: jobMessageId,
+      // Only when a ticket was made, so this still works before the tickets SQL is run.
+      ...(ticketId ? { ticket_id: ticketId } : {}),
+      alerted_at: quiet ? null : new Date().toISOString(),
+    })
     .eq("id", rowId);
 
   // A new lead writing in, a client asking for new work, or a lead with a
@@ -287,7 +322,29 @@ export async function captureInbound(
   // "No thanks", "not interested", "remove me": cancel what's scheduled
   // for them and take them off outreach (Jordan, Nov 28). Not a lead.
   const fresh = Date.now() - new Date(message.receivedAt).getTime() < 24 * 3600_000;
-  if (message.contactId && message.channel !== "Call" && fresh && isNegativeReply(message.body)) {
+  // Somebody who came in on a Facebook ad: their reply is drafted from the
+  // saved answers and waits for a YES (lib/data/ad-lead-autopilot.ts). It
+  // isn't also priced as a new lead or treated as a plain no.
+  const adLeadContact = message.contactId && message.channel !== "Call" && fresh ? message.contactId : null;
+  if (adLeadContact) {
+    const body = message.body;
+    after(async () => {
+      const handled = await handleAdLeadReply(adLeadContact, body, organizationId).catch((error) => {
+        log.error("ad-lead.reply-failed", error);
+        return false;
+      });
+      if (handled) return;
+      if (isNegativeReply(body)) {
+        await handleNegativeReply(adLeadContact, organizationId).catch((error) => log.error("negative-reply.failed", error));
+        return;
+      }
+      await quoteLead({ contactId: adLeadContact, kind: `${message.channel === "SMS" ? "text" : message.channel} from a new contact`, organizationId, onlyIfNew: true })
+        .then((r) => {
+          if (!r.ok) log.warn("lead-quote.failed", { error: r.error });
+        })
+        .catch((error) => log.error("lead-quote.failed", error));
+    });
+  } else if (message.contactId && message.channel !== "Call" && fresh && isNegativeReply(message.body)) {
     const contactId = message.contactId;
     after(() => handleNegativeReply(contactId, organizationId).catch((error) => log.error("negative-reply.failed", error)));
   } else if (message.contactId && message.channel !== "Call") {

@@ -14,6 +14,7 @@ import { settleGroupPass } from "@/lib/actions/public-group-pass-actions";
 import { settleTip } from "@/lib/actions/public-tip-actions";
 import { settleSaltOrder } from "@/lib/actions/public-salt-actions";
 import { settleMowOrder } from "@/lib/actions/public-mow-actions";
+import { placeMerchOrderForSession } from "@/lib/actions/merch-actions";
 import { recordStripePayment } from "@/lib/actions/payment-plan-actions";
 import { getCurrentProfile } from "@/lib/data/team";
 import { outboundBaseUrl } from "@/lib/base-url";
@@ -49,6 +50,12 @@ async function orgForPlan(planId: string): Promise<string | null> {
 
 /** A one-off, a deposit, or the start of a subscription. */
 export async function recordCheckoutSession(session: Stripe.Checkout.Session): Promise<boolean> {
+  // Merch is drop-shipped at cost plus a dollar: it goes to Printful, and is
+  // not job revenue, so it never reaches the payment rows below.
+  if (session.metadata?.merch_order === "1") {
+    await placeMerchOrderForSession(session).catch((err) => console.error("placeMerchOrder failed:", err));
+    return true;
+  }
   const admin = createAdminClient();
   const planId = session.metadata?.plan_id ?? null;
   const instalmentId = session.metadata?.instalment_id ?? null;

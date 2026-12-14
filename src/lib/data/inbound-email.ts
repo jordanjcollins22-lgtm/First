@@ -1,10 +1,24 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { handleIndeedMail, type IndeedOutcome } from "@/lib/data/indeed-invite";
-import { handleApplicantReply, type ApplicantReplyOutcome } from "@/lib/data/hiring-replies";
+import type { SupabaseClient as AnyClient } from "@supabase/supabase-js";
+import { classifyNotificationEmail } from "@/lib/contact-triggers/catalog";
+import {
+  recordContactEvent,
+  type RecordOutcome,
+} from "@/lib/data/contact-events";
+import {
+  handleApplicantReply,
+  type ApplicantReplyOutcome,
+} from "@/lib/data/hiring-replies";
 import { jobFor } from "@/lib/data/thread-email";
 import { getReceivedEmail } from "@/lib/email/resend";
-import { domainOf, looksForged, replyText, senderAddress } from "@/lib/inbound-email";
+import {
+  domainOf,
+  looksForged,
+  replyText,
+  senderAddress,
+} from "@/lib/inbound-email";
 import { log, maskEmail } from "@/lib/log";
 import { stopCompany } from "@/lib/data/pm-sender";
 import { notifyTeamMember } from "@/lib/notifications";
@@ -22,7 +36,8 @@ export type InboundOutcome =
   | "forged"
   | "unreadable"
   | `indeed_${IndeedOutcome}`
-  | `applicant_${ApplicantReplyOutcome}`;
+  | `applicant_${ApplicantReplyOutcome}`
+  | `trigger_${RecordOutcome}`;
 
 /**
  * A client's emailed reply, into their conversation.
@@ -36,7 +51,10 @@ export type InboundOutcome =
  * Nobody is notified from here. Mail from somebody who is not a client, or
  * that fails the receiving server's checks, is left out and logged.
  */
-export async function fileInboundEmail(admin: Admin, emailId: string): Promise<InboundOutcome> {
+export async function fileInboundEmail(
+  admin: Admin,
+  emailId: string,
+): Promise<InboundOutcome> {
   const fetched = await getReceivedEmail(emailId);
   if (!fetched.ok) {
     log.warn("inbound_email.unreadable", { emailId, error: fetched.message });
@@ -44,7 +62,9 @@ export async function fileInboundEmail(admin: Admin, emailId: string): Promise<I
   }
   const email = fetched.data;
 
-  const recipients = (email.to ?? []).map((a) => senderAddress(a)).filter((a): a is string => Boolean(a));
+  const recipients = (email.to ?? [])
+    .map((a) => senderAddress(a))
+    .filter((a): a is string => Boolean(a));
   const { data: domains } = await admin
     .from("email_domains")
     .select("organization_id, hostname")
@@ -64,23 +84,71 @@ export async function fileInboundEmail(admin: Admin, emailId: string): Promise<I
   if (!from) return "unknown_sender";
 
   // Indeed telling us somebody applied: they are sent our application link.
-  const indeed = await handleIndeedMail(admin, organizationId, emailId, email).catch((err) => {
-    log.warn("inbound_email.indeed_failed", { emailId, error: err instanceof Error ? err.message : String(err) });
+  const indeed = await handleIndeedMail(
+    admin,
+    organizationId,
+    emailId,
+    email,
+  ).catch((err) => {
+    log.warn("inbound_email.indeed_failed", {
+      emailId,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   });
   if (indeed) return `indeed_${indeed}`;
 
+  // A platform telling us a customer reached out (Nextdoor mention, Yelp
+  // quote, TikTok comment...): saved as a contact trigger with its item number.
+  const trigger =
+    from === "forwarding-noreply@google.com"
+      ? null
+      : classifyNotificationEmail(
+          from,
+          email.subject,
+          replyText(email.text, email.html),
+        );
+  if (trigger) {
+    const saved = await recordContactEvent(admin as unknown as AnyClient, {
+      organizationId,
+      item: trigger.key,
+      source: "email",
+      externalId: email.message_id ?? emailId,
+      body: [email.subject, replyText(email.text, email.html).slice(0, 2000)]
+        .filter(Boolean)
+        .join("\n\n"),
+      link: firstLink(email.html ?? email.text ?? ""),
+      raw: { from, subject: email.subject, emailId },
+    });
+    return `trigger_${saved}`;
+  }
+
   // Somebody answering their job offer: "I accept" hires them.
-  const applicant = await handleApplicantReply(admin, organizationId, from, replyText(email.text, email.html)).catch((err) => {
-    log.warn("inbound_email.applicant_failed", { emailId, error: err instanceof Error ? err.message : String(err) });
+  const applicant = await handleApplicantReply(
+    admin,
+    organizationId,
+    from,
+    replyText(email.text, email.html),
+  ).catch((err) => {
+    log.warn("inbound_email.applicant_failed", {
+      emailId,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   });
   if (applicant) return `applicant_${applicant}`;
 
   // A property manager answering a cold email: their sequence stops and the
   // owner hears about it. Then filed like any other email if they are also a client.
-  await notePmReply(admin, organizationId, from, replyText(email.text, email.html)).catch((err) =>
-    log.warn("inbound_email.pm_reply_failed", { error: err instanceof Error ? err.message : String(err) })
+  await notePmReply(
+    admin,
+    organizationId,
+    from,
+    replyText(email.text, email.html),
+  ).catch((err) =>
+    log.warn("inbound_email.pm_reply_failed", {
+      error: err instanceof Error ? err.message : String(err),
+    }),
   );
   const { data: customers } = await admin
     .from("customers")
@@ -91,7 +159,10 @@ export async function fileInboundEmail(admin: Admin, emailId: string): Promise<I
     .limit(5);
   const customer = (customers ?? [])[0];
   if (!customer) {
-    log.info("inbound_email.unknown_sender", { emailId, from: maskEmail(from) });
+    log.info("inbound_email.unknown_sender", {
+      emailId,
+      from: maskEmail(from),
+    });
     return "unknown_sender";
   }
 
@@ -113,7 +184,9 @@ export async function fileInboundEmail(admin: Admin, emailId: string): Promise<I
     .limit(1);
   if ((already ?? []).length > 0) return "duplicate";
 
-  const subject = (email.subject ?? "").replace(/^\s*(re|fwd?):\s*/i, "").trim();
+  const subject = (email.subject ?? "")
+    .replace(/^\s*(re|fwd?):\s*/i, "")
+    .trim();
   const { error } = await admin.from("job_messages").insert({
     job_id: jobId,
     organization_id: organizationId,
@@ -139,14 +212,26 @@ export async function fileInboundEmail(admin: Admin, emailId: string): Promise<I
  * writing to: the same address, or the same company domain when it is not a
  * free mailbox. Their sequence stops and the owner is told.
  */
-async function notePmReply(admin: Admin, organizationId: string, from: string, text: string): Promise<void> {
+async function notePmReply(
+  admin: Admin,
+  organizationId: string,
+  from: string,
+  text: string,
+): Promise<void> {
   const domain = domainOf(from);
-  const free = /^(gmail|yahoo|aol|hotmail|outlook|icloud|comcast|verizon|live|msn)\./i.test(domain);
+  const free =
+    /^(gmail|yahoo|aol|hotmail|outlook|icloud|comcast|verizon|live|msn)\./i.test(
+      domain,
+    );
   const { data: companies } = await admin
     .from("pm_companies")
     .select("id, name, email, status")
     .eq("organization_id", organizationId)
-    .or(free ? `email.ilike.${from}` : `email.ilike.${from},email.ilike.%@${domain}`)
+    .or(
+      free
+        ? `email.ilike.${from}`
+        : `email.ilike.${from},email.ilike.%@${domain}`,
+    )
     .limit(1);
   const company = (companies ?? [])[0];
   if (!company) return;
@@ -154,16 +239,34 @@ async function notePmReply(admin: Admin, organizationId: string, from: string, t
   await stopCompany(admin, company.id, "replied");
   await admin
     .from("pm_companies")
-    .update({ replied_at: new Date().toISOString(), last_reply: text.slice(0, 4000) })
+    .update({
+      replied_at: new Date().toISOString(),
+      last_reply: text.slice(0, 4000),
+    })
     .eq("id", company.id);
-  const { data: owners } = await admin.from("profiles").select("id").eq("organization_id", organizationId).in("email", TOOLS_OWNER_EMAILS);
+  const { data: owners } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .in("email", TOOLS_OWNER_EMAILS);
   const preview = text.replace(/\s+/g, " ").trim().slice(0, 160);
   await Promise.all(
     (owners ?? []).map((owner) =>
-      notifyTeamMember(owner.id, "pm_reply", `${company.name} replied to your email: "${preview}" Open Marketing > Property managers.`, {
-        dedupeKey: `pm_reply:${company.id}:${preview.slice(0, 40)}`,
-        overridesKindPreference: true,
-      }).catch(() => false)
-    )
+      notifyTeamMember(
+        owner.id,
+        "pm_reply",
+        `${company.name} replied to your email: "${preview}" Open Marketing > Property managers.`,
+        {
+          dedupeKey: `pm_reply:${company.id}:${preview.slice(0, 40)}`,
+          overridesKindPreference: true,
+        },
+      ).catch(() => false),
+    ),
   );
+}
+
+/** The first link in a platform notification, usually "View comment" / "Reply". */
+function firstLink(htmlOrText: string): string | null {
+  const m = htmlOrText.match(/https?:\/\/[^\s"'<>]+/);
+  return m ? m[0].replace(/&amp;/g, "&") : null;
 }
