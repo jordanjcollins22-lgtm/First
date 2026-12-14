@@ -139,6 +139,7 @@ export function PartnerSettings({
     })),
   );
   const [travel, setTravel] = useState(dollars(settings.travelCents));
+  const [markup, setMarkup] = useState(String(settings.materialMarkupPct));
   const [addOns, setAddOns] = useState<ARow[]>(
     settings.addOns.map((a) => ({
       key: a.key,
@@ -190,6 +191,7 @@ export function PartnerSettings({
         perDetail: numOr0(p.perDetail),
       }))
       .filter((p) => p.name),
+    materialMarkupPct: Math.min(500, numOr0(markup)),
     travelCents: toCents(travel),
     addOns: addOns
       .map((a) => ({
@@ -316,9 +318,10 @@ export function PartnerSettings({
               <p className="text-sm text-white/70">
                 These fill in the expenses on every quote. You can still change
                 them on any one quote. Supplies are worked out from your
-                products below.
+                products below, plus the material markup (tax, shipping,
+                waste). Add-on product costs get the same markup.
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <label>
                   <Label>Technician pay /hr</Label>
                   <MoneyInput value={rate} onChange={setRate} />
@@ -335,6 +338,16 @@ export function PartnerSettings({
                 <label>
                   <Label>Gas per job</Label>
                   <MoneyInput value={travel} onChange={setTravel} />
+                </label>
+                <label>
+                  <Label>Material markup %</Label>
+                  <input
+                    inputMode="numeric"
+                    className={input}
+                    style={inputStyle}
+                    value={markup}
+                    onChange={(e) => setMarkup(e.target.value)}
+                  />
                 </label>
               </div>
             </Panel>

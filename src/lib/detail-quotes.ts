@@ -80,8 +80,10 @@ export function productUseCents(p: DetailProduct | undefined, amount: number): n
 }
 
 /** Supplies for one vehicle's standard detail, from the products list. */
-export function suppliesFromProducts(products: DetailProduct[]): number {
-  return Math.round(products.reduce((sum, p) => sum + productUseCents(p, p.perDetail), 0));
+export function suppliesFromProducts(products: DetailProduct[], markupPct = 0): number {
+  return Math.round(
+    products.reduce((sum, p) => sum + productUseCents(p, p.perDetail), 0) * (1 + markupPct / 100),
+  );
 }
 
 /** An add-on's cost per vehicle: its extra minutes at the tech rate plus the products it uses. */
@@ -89,13 +91,14 @@ export function addOnCostFrom(
   a: Pick<DetailAddOn, "minutes" | "uses">,
   products: DetailProduct[],
   laborRateCents: number,
+  markupPct = 0,
 ): number {
   const labor = ((a.minutes ?? 0) / 60) * laborRateCents;
   const product = (a.uses ?? []).reduce(
     (sum, u) => sum + productUseCents(products.find((p) => p.id === u.productId), u.amount),
     0,
   );
-  return Math.round(labor + product);
+  return Math.round(labor + product * (1 + markupPct / 100));
 }
 
 export interface DetailExpense {
@@ -378,6 +381,8 @@ export interface DetailSettings {
   /** Worked out from `products` (never typed in). */
   suppliesPerVehicleCents: number;
   products: DetailProduct[];
+  /** Added on top of what products cost (tax, shipping, waste), in percent. */
+  materialMarkupPct: number;
   travelCents: number;
   addOns: DetailAddOn[];
   cancellation: CancellationPolicy;
@@ -400,6 +405,7 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   laborRateCents: 2000,
   suppliesPerVehicleCents: 0,
   products: [],
+  materialMarkupPct: 50,
   travelCents: 1500,
   addOns: DEFAULT_ADD_ONS,
   cancellation: DEFAULT_CANCELLATION,
@@ -444,6 +450,7 @@ export function mergeSettings(raw: unknown): DetailSettings {
     suppliesPerVehicleCents: 0,
     travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
     products,
+    materialMarkupPct: Math.min(500, num(r.materialMarkupPct, DEFAULT_SETTINGS.materialMarkupPct)),
     addOns: (Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns).map(
       (a) => {
         const d = DEFAULT_ADD_ONS.find((x) => x.key === a.key);
@@ -468,10 +475,10 @@ export function mergeSettings(raw: unknown): DetailSettings {
 export function withCosts(s: DetailSettings): DetailSettings {
   return {
     ...s,
-    suppliesPerVehicleCents: suppliesFromProducts(s.products),
+    suppliesPerVehicleCents: suppliesFromProducts(s.products, s.materialMarkupPct),
     addOns: s.addOns.map((a) => ({
       ...a,
-      costCents: addOnCostFrom(a, s.products, s.laborRateCents),
+      costCents: addOnCostFrom(a, s.products, s.laborRateCents, s.materialMarkupPct),
     })),
   };
 }
@@ -497,7 +504,7 @@ export function predictExpenses(
     {
       label:
         s.suppliesPerVehicleCents > 0
-          ? `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)})`
+          ? `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)}${s.materialMarkupPct > 0 ? `, incl. ${s.materialMarkupPct}% markup` : ""})`
           : "Supplies (add your products in Settings)",
       cents: n * s.suppliesPerVehicleCents,
       auto: true,

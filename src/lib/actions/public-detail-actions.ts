@@ -281,6 +281,7 @@ export async function saveDetailSettings(input: DetailSettings,
       laborRateCents: cents(raw.laborRateCents),
       suppliesPerVehicleCents: 0,
       products,
+      materialMarkupPct: Math.min(500, Math.max(0, Number(raw.materialMarkupPct) || 0)),
       travelCents: cents(raw.travelCents),
       addOns: arr<DetailAddOn>(raw.addOns)
         .slice(0, 20)
