@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { startDetailCheckout } from "@/lib/actions/public-detail-actions";
 import {
   cancellationLines,
+  discountLabel,
   money,
   pricePicks,
   shortMoney,
@@ -289,8 +290,20 @@ export function DetailQuoteView({
           <Panel className="rounded-tl-none">
             <div className="flex justify-between gap-3 text-[15px]">
               <span>{baseLabel}</span>
-              <span className="font-bold">{money(quote.baseCents)}</span>
+              <span className="font-bold">
+                {money(
+                  quote.discount ? quote.discount.beforeCents : quote.baseCents,
+                )}
+              </span>
             </div>
+            {quote.discount && (
+              <div className="mt-1.5 flex justify-between gap-3 text-sm font-bold text-green-400">
+                <span>
+                  {quote.discount.label} ({discountLabel(quote.discount)})
+                </span>
+                <span>−{money(quote.discount.cents)}</span>
+              </div>
+            )}
             {priced.map((p) => (
               <div
                 key={`${p.vehicle.key}:${p.addOn.key}`}
@@ -336,7 +349,10 @@ export function DetailQuoteView({
           </Panel>
         )}
         <Panel className="mt-5">
-          <div className="text-lg font-black uppercase" style={{ color: GOLD_TEXT }}>
+          <div
+            className="text-lg font-black uppercase"
+            style={{ color: GOLD_TEXT }}
+          >
             Cancellation policy
           </div>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">

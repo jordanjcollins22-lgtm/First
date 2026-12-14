@@ -39,8 +39,12 @@ function arr<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toQuote(row: any, feeBps: number, cancellation: CancellationPolicy = DEFAULT_CANCELLATION): DetailQuote {
+function toQuote(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  row: any,
+  feeBps: number,
+  cancellation: CancellationPolicy = DEFAULT_CANCELLATION,
+): DetailQuote {
   return {
     id: row.id,
     slug: row.slug,
@@ -57,6 +61,10 @@ function toQuote(row: any, feeBps: number, cancellation: CancellationPolicy = DE
     exterior: arr<string>(row.exterior),
     interior: arr<string>(row.interior),
     baseCents: Number(row.base_cents ?? 0),
+    discount:
+      row.discount && typeof row.discount === "object" && row.discount.cents > 0
+        ? row.discount
+        : null,
     completionTime: row.completion_time ?? "",
     addOns: arr<DetailAddOn>(row.add_ons),
     expenses: arr<DetailExpense>(row.expenses),
@@ -101,7 +109,10 @@ export async function currentPartner(): Promise<DetailPartner | null> {
 }
 
 /** scrypt "salt:hash" (hex), checked in constant time. */
-export function passwordMatches(password: string, stored: string | null): boolean {
+export function passwordMatches(
+  password: string,
+  stored: string | null,
+): boolean {
   if (!stored || !password) return false;
   const [salt, hash] = stored.split(":");
   if (!salt || !hash) return false;
@@ -111,11 +122,20 @@ export function passwordMatches(password: string, stored: string | null): boolea
 }
 
 /** The partner's key, when the username and password are right. */
-export async function keyForLogin(username: string, password: string): Promise<string | null> {
+export async function keyForLogin(
+  username: string,
+  password: string,
+): Promise<string | null> {
   const name = username.trim().toLowerCase();
   if (!name || name.length > 60) return null;
-  const { data } = await createAdminClient().from("detail_partners").select("key, password_hash").eq("username", name).maybeSingle();
-  return data && passwordMatches(password, data.password_hash) ? data.key : null;
+  const { data } = await createAdminClient()
+    .from("detail_partners")
+    .select("key, password_hash")
+    .eq("username", name)
+    .maybeSingle();
+  return data && passwordMatches(password, data.password_hash)
+    ? data.key
+    : null;
 }
 
 export async function partnerQuotes(
@@ -128,7 +148,9 @@ export async function partnerQuotes(
     .eq("partner_id", partner.id)
     .order("created_at", { ascending: false })
     .limit(200);
-  return (data ?? []).map((r) => toQuote(r, partner.feeBps, partner.settings.cancellation));
+  return (data ?? []).map((r) =>
+    toQuote(r, partner.feeBps, partner.settings.cancellation),
+  );
 }
 
 export async function partnerQuote(
@@ -144,7 +166,9 @@ export async function partnerQuote(
     .eq("id", id)
     .eq("partner_id", partner.id)
     .maybeSingle();
-  return data ? toQuote(data, partner.feeBps, partner.settings.cancellation) : null;
+  return data
+    ? toQuote(data, partner.feeBps, partner.settings.cancellation)
+    : null;
 }
 
 /** What a client sees at /detail/<slug>. Drafts only with preview. */
@@ -171,7 +195,11 @@ export async function detailQuoteBySlug(
       .select("fee_bps, settings")
       .eq("id", data.partner_id)
       .maybeSingle();
-    return toQuote(data, partner?.fee_bps ?? 500, mergeSettings(partner?.settings).cancellation);
+    return toQuote(
+      data,
+      partner?.fee_bps ?? 500,
+      mergeSettings(partner?.settings).cancellation,
+    );
   } catch (err) {
     console.error("couldn't read a detail quote:", err);
     return null;

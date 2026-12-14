@@ -3146,6 +3146,7 @@ export interface Database {
           exterior: Json;
           interior: Json;
           base_cents: number;
+          discount: Json | null;
           completion_time: string | null;
           add_ons: Json;
           expenses: Json;
