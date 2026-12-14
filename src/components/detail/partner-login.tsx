@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { loginDetailPartner, startDetailDemo } from "@/lib/actions/public-detail-actions";
+import { loginDetailPartner } from "@/lib/actions/public-detail-actions";
 import { ApexHeader, GOLD, GOLD_TEXT, Panel } from "@/components/detail/apex-ui";
 
 const input = "w-full rounded-lg border bg-black px-3 py-3 text-base text-white placeholder:text-white/40 focus:outline-none";
@@ -26,12 +26,6 @@ export function PartnerLogin() {
     });
   }
 
-  function demo() {
-    start(async () => {
-      await startDetailDemo();
-      router.push("/detail/partner");
-    });
-  }
 
   return (
     <div className="min-h-screen w-full" style={{ background: "#000" }}>
@@ -50,13 +44,6 @@ export function PartnerLogin() {
             </button>
           </form>
         </Panel>
-        <p className="mt-6 text-center text-sm text-white/50">
-          Just looking?{" "}
-          <button type="button" onClick={demo} disabled={pending} className="underline" style={{ color: GOLD_TEXT }}>
-            Try the demo
-          </button>{" "}
-          (made-up quotes, nothing saved).
-        </p>
       </main>
     </div>
   );

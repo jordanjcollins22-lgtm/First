@@ -20,7 +20,7 @@ import {
 export const DEMO_KEY = "demo";
 export const DEMO_PARTNER_ID = "demo";
 const DEMO_FEE_BPS = 500;
-const COOKIE = "apex_demo_v2";
+const COOKIE = "apex_demo_v3";
 const SETTINGS_COOKIE = "apex_demo_settings_v1";
 
 const cookieOpts = {
@@ -69,28 +69,26 @@ type Stored = Omit<DetailQuote, "exterior" | "interior" | "feeBps" | "cancellati
 function seed(): Stored[] {
   return [
     {
-      id: "00000000-0000-4000-8000-000000008710",
-      slug: "dddd8710aa",
+      id: "00000000-0000-4000-8000-00000000d3e0",
+      slug: "dddd0000aa",
       status: "draft",
-      clientName: "",
-      address: "8710 Summit Ave, Baltimore, MD 21234",
-      serviceDate: "Saturday, December 19",
+      clientName: "Sample Customer",
+      address: "123 Example Lane, Bel Air, MD 21014",
+      serviceDate: "",
       vehicles: [
         {
-          key: "chevy",
-          name: "Chevy Truck",
+          key: "truck",
+          name: "Pickup Truck",
           type: "Truck",
-          photo: "/detail/chevy-truck.jpg",
         },
         {
-          key: "durango",
-          name: "Dodge Durango",
+          key: "suv",
+          name: "SUV",
           type: "SUV",
-          photo: "/detail/dodge-durango.jpg",
         },
       ],
       request:
-        "Complete detail, interior and exterior, on both vehicles. No headlight restoration.",
+        "Complete detail, interior and exterior, on both vehicles.",
       serviceTitle: "Complete Detail",
       serviceSubtitle: "Interior & Exterior",
       serviceBlurb:
@@ -104,7 +102,7 @@ function seed(): Stored[] {
         { label: "Gas / travel", cents: 1500, auto: true },
       ],
       notes: [
-        "Complete detail for two vehicles: Chevy Truck and Dodge Durango.",
+        "Sample quote with made-up details, for practice only.",
         "Includes full interior and exterior detailing on both vehicles.",
         "Add-on services are optional and can be added to either vehicle.",
       ],
