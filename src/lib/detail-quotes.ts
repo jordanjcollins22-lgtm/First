@@ -1,59 +1,86 @@
 /**
- * Apex Shine mobile detailing quotes: a client link to tick add-ons and pay.
+ * Apex Shine Mobile Detailing quotes: the partner writes one with a P&L, and
+ * the client gets a link to tick add-ons and pay.
  *
- * Written in code rather than in the database on purpose. Detailing is a
- * separate brand from the landscaping company, so these quotes stay out of
- * the landscaping jobs, proposals and revenue. Each quote is one entry here,
- * reached by its unguessable slug at /detail/<slug>.
+ * Pure functions only (no database, no Stripe), so the partner's editor, the
+ * client's page and the server all work the numbers out the same way.
  *
- * Prices live only here and are read by the server when the card form opens,
- * so a client can never change what they are charged from the page.
+ * Two fees sit on every sale and the partner can never change them: Stripe's
+ * card fee and Jordan's commission (the partner's fee_bps, 5% by default).
+ * Jordan's rule (2026-12-14): Apex keeps at least 50% gross after labor,
+ * supplies, every expense and both fees, so a quote can't go out below that.
  */
 
-export interface DetailAddOn {
-  key: string;
-  label: string;
-  /** Per vehicle. */
-  cents: number;
-}
+export const STRIPE_PCT = 0.029;
+export const STRIPE_FIXED_CENTS = 30;
+export const TARGET_MARGIN = 0.5;
+
+export type VehicleType = "Sedan" | "SUV" | "Truck" | "Van" | "Other";
+export const VEHICLE_TYPES: VehicleType[] = [
+  "Sedan",
+  "SUV",
+  "Truck",
+  "Van",
+  "Other",
+];
+
+/** Starting price per vehicle for a complete detail, from Apex's own quote ($425 truck + SUV). */
+export const DEFAULT_VEHICLE_PRICE: Record<VehicleType, number> = {
+  Sedan: 17500,
+  SUV: 20000,
+  Truck: 22500,
+  Van: 22500,
+  Other: 20000,
+};
 
 export interface DetailVehicle {
   key: string;
   name: string;
-  /** Shown above the name, e.g. "Vehicle 1". */
-  tag: string;
-  photo: string;
+  type: VehicleType;
+  /** A photo of the vehicle, when there is one. */
+  photo?: string | null;
+}
+
+export interface DetailAddOn {
+  key: string;
+  label: string;
+  /** What the client pays, per vehicle. */
+  cents: number;
+  /** What it costs Apex to do (labor + product), per vehicle. */
+  costCents: number;
+}
+
+export interface DetailExpense {
+  label: string;
+  cents: number;
 }
 
 export interface DetailQuote {
+  id: string;
   slug: string;
+  status: "draft" | "sent" | "paid";
+  clientName: string;
+  address: string;
+  serviceDate: string;
+  vehicles: DetailVehicle[];
+  request: string;
   serviceTitle: string;
   serviceSubtitle: string;
   serviceBlurb: string;
-  vehicles: DetailVehicle[];
-  /** The service date, as the client reads it. */
-  serviceDate: string;
-  location: string;
-  baseLabel: string;
-  baseCents: number;
-  completionTime: string;
   exterior: string[];
   interior: string[];
+  baseCents: number;
+  completionTime: string;
   addOns: DetailAddOn[];
+  expenses: DetailExpense[];
   notes: string[];
+  feeBps: number;
+  amountPaidCents: number | null;
+  paidAt: string | null;
+  createdAt: string;
 }
 
-/** Every add-on Apex Shine offers, per vehicle. */
-export const ADD_ONS: Record<string, DetailAddOn> = {
-  "pet-hair": { key: "pet-hair", label: "Pet Hair Removal", cents: 2500 },
-  carpet: { key: "carpet", label: "Carpet Extraction / Shampoo", cents: 4000 },
-  odor: { key: "odor", label: "Odor Treatment", cents: 4000 },
-  headlights: { key: "headlights", label: "Headlight Restoration", cents: 4000 },
-  ceramic: { key: "ceramic", label: "Ceramic Spray Topper", cents: 4000 },
-  leather: { key: "leather", label: "Leather Conditioning", cents: 2500 },
-};
-
-const EXTERIOR = [
+export const DEFAULT_EXTERIOR = [
   "Hand wash & dry",
   "Wheel & tire cleaning",
   "Bug and road grime removal",
@@ -62,7 +89,7 @@ const EXTERIOR = [
   "Spray wax protection",
 ];
 
-const INTERIOR = [
+export const DEFAULT_INTERIOR = [
   "Thorough vacuuming",
   "Seat and carpet cleaning",
   "Floor mat cleaning",
@@ -72,37 +99,170 @@ const INTERIOR = [
   "Final wipe down",
 ];
 
-export const DETAIL_QUOTES: DetailQuote[] = [
+/** Apex's add-on menu. Costs are starting guesses the partner should correct. */
+export const DEFAULT_ADD_ONS: DetailAddOn[] = [
+  { key: "pet-hair", label: "Pet Hair Removal", cents: 2500, costCents: 800 },
   {
-    // 8710 Summit Ave, Parkville. Jordan 2026-12-14: same as the quote
-    // picture, without headlight restoration.
-    slug: "0c7dffd22cbe",
-    serviceTitle: "Complete Detail",
-    serviceSubtitle: "Interior & Exterior",
-    serviceBlurb: "A deep clean inside and out to restore, refresh, and protect both vehicles.",
-    vehicles: [
-      { key: "chevy", name: "Chevy Truck", tag: "Vehicle 1", photo: "/detail/chevy-truck.jpg" },
-      { key: "durango", name: "Dodge Durango", tag: "Vehicle 2", photo: "/detail/dodge-durango.jpg" },
-    ],
-    serviceDate: "Saturday, December 19",
-    location: "8710 Summit Ave, Baltimore, MD 21234",
-    baseLabel: "Complete Detail (2 Vehicles)",
-    baseCents: 42500,
-    completionTime: "6 – 8 Hours",
-    exterior: EXTERIOR,
-    interior: INTERIOR,
-    addOns: [ADD_ONS["pet-hair"], ADD_ONS.carpet, ADD_ONS.odor, ADD_ONS.ceramic, ADD_ONS.leather],
-    notes: [
-      "Complete detail for two vehicles: Chevy Truck and Dodge Durango.",
-      "Includes full interior and exterior detailing on both vehicles.",
-      "Add-on services are optional and can be added to either vehicle.",
-    ],
+    key: "carpet",
+    label: "Carpet Extraction / Shampoo",
+    cents: 4000,
+    costCents: 1500,
+  },
+  { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 1200 },
+  {
+    key: "headlights",
+    label: "Headlight Restoration",
+    cents: 4000,
+    costCents: 1200,
+  },
+  {
+    key: "ceramic",
+    label: "Ceramic Spray Topper",
+    cents: 4000,
+    costCents: 1200,
+  },
+  {
+    key: "leather",
+    label: "Leather Conditioning",
+    cents: 2500,
+    costCents: 800,
   },
 ];
 
-export function detailQuoteBySlug(slug: string): DetailQuote | null {
-  return DETAIL_QUOTES.find((q) => q.slug === slug) ?? null;
+export function defaultExpenses(vehicleCount: number): DetailExpense[] {
+  const n = Math.max(1, vehicleCount);
+  const hours = Math.max(3, Math.round(n * 3.5));
+  return [
+    { label: `Labor (${hours} hrs × $20/hr)`, cents: hours * 2000 },
+    { label: `Supplies & chemicals (${n} × $20)`, cents: n * 2000 },
+    { label: "Gas / travel", cents: 1500 },
+  ];
 }
+
+// ---------------------------------------------------------------- money
+
+export function money(cents: number): string {
+  const neg = cents < 0;
+  const s = (Math.abs(cents) / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${neg ? "-" : ""}$${s}`;
+}
+
+export function shortMoney(cents: number): string {
+  return money(cents).replace(/\.00$/, "");
+}
+
+/** "$12.50" or "12.5" -> 1250. Null when it isn't a number. */
+export function parseDollars(input: string): number | null {
+  const n = Number(String(input).replace(/[$,\s]/g, ""));
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+// ---------------------------------------------------------------- P&L
+
+export interface Pnl {
+  priceCents: number;
+  stripeCents: number;
+  feeCents: number;
+  expensesCents: number;
+  grossCents: number;
+  /** 0..1 */
+  margin: number;
+  ok: boolean;
+  /** The lowest price (rounded up to $5) that clears 50%. */
+  priceFor50Cents: number;
+}
+
+export function stripeFee(cents: number): number {
+  return cents > 0 ? Math.round(cents * STRIPE_PCT) + STRIPE_FIXED_CENTS : 0;
+}
+
+export function commission(cents: number, feeBps: number): number {
+  return Math.round((cents * feeBps) / 10000);
+}
+
+/** What's left per dollar after both fees and the 50% Apex keeps. */
+function room(feeBps: number): number {
+  return 1 - TARGET_MARGIN - STRIPE_PCT - feeBps / 10000;
+}
+
+function roundUp5(cents: number): number {
+  return Math.ceil(cents / 500) * 500;
+}
+
+/** The P&L of the main service (one card charge, so it carries Stripe's 30¢). */
+export function servicePnl(
+  baseCents: number,
+  expenses: DetailExpense[],
+  feeBps: number,
+): Pnl {
+  const expensesCents = expenses.reduce((s, e) => s + Math.max(0, e.cents), 0);
+  const stripeCents = stripeFee(baseCents);
+  const feeCents = commission(baseCents, feeBps);
+  const grossCents = baseCents - stripeCents - feeCents - expensesCents;
+  const margin = baseCents > 0 ? grossCents / baseCents : 0;
+  return {
+    priceCents: baseCents,
+    stripeCents,
+    feeCents,
+    expensesCents,
+    grossCents,
+    margin,
+    ok: baseCents > 0 && margin >= TARGET_MARGIN - 1e-9,
+    priceFor50Cents: roundUp5(
+      (expensesCents + STRIPE_FIXED_CENTS) / room(feeBps),
+    ),
+  };
+}
+
+/** The P&L of one add-on on one vehicle (rides on the same charge, so no 30¢). */
+export function addOnPnl(addOn: DetailAddOn, feeBps: number): Pnl {
+  const priceCents = addOn.cents;
+  const stripeCents = Math.round(priceCents * STRIPE_PCT);
+  const feeCents = commission(priceCents, feeBps);
+  const grossCents = priceCents - stripeCents - feeCents - addOn.costCents;
+  const margin = priceCents > 0 ? grossCents / priceCents : 0;
+  return {
+    priceCents,
+    stripeCents,
+    feeCents,
+    expensesCents: addOn.costCents,
+    grossCents,
+    margin,
+    ok: priceCents > 0 && margin >= TARGET_MARGIN - 1e-9,
+    priceFor50Cents: roundUp5(addOn.costCents / room(feeBps)),
+  };
+}
+
+/** Why a quote can't go out yet. Empty when it can. */
+export function blockers(
+  q: Pick<
+    DetailQuote,
+    "baseCents" | "expenses" | "addOns" | "feeBps" | "vehicles" | "address"
+  >,
+): string[] {
+  const out: string[] = [];
+  if (!q.address.trim()) out.push("Add the address of the detail.");
+  if (q.vehicles.length === 0) out.push("Add at least one vehicle.");
+  const s = servicePnl(q.baseCents, q.expenses, q.feeBps);
+  if (!s.ok)
+    out.push(
+      `The main price keeps ${Math.round(s.margin * 100)}%. Raise it to ${shortMoney(s.priceFor50Cents)} to keep 50%.`,
+    );
+  for (const a of q.addOns) {
+    const p = addOnPnl(a, q.feeBps);
+    if (!p.ok)
+      out.push(
+        `${a.label} keeps ${Math.round(p.margin * 100)}%. Raise it to ${shortMoney(p.priceFor50Cents)} or lower its cost.`,
+      );
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- client picks
 
 /** A pick is "<vehicle key>:<add-on key>". */
 export type DetailPick = string;
@@ -113,11 +273,14 @@ export interface PricedPick {
 }
 
 /** Only picks this quote actually offers, each once. Anything else is dropped. */
-export function pricePicks(quote: DetailQuote, picks: DetailPick[]): PricedPick[] {
+export function pricePicks(
+  quote: Pick<DetailQuote, "vehicles" | "addOns">,
+  picks: DetailPick[],
+): PricedPick[] {
   const seen = new Set<string>();
   const out: PricedPick[] = [];
   for (const pick of picks) {
-    if (seen.has(pick)) continue;
+    if (typeof pick !== "string" || seen.has(pick)) continue;
     const [vehicleKey, addOnKey] = pick.split(":");
     const vehicle = quote.vehicles.find((v) => v.key === vehicleKey);
     const addOn = quote.addOns.find((a) => a.key === addOnKey);
@@ -128,10 +291,13 @@ export function pricePicks(quote: DetailQuote, picks: DetailPick[]): PricedPick[
   return out;
 }
 
-export function totalCents(quote: DetailQuote, picks: PricedPick[]): number {
+export function totalCents(
+  quote: Pick<DetailQuote, "baseCents">,
+  picks: PricedPick[],
+): number {
   return quote.baseCents + picks.reduce((sum, p) => sum + p.addOn.cents, 0);
 }
 
-export function money(cents: number): string {
-  return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export function vehicleSummary(vehicles: DetailVehicle[]): string {
+  return vehicles.map((v) => v.name || v.type).join(" + ") || "No vehicles yet";
 }

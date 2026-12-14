@@ -1,0 +1,166 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isStripeConfigured } from "@/lib/env";
+import { stripeClient } from "@/lib/stripe-customer";
+import {
+  commission,
+  type DetailAddOn,
+  type DetailExpense,
+  type DetailQuote,
+  type DetailVehicle,
+} from "@/lib/detail-quotes";
+
+/**
+ * Reads for Apex Shine's quote builder and client pages. Server only, and not
+ * server actions, so none of these can be called from a browser.
+ */
+
+export interface DetailPartner {
+  id: string;
+  key: string;
+  name: string;
+  feeBps: number;
+}
+
+function arr<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : [];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toQuote(row: any, feeBps: number): DetailQuote {
+  return {
+    id: row.id,
+    slug: row.slug,
+    status:
+      row.status === "paid" ? "paid" : row.status === "sent" ? "sent" : "draft",
+    clientName: row.client_name ?? "",
+    address: row.address ?? "",
+    serviceDate: row.service_date ?? "",
+    vehicles: arr<DetailVehicle>(row.vehicles),
+    request: row.request ?? "",
+    serviceTitle: row.service_title ?? "Complete Detail",
+    serviceSubtitle: row.service_subtitle ?? "Interior & Exterior",
+    serviceBlurb: row.service_blurb ?? "",
+    exterior: arr<string>(row.exterior),
+    interior: arr<string>(row.interior),
+    baseCents: Number(row.base_cents ?? 0),
+    completionTime: row.completion_time ?? "",
+    addOns: arr<DetailAddOn>(row.add_ons),
+    expenses: arr<DetailExpense>(row.expenses),
+    notes: arr<string>(row.notes),
+    feeBps,
+    amountPaidCents: row.amount_paid_cents ?? null,
+    paidAt: row.paid_at ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+export async function partnerByKey(key: string): Promise<DetailPartner | null> {
+  if (!key || key.length < 8) return null;
+  const { data } = await createAdminClient()
+    .from("detail_partners")
+    .select("id, key, name, fee_bps")
+    .eq("key", key)
+    .maybeSingle();
+  return data
+    ? { id: data.id, key: data.key, name: data.name, feeBps: data.fee_bps }
+    : null;
+}
+
+export async function partnerQuotes(
+  partner: DetailPartner,
+): Promise<DetailQuote[]> {
+  const { data } = await createAdminClient()
+    .from("detail_quotes")
+    .select("*")
+    .eq("partner_id", partner.id)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  return (data ?? []).map((r) => toQuote(r, partner.feeBps));
+}
+
+export async function partnerQuote(
+  partner: DetailPartner,
+  id: string,
+): Promise<DetailQuote | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const { data } = await createAdminClient()
+    .from("detail_quotes")
+    .select("*")
+    .eq("id", id)
+    .eq("partner_id", partner.id)
+    .maybeSingle();
+  return data ? toQuote(data, partner.feeBps) : null;
+}
+
+/** What a client sees at /detail/<slug>. Drafts only with preview. */
+export async function detailQuoteBySlug(
+  slug: string,
+  preview: boolean,
+): Promise<DetailQuote | null> {
+  try {
+    if (!/^[0-9a-f]{8,32}$/i.test(slug)) return null;
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("detail_quotes")
+      .select("*")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (!data) return null;
+    if (data.status === "draft" && !preview) return null;
+    const { data: partner } = await admin
+      .from("detail_partners")
+      .select("fee_bps")
+      .eq("id", data.partner_id)
+      .maybeSingle();
+    return toQuote(data, partner?.fee_bps ?? 500);
+  } catch (err) {
+    console.error("couldn't read a detail quote:", err);
+    return null;
+  }
+}
+
+/**
+ * Mark the quote paid when the client comes back from Stripe with a paid
+ * session for it. Idempotent. Records the amount and Jordan's commission.
+ */
+export async function settleDetailQuote(
+  slug: string,
+  sessionId: string,
+): Promise<void> {
+  try {
+    if (!isStripeConfigured || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return;
+    const session = await stripeClient().checkout.sessions.retrieve(sessionId);
+    if (
+      session.metadata?.detail_quote !== slug ||
+      session.payment_status !== "paid"
+    )
+      return;
+    const admin = createAdminClient();
+    const { data: row } = await admin
+      .from("detail_quotes")
+      .select("id, status, partner_id")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (!row || row.status === "paid") return;
+    const { data: partner } = await admin
+      .from("detail_partners")
+      .select("fee_bps")
+      .eq("id", row.partner_id)
+      .maybeSingle();
+    const amount = session.amount_total ?? 0;
+    await admin
+      .from("detail_quotes")
+      .update({
+        status: "paid",
+        amount_paid_cents: amount,
+        fee_cents: commission(amount, partner?.fee_bps ?? 500),
+        checkout_session_id: session.id,
+        paid_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", row.id)
+      .neq("status", "paid");
+  } catch (err) {
+    console.error("couldn't settle a detail quote:", err);
+  }
+}

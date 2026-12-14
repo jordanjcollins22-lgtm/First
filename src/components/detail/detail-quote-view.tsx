@@ -5,82 +5,42 @@ import { startDetailCheckout } from "@/lib/actions/public-detail-actions";
 import {
   money,
   pricePicks,
+  shortMoney,
   totalCents,
   type DetailQuote,
 } from "@/lib/detail-quotes";
+import {
+  ApexHeader,
+  Check,
+  GOLD,
+  GOLD_TEXT,
+  GoldTab,
+  Panel,
+  VehiclePhoto,
+} from "@/components/detail/apex-ui";
 
 /**
- * Apex Shine's quote, in their black-and-gold look: the vehicles, what the
- * detail includes, add-ons ticked per vehicle, and one button to pay.
+ * Apex Shine's quote for their client, in their black-and-gold look: the
+ * vehicles, what the detail includes, add-ons ticked per vehicle, and one
+ * button to pay.
  */
-
-const GOLD =
-  "linear-gradient(135deg, #fbe38e 0%, #e2b33c 40%, #b8860b 70%, #f5d77a 100%)";
-const GOLD_TEXT = "#e9bf4f";
-
-function GoldTab({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      className="inline-block px-4 py-1.5 text-[15px] font-extrabold uppercase tracking-wide text-black"
-      style={{
-        background: GOLD,
-        clipPath: "polygon(0 0, 92% 0, 100% 100%, 0 100%)",
-        paddingRight: "2rem",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Panel({
-  children,
-  className = "",
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={`rounded-2xl border p-4 ${className}`}
-      style={{
-        borderColor: GOLD_TEXT,
-        background: "linear-gradient(180deg, #0d0d0d 0%, #050505 100%)",
-        boxShadow: "0 0 18px rgba(233,191,79,0.12)",
-      }}
-    >
-      {children}
-    </section>
-  );
-}
-
-function Check() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      className="mt-0.5 h-4 w-4 shrink-0"
-      fill="none"
-      stroke={GOLD_TEXT}
-      strokeWidth="3"
-    >
-      <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function DetailQuoteView({
   quote,
-  paidCents,
+  preview,
 }: {
   quote: DetailQuote;
-  paidCents: number | null;
+  preview: boolean;
 }) {
+  const paidCents =
+    quote.status === "paid" ? (quote.amountPaidCents ?? 0) : null;
+  const many = quote.vehicles.length > 1;
   const [picks, setPicks] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   const priced = useMemo(() => pricePicks(quote, picks), [quote, picks]);
   const total = totalCents(quote, priced);
+  const baseLabel = `${quote.serviceTitle}${many ? ` (${quote.vehicles.length} Vehicles)` : ""}`;
 
   function toggle(pick: string) {
     setPicks((cur) =>
@@ -90,6 +50,12 @@ export function DetailQuoteView({
 
   function pay() {
     setError(null);
+    if (preview) {
+      setError(
+        "Preview only. This link takes payments once the pricing is approved.",
+      );
+      return;
+    }
     start(async () => {
       const res = await startDetailCheckout({ slug: quote.slug, picks });
       if (res.ok) window.location.href = res.url;
@@ -98,54 +64,22 @@ export function DetailQuoteView({
   }
 
   return (
-    <div
-      className="min-h-screen w-full bg-black"
-      style={{ background: "#000" }}
-    >
+    <div className="min-h-screen w-full" style={{ background: "#000" }}>
       <main
         className="mx-auto w-full max-w-xl px-3 pb-32 pt-4 text-white"
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
-        {/* Header */}
-        <header
-          className="flex items-center gap-3 border-b pb-4"
-          style={{ borderColor: GOLD_TEXT }}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/detail/apex-shine-logo.jpg"
-            alt="Apex Shine"
-            className="h-16 w-16 rounded-full"
-          />
-          <div className="min-w-0">
-            <div
-              className="text-2xl font-black italic leading-none tracking-tight"
-              style={{ color: GOLD_TEXT }}
-            >
-              APEX SHINE
-            </div>
-            <div className="mt-1 text-[11px] font-semibold uppercase tracking-[0.3em] text-white/90">
-              Mobile Detailing
-            </div>
+        <ApexHeader right="QUOTE" />
+
+        {preview && (
+          <div
+            className="mt-3 rounded-lg border border-dashed px-3 py-2 text-center text-sm"
+            style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+          >
+            Preview: this is what the client will see. Payments are off until
+            the pricing is approved.
           </div>
-          <div className="ml-auto shrink-0 text-right">
-            <div className="text-base font-black italic leading-tight">
-              DETAILING
-              <br />
-              <span className="text-xl" style={{ color: GOLD_TEXT }}>
-                QUOTE
-              </span>
-            </div>
-            <div className="mt-1 text-[9px] uppercase tracking-[0.2em] text-white/80">
-              Cleaner cars. Anywhere.
-            </div>
-          </div>
-        </header>
-        <div className="mt-2 grid grid-cols-3 text-center text-[11px] font-semibold uppercase text-white/90">
-          <span>Premium products</span>
-          <span>Professional results</span>
-          <span>We come to you</span>
-        </div>
+        )}
 
         {paidCents != null && (
           <Panel className="mt-4 text-center">
@@ -153,9 +87,11 @@ export function DetailQuoteView({
               Paid. Thank you!
             </div>
             <p className="mt-1 text-sm text-white/85">
-              We received {money(paidCents)}. You&apos;re booked for{" "}
-              {quote.serviceDate}. We&apos;ll text you to confirm the time, then
-              we come to you.
+              We received {money(paidCents)}.
+              {quote.serviceDate
+                ? ` You're booked for ${quote.serviceDate}.`
+                : ""}{" "}
+              We&apos;ll text you to confirm the time, then we come to you.
             </p>
           </Panel>
         )}
@@ -163,25 +99,19 @@ export function DetailQuoteView({
         {/* Vehicles */}
         <div className="mt-4">
           <GoldTab>Vehicle information</GoldTab>
-          <Panel className="mt-0 rounded-tl-none">
+          <Panel className="rounded-tl-none">
             <div className="space-y-3">
-              {quote.vehicles.map((v) => (
+              {quote.vehicles.map((v, i) => (
                 <div key={v.key} className="flex items-center gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={v.photo}
-                    alt={v.name}
-                    className="h-20 w-32 shrink-0 rounded-lg border object-cover"
-                    style={{ borderColor: GOLD_TEXT }}
-                  />
+                  <VehiclePhoto vehicle={v} />
                   <div>
                     <div
                       className="text-xs font-bold uppercase"
                       style={{ color: GOLD_TEXT }}
                     >
-                      {v.tag}
+                      Vehicle {i + 1}
                     </div>
-                    <div className="text-xl font-bold">{v.name}</div>
+                    <div className="text-xl font-bold">{v.name || v.type}</div>
                   </div>
                 </div>
               ))}
@@ -189,11 +119,15 @@ export function DetailQuoteView({
             <dl className="mt-4 divide-y divide-white/15 border-t border-white/15 text-sm">
               <div className="flex justify-between gap-3 py-2">
                 <dt className="uppercase text-white/80">Service date</dt>
-                <dd className="text-right font-bold">{quote.serviceDate}</dd>
+                <dd className="text-right font-bold">
+                  {quote.serviceDate || "TBD"}
+                </dd>
               </div>
               <div className="flex justify-between gap-3 py-2">
                 <dt className="uppercase text-white/80">Location</dt>
-                <dd className="text-right font-bold">{quote.location}</dd>
+                <dd className="text-right font-bold">
+                  {quote.address || "Mobile Detail"}
+                </dd>
               </div>
             </dl>
           </Panel>
@@ -218,114 +152,139 @@ export function DetailQuoteView({
                   {quote.serviceSubtitle}
                 </div>
               </div>
-              <div
-                className="text-right text-sm font-extrabold uppercase leading-tight"
-                style={{ color: GOLD_TEXT }}
-              >
-                Both
-                <br />
-                vehicles
-              </div>
+              {many && (
+                <div
+                  className="text-right text-sm font-extrabold uppercase leading-tight"
+                  style={{ color: GOLD_TEXT }}
+                >
+                  {quote.vehicles.length === 2
+                    ? "Both"
+                    : `All ${quote.vehicles.length}`}
+                  <br />
+                  vehicles
+                </div>
+              )}
             </div>
-            <p
-              className="mt-3 rounded-lg px-3 py-2 text-sm font-medium text-black"
-              style={{ background: GOLD }}
-            >
-              {quote.serviceBlurb}
-            </p>
+            {quote.serviceBlurb && (
+              <p
+                className="mt-3 rounded-lg px-3 py-2 text-sm font-medium text-black"
+                style={{ background: GOLD }}
+              >
+                {quote.serviceBlurb}
+              </p>
+            )}
+            {(quote.exterior.length > 0 || quote.interior.length > 0) && (
+              <>
+                <div
+                  className="mt-3 text-sm font-extrabold uppercase"
+                  style={{ color: GOLD_TEXT }}
+                >
+                  Includes:
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-4">
+                  {(
+                    [
+                      ["Exterior", quote.exterior],
+                      ["Interior", quote.interior],
+                    ] as const
+                  )
+                    .filter(([, items]) => items.length > 0)
+                    .map(([title, items]) => (
+                      <div key={title}>
+                        <div
+                          className="mb-2 rounded px-2 py-1 text-sm font-extrabold uppercase text-black"
+                          style={{ background: GOLD }}
+                        >
+                          {title}
+                        </div>
+                        <ul className="space-y-1.5 text-[13px]">
+                          {items.map((item) => (
+                            <li key={item} className="flex gap-1.5">
+                              <Check />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                </div>
+              </>
+            )}
+          </Panel>
+        </div>
+
+        {/* Add-ons */}
+        {quote.addOns.length > 0 && (
+          <Panel className="mt-5">
             <div
-              className="mt-3 text-sm font-extrabold uppercase"
+              className="text-xl font-black uppercase"
               style={{ color: GOLD_TEXT }}
             >
-              Includes:
+              Additional services
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-4">
-              {[
-                ["Exterior", quote.exterior],
-                ["Interior", quote.interior],
-              ].map(([title, items]) => (
-                <div key={title as string}>
-                  <div
-                    className="mb-2 rounded px-2 py-1 text-sm font-extrabold uppercase text-black"
-                    style={{ background: GOLD }}
-                  >
-                    {title as string}
-                  </div>
-                  <ul className="space-y-1.5 text-[13px]">
-                    {(items as string[]).map((item) => (
-                      <li key={item} className="flex gap-1.5">
-                        <Check />
-                        <span>{item}</span>
-                      </li>
-                    ))}
+            <div
+              className="text-sm font-semibold uppercase"
+              style={{ color: GOLD_TEXT }}
+            >
+              (Optional{" "}
+              <span className="text-white">
+                – tap to add{many ? ", per vehicle" : ""}
+              </span>
+              )
+            </div>
+            <div className="mt-3 space-y-4">
+              {quote.vehicles.map((v) => (
+                <div key={v.key}>
+                  {many && (
+                    <div className="mb-1 text-sm font-bold">
+                      {v.name || v.type}
+                    </div>
+                  )}
+                  <ul className="divide-y divide-white/10">
+                    {quote.addOns.map((a) => {
+                      const pick = `${v.key}:${a.key}`;
+                      const on = picks.includes(pick);
+                      return (
+                        <li key={pick}>
+                          <button
+                            type="button"
+                            disabled={paidCents != null}
+                            onClick={() => toggle(pick)}
+                            className="flex w-full items-center gap-3 py-2.5 text-left"
+                            aria-pressed={on}
+                          >
+                            <span
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-black text-black"
+                              style={{
+                                borderColor: GOLD_TEXT,
+                                background: on ? GOLD : "transparent",
+                              }}
+                            >
+                              {on ? "✓" : ""}
+                            </span>
+                            <span className="flex-1 text-[15px]">
+                              {a.label}
+                            </span>
+                            <span className="font-semibold">
+                              {shortMoney(a.cents)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ))}
             </div>
           </Panel>
-        </div>
-
-        {/* Add-ons */}
-        <Panel className="mt-5">
-          <div
-            className="text-xl font-black uppercase"
-            style={{ color: GOLD_TEXT }}
-          >
-            Additional services
-          </div>
-          <div
-            className="text-sm font-semibold uppercase"
-            style={{ color: GOLD_TEXT }}
-          >
-            (Optional{" "}
-            <span className="text-white">– tap to add, per vehicle</span>)
-          </div>
-          <div className="mt-3 space-y-4">
-            {quote.vehicles.map((v) => (
-              <div key={v.key}>
-                <div className="mb-1 text-sm font-bold">{v.name}</div>
-                <ul className="divide-y divide-white/10">
-                  {quote.addOns.map((a) => {
-                    const pick = `${v.key}:${a.key}`;
-                    const on = picks.includes(pick);
-                    return (
-                      <li key={pick}>
-                        <button
-                          type="button"
-                          disabled={paidCents != null}
-                          onClick={() => toggle(pick)}
-                          className="flex w-full items-center gap-3 py-2.5 text-left"
-                          aria-pressed={on}
-                        >
-                          <span
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-black text-black"
-                            style={{
-                              borderColor: GOLD_TEXT,
-                              background: on ? GOLD : "transparent",
-                            }}
-                          >
-                            {on ? "✓" : ""}
-                          </span>
-                          <span className="flex-1 text-[15px]">{a.label}</span>
-                          <span className="font-semibold">
-                            {money(a.cents).replace(".00", "")}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </Panel>
+        )}
 
         {/* Summary */}
         <div className="mt-5">
           <GoldTab>Quote summary</GoldTab>
           <Panel className="rounded-tl-none">
             <div className="flex justify-between gap-3 text-[15px]">
-              <span>{quote.baseLabel}</span>
+              <span>{baseLabel}</span>
               <span className="font-bold">{money(quote.baseCents)}</span>
             </div>
             {priced.map((p) => (
@@ -334,7 +293,8 @@ export function DetailQuoteView({
                 className="mt-1.5 flex justify-between gap-3 text-sm text-white/85"
               >
                 <span>
-                  {p.addOn.label} ({p.vehicle.name})
+                  {p.addOn.label}
+                  {many ? ` (${p.vehicle.name || p.vehicle.type})` : ""}
                 </span>
                 <span>{money(p.addOn.cents)}</span>
               </div>
@@ -345,29 +305,32 @@ export function DetailQuoteView({
                 className="text-3xl font-black"
                 style={{ color: GOLD_TEXT }}
               >
-                {money(total)}
+                {money(paidCents ?? total)}
               </span>
             </div>
-            <div className="mt-2 border-t border-white/20 pt-2 text-sm text-white/85">
-              ⏱ Estimated Completion Time: {quote.completionTime}
-            </div>
+            {quote.completionTime && (
+              <div className="mt-2 border-t border-white/20 pt-2 text-sm text-white/85">
+                ⏱ Estimated Completion Time: {quote.completionTime}
+              </div>
+            )}
           </Panel>
         </div>
 
-        {/* Notes + next steps */}
-        <Panel className="mt-5">
-          <div
-            className="text-lg font-black uppercase"
-            style={{ color: GOLD_TEXT }}
-          >
-            Condition notes
-          </div>
-          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
-            {quote.notes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        </Panel>
+        {quote.notes.length > 0 && (
+          <Panel className="mt-5">
+            <div
+              className="text-lg font-black uppercase"
+              style={{ color: GOLD_TEXT }}
+            >
+              Condition notes
+            </div>
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
+              {quote.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </Panel>
+        )}
         <Panel className="mt-5">
           <div
             className="text-lg font-black uppercase"
@@ -378,7 +341,9 @@ export function DetailQuoteView({
           <ol className="mt-3 space-y-3">
             {[
               "Approve and pay this quote below",
-              `We confirm your time on ${quote.serviceDate}`,
+              quote.serviceDate
+                ? `We confirm your time on ${quote.serviceDate}`
+                : "We text you to set a date and time",
               "We come to you and handle the rest!",
             ].map((s, i) => (
               <li key={s} className="flex items-center gap-3">

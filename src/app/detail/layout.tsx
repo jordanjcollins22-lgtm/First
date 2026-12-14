@@ -20,7 +20,11 @@ export const viewport = {
   userScalable: true,
 };
 
-export default function DetailLayout({ children }: { children: React.ReactNode }) {
+export default function DetailLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full flex flex-col bg-black">{children}</body>

@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
-import { detailQuoteBySlug } from "@/lib/detail-quotes";
-import { detailPaid } from "@/lib/actions/public-detail-actions";
+import {
+  detailQuoteBySlug,
+  settleDetailQuote,
+} from "@/lib/data/detail-quotes-data";
 import { DetailQuoteView } from "@/components/detail/detail-quote-view";
 
 /** An Apex Shine detailing quote the client can tick add-ons on and pay. */
@@ -14,11 +16,13 @@ export default async function DetailQuotePage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { slug } = await params;
-  const { paid } = await searchParams;
-  const quote = detailQuoteBySlug(slug);
+  const { paid, preview } = await searchParams;
+
+  // Back from the card form: mark it paid here, so the page stops asking.
+  if (typeof paid === "string") await settleDetailQuote(slug, paid);
+
+  const quote = await detailQuoteBySlug(slug, preview === "1");
   if (!quote) notFound();
 
-  const result = typeof paid === "string" ? await detailPaid(slug, paid) : { paid: false, amountCents: 0 };
-
-  return <DetailQuoteView quote={quote} paidCents={result.paid ? result.amountCents : null} />;
+  return <DetailQuoteView quote={quote} preview={quote.status === "draft"} />;
 }

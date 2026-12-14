@@ -3108,6 +3108,55 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["proposal_events"]["Row"]>;
         Relationships: [];
       };
+      detail_partners: {
+        Row: {
+          id: string;
+          /** The partner's whole access to their quote builder. */
+          key: string;
+          name: string;
+          /** Jordan's commission, basis points (500 = 5%). */
+          fee_bps: number;
+          created_at: string;
+        };
+        Insert: Partial<Database["public"]["Tables"]["detail_partners"]["Row"]> & { key: string; name: string };
+        Update: Partial<Database["public"]["Tables"]["detail_partners"]["Row"]>;
+        Relationships: [];
+      };
+      detail_quotes: {
+        Row: {
+          id: string;
+          partner_id: string;
+          slug: string;
+          /** draft | sent | paid */
+          status: string;
+          client_name: string | null;
+          address: string | null;
+          service_date: string | null;
+          vehicles: Json;
+          request: string | null;
+          service_title: string;
+          service_subtitle: string;
+          service_blurb: string | null;
+          exterior: Json;
+          interior: Json;
+          base_cents: number;
+          completion_time: string | null;
+          add_ons: Json;
+          expenses: Json;
+          notes: Json;
+          picks: Json;
+          amount_paid_cents: number | null;
+          fee_cents: number | null;
+          checkout_session_id: string | null;
+          approved_at: string | null;
+          paid_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database["public"]["Tables"]["detail_quotes"]["Row"]> & { partner_id: string; slug: string };
+        Update: Partial<Database["public"]["Tables"]["detail_quotes"]["Row"]>;
+        Relationships: [];
+      };
       job_tips: {
         Row: {
           id: string;
