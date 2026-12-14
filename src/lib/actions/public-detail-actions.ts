@@ -380,11 +380,12 @@ export async function deleteDetailQuote(
       await demoDelete(id);
       return { ok: true };
     }
-    await createAdminClient()
+    const { error } = await createAdminClient()
       .from("detail_quotes")
       .delete()
       .eq("id", id)
       .eq("partner_id", partner.id);
+    if (error) throw error;
     return { ok: true };
   } catch (err) {
     return fail(err);
