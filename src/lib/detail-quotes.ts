@@ -46,8 +46,56 @@ export interface DetailAddOn {
   label: string;
   /** What the client pays, per vehicle. */
   cents: number;
-  /** What it costs Apex to do (labor + product), per vehicle. */
+  /** What it costs Apex to do (labor + product), per vehicle. Worked out from minutes + products used. */
   costCents: number;
+  /** Extra technician minutes this add-on takes, per vehicle. */
+  minutes?: number;
+  /** Products it uses, per vehicle. */
+  uses?: ProductUse[];
+}
+
+/** A product Apex buys: what they pay for how much, and how much one detail uses. */
+export interface DetailProduct {
+  id: string;
+  name: string;
+  url: string;
+  /** What they pay for one bottle/pack. */
+  priceCents: number;
+  /** How much is in it, in `unit` (e.g. 128 oz). */
+  size: number;
+  unit: string;
+  /** How much one vehicle's standard detail uses, in `unit`. */
+  perDetail: number;
+}
+
+export interface ProductUse {
+  productId: string;
+  amount: number;
+}
+
+/** What `amount` of a product costs, in cents (fractions kept). */
+export function productUseCents(p: DetailProduct | undefined, amount: number): number {
+  if (!p || !(p.size > 0) || !(amount > 0)) return 0;
+  return (p.priceCents / p.size) * amount;
+}
+
+/** Supplies for one vehicle's standard detail, from the products list. */
+export function suppliesFromProducts(products: DetailProduct[]): number {
+  return Math.round(products.reduce((sum, p) => sum + productUseCents(p, p.perDetail), 0));
+}
+
+/** An add-on's cost per vehicle: its extra minutes at the tech rate plus the products it uses. */
+export function addOnCostFrom(
+  a: Pick<DetailAddOn, "minutes" | "uses">,
+  products: DetailProduct[],
+  laborRateCents: number,
+): number {
+  const labor = ((a.minutes ?? 0) / 60) * laborRateCents;
+  const product = (a.uses ?? []).reduce(
+    (sum, u) => sum + productUseCents(products.find((p) => p.id === u.productId), u.amount),
+    0,
+  );
+  return Math.round(labor + product);
 }
 
 export interface DetailExpense {
@@ -103,34 +151,14 @@ export const DEFAULT_INTERIOR = [
   "Final wipe down",
 ];
 
-/** Apex's add-on menu. Costs are starting guesses the partner should correct. */
+/** Apex's add-on menu. Cost = extra minutes at the tech rate + the products it uses (set in Settings). */
 export const DEFAULT_ADD_ONS: DetailAddOn[] = [
-  { key: "pet-hair", label: "Pet Hair Removal", cents: 2500, costCents: 800 },
-  {
-    key: "carpet",
-    label: "Carpet Extraction / Shampoo",
-    cents: 4000,
-    costCents: 1500,
-  },
-  { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 1200 },
-  {
-    key: "headlights",
-    label: "Headlight Restoration",
-    cents: 4000,
-    costCents: 1200,
-  },
-  {
-    key: "ceramic",
-    label: "Ceramic Spray Topper",
-    cents: 4000,
-    costCents: 1200,
-  },
-  {
-    key: "leather",
-    label: "Leather Conditioning",
-    cents: 2500,
-    costCents: 800,
-  },
+  { key: "pet-hair", label: "Pet Hair Removal", cents: 2500, costCents: 1000, minutes: 30, uses: [] },
+  { key: "carpet", label: "Carpet Extraction / Shampoo", cents: 4000, costCents: 1500, minutes: 45, uses: [] },
+  { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 667, minutes: 20, uses: [] },
+  { key: "headlights", label: "Headlight Restoration", cents: 4000, costCents: 1000, minutes: 30, uses: [] },
+  { key: "ceramic", label: "Ceramic Spray Topper", cents: 4000, costCents: 667, minutes: 20, uses: [] },
+  { key: "leather", label: "Leather Conditioning", cents: 2500, costCents: 667, minutes: 20, uses: [] },
 ];
 
 export function defaultExpenses(vehicleCount: number): DetailExpense[] {
@@ -347,7 +375,9 @@ export interface DetailSettings {
   /** Price and hours of work for each kind of vehicle. */
   vehicles: Record<VehicleType, { priceCents: number; hours: number }>;
   laborRateCents: number;
+  /** Worked out from `products` (never typed in). */
   suppliesPerVehicleCents: number;
+  products: DetailProduct[];
   travelCents: number;
   addOns: DetailAddOn[];
   cancellation: CancellationPolicy;
@@ -368,7 +398,8 @@ export const DEFAULT_SETTINGS: DetailSettings = {
     Other: { priceCents: 20000, hours: 3 },
   },
   laborRateCents: 2000,
-  suppliesPerVehicleCents: 2000,
+  suppliesPerVehicleCents: 0,
+  products: [],
   travelCents: 1500,
   addOns: DEFAULT_ADD_ONS,
   cancellation: DEFAULT_CANCELLATION,
@@ -387,7 +418,18 @@ export function mergeSettings(raw: unknown): DetailSettings {
   }
   const num = (v: unknown, d: number) =>
     typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d;
-  return {
+  const products: DetailProduct[] = (Array.isArray(r.products) ? r.products : [])
+    .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      url: typeof p.url === "string" ? p.url : "",
+      priceCents: num(p.priceCents, 0),
+      size: num(p.size, 0),
+      unit: typeof p.unit === "string" ? p.unit : "",
+      perDetail: num(p.perDetail, 0),
+    }));
+  return withCosts({
     serviceTitle: r.serviceTitle || DEFAULT_SETTINGS.serviceTitle,
     serviceSubtitle: r.serviceSubtitle ?? DEFAULT_SETTINGS.serviceSubtitle,
     serviceBlurb: r.serviceBlurb ?? DEFAULT_SETTINGS.serviceBlurb,
@@ -399,17 +441,38 @@ export function mergeSettings(raw: unknown): DetailSettings {
       : DEFAULT_SETTINGS.interior,
     vehicles,
     laborRateCents: num(r.laborRateCents, DEFAULT_SETTINGS.laborRateCents),
-    suppliesPerVehicleCents: num(
-      r.suppliesPerVehicleCents,
-      DEFAULT_SETTINGS.suppliesPerVehicleCents,
-    ),
+    suppliesPerVehicleCents: 0,
     travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
-    addOns: Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns,
+    products,
+    addOns: (Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns).map(
+      (a) => {
+        const d = DEFAULT_ADD_ONS.find((x) => x.key === a.key);
+        return {
+          ...a,
+          minutes: num(a.minutes, a.minutes == null && !a.uses ? (d?.minutes ?? 0) : 0),
+          uses: Array.isArray(a.uses)
+            ? a.uses.filter((u) => u && typeof u.productId === "string" && Number.isFinite(u.amount) && u.amount > 0)
+            : [],
+        };
+      },
+    ),
     cancellation: {
       sameDayPct: Math.min(100, num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct)),
       lateHours: Math.min(168, num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours)),
       latePct: Math.min(100, num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct)),
     },
+  });
+}
+
+/** Supplies per vehicle and every add-on's cost, worked out from products + minutes. */
+export function withCosts(s: DetailSettings): DetailSettings {
+  return {
+    ...s,
+    suppliesPerVehicleCents: suppliesFromProducts(s.products),
+    addOns: s.addOns.map((a) => ({
+      ...a,
+      costCents: addOnCostFrom(a, s.products, s.laborRateCents),
+    })),
   };
 }
 
@@ -432,7 +495,10 @@ export function predictExpenses(
       auto: true,
     },
     {
-      label: `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)})`,
+      label:
+        s.suppliesPerVehicleCents > 0
+          ? `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)})`
+          : "Supplies (add your products in Settings)",
       cents: n * s.suppliesPerVehicleCents,
       auto: true,
     },

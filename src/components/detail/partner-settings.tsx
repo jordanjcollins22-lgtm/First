@@ -9,10 +9,12 @@ import {
   cancellationLines,
   parseDollars,
   predictExpenses,
+  productUseCents,
   servicePnl,
   settingsProblems,
   shortMoney,
   VEHICLE_TYPES,
+  withCosts,
   type DetailSettings,
   type VehicleType,
 } from "@/lib/detail-quotes";
@@ -72,7 +74,24 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 type VRow = { price: string; hours: string };
-type ARow = { key: string; label: string; price: string; cost: string };
+type URow = { productId: string; amount: string };
+type ARow = {
+  key: string;
+  label: string;
+  price: string;
+  minutes: string;
+  uses: URow[];
+};
+type PRow = {
+  id: string;
+  name: string;
+  url: string;
+  price: string;
+  size: string;
+  unit: string;
+  perDetail: string;
+};
+const numOr0 = (v: string) => Math.max(0, Number(v) || 0);
 
 export function PartnerSettings({
   settings,
@@ -108,8 +127,16 @@ export function PartnerSettings({
       ) as Record<VehicleType, VRow>,
   );
   const [rate, setRate] = useState(dollars(settings.laborRateCents));
-  const [supplies, setSupplies] = useState(
-    dollars(settings.suppliesPerVehicleCents),
+  const [products, setProducts] = useState<PRow[]>(
+    settings.products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      url: p.url,
+      price: dollars(p.priceCents),
+      size: String(p.size || ""),
+      unit: p.unit,
+      perDetail: String(p.perDetail || ""),
+    })),
   );
   const [travel, setTravel] = useState(dollars(settings.travelCents));
   const [addOns, setAddOns] = useState<ARow[]>(
@@ -117,7 +144,11 @@ export function PartnerSettings({
       key: a.key,
       label: a.label,
       price: dollars(a.cents),
-      cost: dollars(a.costCents),
+      minutes: String(a.minutes ?? 0),
+      uses: (a.uses ?? []).map((u) => ({
+        productId: u.productId,
+        amount: String(u.amount),
+      })),
     })),
   );
 
@@ -125,7 +156,7 @@ export function PartnerSettings({
   const [lateHours, setLateHours] = useState(String(settings.cancellation.lateHours));
   const [latePct, setLatePct] = useState(String(settings.cancellation.latePct));
 
-  const current: DetailSettings = {
+  const current: DetailSettings = withCosts({
     serviceTitle,
     serviceSubtitle,
     serviceBlurb,
@@ -147,14 +178,29 @@ export function PartnerSettings({
       ]),
     ) as DetailSettings["vehicles"],
     laborRateCents: toCents(rate),
-    suppliesPerVehicleCents: toCents(supplies),
+    suppliesPerVehicleCents: 0,
+    products: products
+      .map((p) => ({
+        id: p.id,
+        name: p.name.trim(),
+        url: p.url.trim(),
+        priceCents: toCents(p.price),
+        size: numOr0(p.size),
+        unit: p.unit.trim(),
+        perDetail: numOr0(p.perDetail),
+      }))
+      .filter((p) => p.name),
     travelCents: toCents(travel),
     addOns: addOns
       .map((a) => ({
         key: a.key,
         label: a.label.trim(),
         cents: toCents(a.price),
-        costCents: toCents(a.cost),
+        costCents: 0,
+        minutes: numOr0(a.minutes),
+        uses: a.uses
+          .map((u) => ({ productId: u.productId, amount: numOr0(u.amount) }))
+          .filter((u) => u.productId && u.amount > 0),
       }))
       .filter((a) => a.label && a.cents > 0),
     cancellation: {
@@ -162,7 +208,12 @@ export function PartnerSettings({
       lateHours: Math.min(168, Math.max(0, Number(lateHours) || 0)),
       latePct: Math.min(100, Math.max(0, Number(latePct) || 0)),
     },
-  };
+  });
+  const named = current.products;
+  const setProduct = (i: number, patch: Partial<PRow>) =>
+    setProducts(products.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const setAddOn = (i: number, patch: Partial<ARow>) =>
+    setAddOns(addOns.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const problems = settingsProblems(current, feeBps);
 
   function save() {
@@ -264,17 +315,23 @@ export function PartnerSettings({
             <Panel className="space-y-3 rounded-tl-none">
               <p className="text-sm text-white/70">
                 These fill in the expenses on every quote. You can still change
-                them on any one quote.
+                them on any one quote. Supplies are worked out from your
+                products below.
               </p>
               <div className="grid grid-cols-3 gap-2">
                 <label>
                   <Label>Technician pay /hr</Label>
                   <MoneyInput value={rate} onChange={setRate} />
                 </label>
-                <label>
+                <div>
                   <Label>Supplies/vehicle</Label>
-                  <MoneyInput value={supplies} onChange={setSupplies} />
-                </label>
+                  <div
+                    className="rounded-lg border px-3 py-2.5 text-[15px] font-bold"
+                    style={{ ...inputStyle, color: GOLD_TEXT }}
+                  >
+                    {shortMoney(current.suppliesPerVehicleCents)}
+                  </div>
+                </div>
                 <label>
                   <Label>Gas per job</Label>
                   <MoneyInput value={travel} onChange={setTravel} />
@@ -283,17 +340,178 @@ export function PartnerSettings({
             </Panel>
           </div>
 
+          {/* Products */}
+          <div className="mt-5">
+            <GoldTab>Products you use</GoldTab>
+            <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">
+                Add what you buy, what you pay, how much is in it, and how much
+                one vehicle&apos;s detail uses. Supplies and add-on costs are
+                worked out from this, so nothing is a guess.
+              </p>
+              {products.length === 0 && (
+                <p className="text-sm font-bold text-amber-300">
+                  No products yet, so supplies count as $0 on quotes.
+                </p>
+              )}
+              {products.map((p, i) => {
+                const per = productUseCents(
+                  {
+                    id: p.id,
+                    name: p.name,
+                    url: p.url,
+                    priceCents: toCents(p.price),
+                    size: numOr0(p.size),
+                    unit: p.unit,
+                    perDetail: numOr0(p.perDetail),
+                  },
+                  numOr0(p.perDetail),
+                );
+                const unitCents =
+                  numOr0(p.size) > 0 ? toCents(p.price) / numOr0(p.size) : 0;
+                return (
+                  <div
+                    key={p.id}
+                    className="space-y-2 border-b border-white/10 pb-3"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        className={input}
+                        style={inputStyle}
+                        value={p.name}
+                        placeholder="Product name"
+                        onChange={(e) => setProduct(i, { name: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProducts(products.filter((_, j) => j !== i))
+                        }
+                        className="px-1 text-xl text-white/60"
+                        aria-label="Remove product"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        className={`${input} text-sm`}
+                        style={inputStyle}
+                        value={p.url}
+                        placeholder="Link (https://...)"
+                        inputMode="url"
+                        onChange={(e) => setProduct(i, { url: e.target.value })}
+                      />
+                      {/^https?:\/\//i.test(p.url) && (
+                        <a
+                          href={p.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 text-sm underline"
+                          style={{ color: GOLD_TEXT }}
+                        >
+                          Open
+                        </a>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      <label>
+                        <Label>You pay</Label>
+                        <MoneyInput
+                          value={p.price}
+                          onChange={(v) => setProduct(i, { price: v })}
+                        />
+                      </label>
+                      <label>
+                        <Label>Size</Label>
+                        <input
+                          inputMode="decimal"
+                          className={input}
+                          style={inputStyle}
+                          value={p.size}
+                          placeholder="128"
+                          onChange={(e) => setProduct(i, { size: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        <Label>Unit</Label>
+                        <input
+                          className={input}
+                          style={inputStyle}
+                          value={p.unit}
+                          placeholder="oz"
+                          onChange={(e) => setProduct(i, { unit: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        <Label>Per detail</Label>
+                        <input
+                          inputMode="decimal"
+                          className={input}
+                          style={inputStyle}
+                          value={p.perDetail}
+                          placeholder="0"
+                          onChange={(e) =>
+                            setProduct(i, { perDetail: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <p className="text-xs text-white/60">
+                      {unitCents > 0
+                        ? `${shortMoney(Math.round(unitCents * 100) / 100)} per ${p.unit || "unit"} · ${numOr0(p.perDetail) > 0 ? `${shortMoney(Math.round(per))} per detail` : "not used on a standard detail"}`
+                        : "Enter what you pay and the size to price it."}
+                    </p>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  setProducts([
+                    ...products,
+                    {
+                      id: `p-${Date.now().toString(36)}`,
+                      name: "",
+                      url: "",
+                      price: "",
+                      size: "",
+                      unit: "oz",
+                      perDetail: "",
+                    },
+                  ])
+                }
+                className="w-full rounded-lg border border-dashed py-2.5 text-sm font-bold uppercase"
+                style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+              >
+                + Product
+              </button>
+              <p className="text-right text-sm">
+                Supplies per vehicle:{" "}
+                <b style={{ color: GOLD_TEXT }}>
+                  {shortMoney(current.suppliesPerVehicleCents)}
+                </b>
+              </p>
+            </Panel>
+          </div>
+
           {/* Add-ons */}
           <div className="mt-5">
             <GoldTab>Add-ons (per vehicle)</GoldTab>
             <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">
+                Cost = extra tech minutes at your hourly pay + the products it
+                uses, per vehicle.
+              </p>
               {addOns.map((a, i) => {
+                const costCents =
+                  current.addOns.find((x) => x.key === a.key)?.costCents ?? 0;
                 const p = addOnPnl(
                   {
                     key: a.key,
                     label: a.label,
                     cents: toCents(a.price),
-                    costCents: toCents(a.cost),
+                    costCents,
                   },
                   feeBps,
                 );
@@ -308,13 +526,7 @@ export function PartnerSettings({
                         style={inputStyle}
                         value={a.label}
                         placeholder="Add-on name"
-                        onChange={(e) =>
-                          setAddOns(
-                            addOns.map((x, j) =>
-                              j === i ? { ...x, label: e.target.value } : x,
-                            ),
-                          )
-                        }
+                        onChange={(e) => setAddOn(i, { label: e.target.value })}
                       />
                       <button
                         type="button"
@@ -327,33 +539,35 @@ export function PartnerSettings({
                         ×
                       </button>
                     </div>
-                    <div className="grid grid-cols-[1fr_1fr_4.5rem] items-end gap-2">
+                    <div className="grid grid-cols-[1fr_1fr_1fr_4rem] items-end gap-2">
                       <label>
                         <Label>Client pays</Label>
                         <MoneyInput
                           value={a.price}
-                          onChange={(v) =>
-                            setAddOns(
-                              addOns.map((x, j) =>
-                                j === i ? { ...x, price: v } : x,
-                              ),
-                            )
-                          }
+                          onChange={(v) => setAddOn(i, { price: v })}
                         />
                       </label>
                       <label>
-                        <Label>Your cost</Label>
-                        <MoneyInput
-                          value={a.cost}
-                          onChange={(v) =>
-                            setAddOns(
-                              addOns.map((x, j) =>
-                                j === i ? { ...x, cost: v } : x,
-                              ),
-                            )
+                        <Label>Extra mins</Label>
+                        <input
+                          inputMode="numeric"
+                          className={input}
+                          style={inputStyle}
+                          value={a.minutes}
+                          onChange={(e) =>
+                            setAddOn(i, { minutes: e.target.value })
                           }
                         />
                       </label>
+                      <div>
+                        <Label>Your cost</Label>
+                        <div
+                          className="rounded-lg border px-3 py-2.5 text-[15px] font-bold"
+                          style={{ ...inputStyle, color: GOLD_TEXT }}
+                        >
+                          {shortMoney(costCents)}
+                        </div>
+                      </div>
                       <div className="pb-2.5 text-center text-sm">
                         <div className="text-[10px] uppercase text-white/60">
                           You keep
@@ -365,19 +579,83 @@ export function PartnerSettings({
                         </span>
                       </div>
                     </div>
+                    {a.uses.map((u, k) => {
+                      const prod = named.find((x) => x.id === u.productId);
+                      return (
+                        <div key={k} className="flex items-center gap-2 text-sm">
+                          <select
+                            className={`${input} text-sm`}
+                            style={inputStyle}
+                            value={u.productId}
+                            onChange={(e) =>
+                              setAddOn(i, {
+                                uses: a.uses.map((x, m) =>
+                                  m === k ? { ...x, productId: e.target.value } : x,
+                                ),
+                              })
+                            }
+                          >
+                            <option value="">Pick a product</option>
+                            {named.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            inputMode="decimal"
+                            className={`${input} w-20 text-sm`}
+                            style={inputStyle}
+                            value={u.amount}
+                            placeholder="Amt"
+                            onChange={(e) =>
+                              setAddOn(i, {
+                                uses: a.uses.map((x, m) =>
+                                  m === k ? { ...x, amount: e.target.value } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <span className="w-8 shrink-0 text-white/60">
+                            {prod?.unit ?? ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAddOn(i, {
+                                uses: a.uses.filter((_, m) => m !== k),
+                              })
+                            }
+                            className="px-1 text-lg text-white/60"
+                            aria-label="Remove product from add-on"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      disabled={named.length === 0}
+                      onClick={() =>
+                        setAddOn(i, {
+                          uses: [...a.uses, { productId: "", amount: "" }],
+                        })
+                      }
+                      className="text-xs underline disabled:opacity-40"
+                      style={{ color: GOLD_TEXT }}
+                    >
+                      {named.length === 0
+                        ? "Add products above to use them here"
+                        : "+ Product used"}
+                    </button>
                     {!p.ok && p.priceCents > 0 && (
                       <button
                         type="button"
                         onClick={() =>
-                          setAddOns(
-                            addOns.map((x, j) =>
-                              j === i
-                                ? { ...x, price: dollars(p.priceFor50Cents) }
-                                : x,
-                            ),
-                          )
+                          setAddOn(i, { price: dollars(p.priceFor50Cents) })
                         }
-                        className="text-xs text-red-300 underline"
+                        className="block text-xs text-red-300 underline"
                       >
                         Under 50%. Use {shortMoney(p.priceFor50Cents)}
                       </button>
@@ -394,7 +672,8 @@ export function PartnerSettings({
                       key: `addon-${Date.now().toString(36)}`,
                       label: "",
                       price: "",
-                      cost: "",
+                      minutes: "0",
+                      uses: [],
                     },
                   ])
                 }

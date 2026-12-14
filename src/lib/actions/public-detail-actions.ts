@@ -27,6 +27,9 @@ import {
   settingsProblems,
   VEHICLE_TYPES,
   type DetailAddOn,
+  type DetailProduct,
+  type ProductUse,
+  withCosts,
   type DetailExpense,
   type DetailPick,
   type DetailSettings,
@@ -250,7 +253,19 @@ export async function saveDetailSettings(input: DetailSettings,
         priceCents: cents(raw.vehicles[t].priceCents),
         hours: Math.min(24, Math.max(0, Number(raw.vehicles[t].hours) || 0)),
       };
-    const s: DetailSettings = {
+    const products = arr<DetailProduct>(raw.products)
+      .slice(0, 40)
+      .map((p, i) => ({
+        id: text(p.id, 40).replace(/[^a-z0-9-]/gi, "") || `p-${i + 1}`,
+        name: text(p.name, 80),
+        url: /^https?:\/\//i.test(String(p.url ?? "")) ? text(p.url, 500) : "",
+        priceCents: cents(p.priceCents),
+        size: Math.min(100000, Math.max(0, Number(p.size) || 0)),
+        unit: text(p.unit, 20),
+        perDetail: Math.min(100000, Math.max(0, Number(p.perDetail) || 0)),
+      }))
+      .filter((p) => p.name);
+    const s: DetailSettings = withCosts({
       serviceTitle: text(raw.serviceTitle, 80) || "Complete Detail",
       serviceSubtitle: text(raw.serviceSubtitle, 80),
       serviceBlurb: text(raw.serviceBlurb, 400),
@@ -264,7 +279,8 @@ export async function saveDetailSettings(input: DetailSettings,
         .slice(0, 15),
       vehicles,
       laborRateCents: cents(raw.laborRateCents),
-      suppliesPerVehicleCents: cents(raw.suppliesPerVehicleCents),
+      suppliesPerVehicleCents: 0,
+      products,
       travelCents: cents(raw.travelCents),
       addOns: arr<DetailAddOn>(raw.addOns)
         .slice(0, 20)
@@ -272,11 +288,17 @@ export async function saveDetailSettings(input: DetailSettings,
           key: text(a.key, 40).replace(/[^a-z0-9-]/gi, "") || `addon-${i + 1}`,
           label: text(a.label, 80),
           cents: cents(a.cents),
-          costCents: cents(a.costCents),
+          costCents: 0,
+          minutes: Math.min(600, Math.max(0, Number(a.minutes) || 0)),
+          uses: arr<ProductUse>(a.uses)
+            .filter((u) => products.some((p) => p.id === u.productId))
+            .map((u) => ({ productId: u.productId, amount: Math.min(100000, Math.max(0, Number(u.amount) || 0)) }))
+            .filter((u) => u.amount > 0)
+            .slice(0, 10),
         }))
         .filter((a) => a.label && a.cents > 0),
       cancellation: raw.cancellation,
-    };
+    });
     const problems = settingsProblems(s, partner.feeBps);
     if (problems.length) return { ok: false, message: problems[0] };
 
