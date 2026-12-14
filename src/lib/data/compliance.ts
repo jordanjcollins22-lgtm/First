@@ -16,7 +16,10 @@ import {
   type ObligationState,
   type Recurrence,
 } from "@/lib/compliance/calendar";
-import { afterStart, type BackOfficeSettings } from "@/lib/data/back-office-settings";
+import {
+  afterStart,
+  type BackOfficeSettings,
+} from "@/lib/data/back-office-settings";
 import { tellOwner } from "@/lib/data/back-office-owners";
 
 /**
@@ -56,11 +59,23 @@ export interface Obligation {
 }
 
 /** Today in the business's time zone, as YYYY-MM-DD. */
-export function businessToday(now = new Date(), timeZone = "America/New_York"): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+export function businessToday(
+  now = new Date(),
+  timeZone = "America/New_York",
+): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
 }
 
-function toObligation(row: Record<string, unknown>, today: string, reminderDays: number[]): Obligation {
+function toObligation(
+  row: Record<string, unknown>,
+  today: string,
+  reminderDays: number[],
+): Obligation {
   const o = {
     id: row.id as string,
     kind: row.kind as string,
@@ -70,8 +85,10 @@ function toObligation(row: Record<string, unknown>, today: string, reminderDays:
     recurrence: (row.recurrence as Recurrence) ?? "annual",
     dateConfirmed: Boolean(row.date_confirmed),
     active: Boolean(row.active),
-    creditsRequired: row.credits_required == null ? null : Number(row.credits_required),
-    creditsEarned: row.credits_earned == null ? null : Number(row.credits_earned),
+    creditsRequired:
+      row.credits_required == null ? null : Number(row.credits_required),
+    creditsEarned:
+      row.credits_earned == null ? null : Number(row.credits_earned),
     carrier: (row.carrier as string | null) ?? null,
     policyNumber: (row.policy_number as string | null) ?? null,
     coverageLimits: (row.coverage_limits as string | null) ?? null,
@@ -86,14 +103,33 @@ function toObligation(row: Record<string, unknown>, today: string, reminderDays:
 }
 
 /** Every obligation, soonest first, then the undated, then the inactive. */
-export async function listObligations(organizationId: string, reminderDays: number[], now = new Date()): Promise<{ obligations: Obligation[]; ready: boolean }> {
-  const { data, error } = await admin().from("compliance_obligations").select("*").eq("organization_id", organizationId);
+export async function listObligations(
+  organizationId: string,
+  reminderDays: number[],
+  now = new Date(),
+): Promise<{ obligations: Obligation[]; ready: boolean }> {
+  const { data, error } = await admin()
+    .from("compliance_obligations")
+    .select("*")
+    .eq("organization_id", organizationId);
   if (error) return { obligations: [], ready: false };
   const today = businessToday(now);
-  const rank: Record<ObligationState, number> = { overdue: 0, due_soon: 1, no_date: 2, upcoming: 3, ok: 4, inactive: 5 };
+  const rank: Record<ObligationState, number> = {
+    overdue: 0,
+    due_soon: 1,
+    no_date: 2,
+    upcoming: 3,
+    ok: 4,
+    inactive: 5,
+  };
   const obligations = ((data ?? []) as Record<string, unknown>[])
     .map((r) => toObligation(r, today, reminderDays))
-    .sort((a, b) => rank[a.state] - rank[b.state] || (a.dueOn ?? "9999").localeCompare(b.dueOn ?? "9999") || a.title.localeCompare(b.title));
+    .sort(
+      (a, b) =>
+        rank[a.state] - rank[b.state] ||
+        (a.dueOn ?? "9999").localeCompare(b.dueOn ?? "9999") ||
+        a.title.localeCompare(b.title),
+    );
   return { obligations, ready: true };
 }
 
@@ -101,7 +137,10 @@ export async function listObligations(organizationId: string, reminderDays: numb
  * Put the Maryland defaults on a calendar. Safe to run again: each seed has
  * a key, so a second run adds only what is missing (a truck bought since).
  */
-export async function seedMarylandDefaults(organizationId: string, now = new Date()): Promise<number> {
+export async function seedMarylandDefaults(
+  organizationId: string,
+  now = new Date(),
+): Promise<number> {
   const sb = admin();
   const today = businessToday(now);
   const rows: Record<string, unknown>[] = marylandDefaults(today).map((s) => ({
@@ -120,8 +159,14 @@ export async function seedMarylandDefaults(organizationId: string, now = new Dat
   }));
 
   // One registration per vehicle in the fleet; a generic one when there is no fleet.
-  const { data: fleet } = await sb.from("fleet_assets").select("id, name, kind, retired_on").eq("organization_id", organizationId).is("retired_on", null);
-  const vehicles = ((fleet ?? []) as { id: string; name: string; kind: string | null }[]).filter((f) => isRegisteredVehicle(f.kind));
+  const { data: fleet } = await sb
+    .from("fleet_assets")
+    .select("id, name, kind, retired_on")
+    .eq("organization_id", organizationId)
+    .is("retired_on", null);
+  const vehicles = (
+    (fleet ?? []) as { id: string; name: string; kind: string | null }[]
+  ).filter((f) => isRegisteredVehicle(f.kind));
   if (vehicles.length === 0) {
     rows.push({
       organization_id: organizationId,
@@ -131,7 +176,8 @@ export async function seedMarylandDefaults(organizationId: string, now = new Dat
       due_on: null,
       recurrence: "annual",
       active: true,
-      notes: "Add one per truck and trailer, with the date on its registration card.",
+      notes:
+        "Add one per truck and trailer, with the date on its registration card.",
       date_confirmed: false,
     });
   }
@@ -153,7 +199,10 @@ export async function seedMarylandDefaults(organizationId: string, now = new Dat
 
   const { data, error } = await sb
     .from("compliance_obligations")
-    .upsert(rows, { onConflict: "organization_id,seed_key", ignoreDuplicates: true })
+    .upsert(rows, {
+      onConflict: "organization_id,seed_key",
+      ignoreDuplicates: true,
+    })
     .select("id");
   if (error) {
     log.error("compliance.seed_failed", error, { organizationId });
@@ -166,7 +215,10 @@ export async function seedMarylandDefaults(organizationId: string, now = new Dat
  * Whether the business holds a current fertilizer applicator certification:
  * the thing that lets it apply (to 0.5 lb N) between Nov 16 and Dec 1.
  */
-export async function certifiedFertilizerOnFile(organizationId: string, now = new Date()): Promise<boolean> {
+export async function certifiedFertilizerOnFile(
+  organizationId: string,
+  now = new Date(),
+): Promise<boolean> {
   const { data } = await admin()
     .from("compliance_obligations")
     .select("due_on, active")
@@ -174,7 +226,9 @@ export async function certifiedFertilizerOnFile(organizationId: string, now = ne
     .eq("kind", "fertilizer_applicator")
     .eq("active", true);
   const today = businessToday(now);
-  return ((data ?? []) as { due_on: string | null }[]).some((r) => r.due_on != null && r.due_on >= today);
+  return ((data ?? []) as { due_on: string | null }[]).some(
+    (r) => r.due_on != null && r.due_on >= today,
+  );
 }
 
 /**
@@ -184,19 +238,36 @@ export async function certifiedFertilizerOnFile(organizationId: string, now = ne
  * everything already on the calendar; the first edit of an old one (setting
  * its date, confirming it) brings it in.
  */
-export async function runComplianceReminders(organizationId: string, settings: BackOfficeSettings, now = new Date()): Promise<{ sent: number; overdue: number }> {
-  if (!settings.complianceRemindersOn || !settings.complianceRemindersStartedAt) return { sent: 0, overdue: 0 };
-  const { obligations } = await listObligations(organizationId, settings.reminderDays, now);
+export async function runComplianceReminders(
+  organizationId: string,
+  settings: BackOfficeSettings,
+  now = new Date(),
+): Promise<{ sent: number; overdue: number }> {
+  if (!settings.complianceRemindersOn || !settings.complianceRemindersStartedAt)
+    return { sent: 0, overdue: 0 };
+  const { obligations } = await listObligations(
+    organizationId,
+    settings.reminderDays,
+    now,
+  );
   const today = businessToday(now);
   let sent = 0;
   let overdue = 0;
   for (const o of obligations) {
     if (!o.active || !o.dueOn) continue;
-    if (!afterStart(o.updatedAt, settings.complianceRemindersStartedAt) && !afterStart(o.createdAt, settings.complianceRemindersStartedAt)) continue;
+    if (
+      !afterStart(o.updatedAt, settings.complianceRemindersStartedAt) &&
+      !afterStart(o.createdAt, settings.complianceRemindersStartedAt)
+    )
+      continue;
     const due = reminderDue(o.dueOn, today, settings.reminderDays);
     if (due == null) continue;
     if (due === "overdue") overdue++;
-    sent += await tellOwner(organizationId, reminderText(o, due, today), `compliance:${o.id}:${o.dueOn}:${due}`);
+    sent += await tellOwner(
+      organizationId,
+      reminderText(o, due, today),
+      `compliance:${o.id}:${o.dueOn}:${due}`,
+    );
   }
   return { sent, overdue };
 }
@@ -212,7 +283,10 @@ export interface ClientCoi {
   filePath: string;
 }
 
-export async function listClientCois(organizationId: string, customerId: string): Promise<ClientCoi[]> {
+export async function listClientCois(
+  organizationId: string,
+  customerId: string,
+): Promise<ClientCoi[]> {
   const { data } = await admin()
     .from("client_cois")
     .select("id, holder_name, created_at, sent_at, sent_to, file_path")
@@ -220,7 +294,16 @@ export async function listClientCois(organizationId: string, customerId: string)
     .eq("customer_id", customerId)
     .order("created_at", { ascending: false })
     .limit(10);
-  return ((data ?? []) as { id: string; holder_name: string; created_at: string; sent_at: string | null; sent_to: string | null; file_path: string }[]).map((r) => ({
+  return (
+    (data ?? []) as {
+      id: string;
+      holder_name: string;
+      created_at: string;
+      sent_at: string | null;
+      sent_to: string | null;
+      file_path: string;
+    }[]
+  ).map((r) => ({
     id: r.id,
     holderName: r.holder_name,
     createdAt: r.created_at,
@@ -231,10 +314,19 @@ export async function listClientCois(organizationId: string, customerId: string)
 }
 
 /** The insurance on file, for a COI and for the panel's COI card. */
-export async function insuranceOnFile(organizationId: string): Promise<Obligation[]> {
-  const { data } = await admin().from("compliance_obligations").select("*").eq("organization_id", organizationId).in("kind", INSURANCE_KINDS).eq("active", true);
+export async function insuranceOnFile(
+  organizationId: string,
+): Promise<Obligation[]> {
+  const { data } = await admin()
+    .from("compliance_obligations")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .in("kind", INSURANCE_KINDS)
+    .eq("active", true);
   const today = businessToday();
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => toObligation(r, today, [60, 30, 7]));
+  return ((data ?? []) as Record<string, unknown>[]).map((r) =>
+    toObligation(r, today, [60, 30, 7]),
+  );
 }
 
 /**
@@ -247,7 +339,12 @@ export async function insuranceOnFile(organizationId: string): Promise<Obligatio
  * it from the agent; the PDF says that too, rather than pretending to be it.
  */
 export async function renderCoiPdf(input: {
-  business: { name: string; address: string | null; phone: string | null; email: string | null };
+  business: {
+    name: string;
+    address: string | null;
+    phone: string | null;
+    email: string | null;
+  };
   holder: { name: string; address: string | null };
   additionalInsured: boolean;
   policies: Obligation[];
@@ -267,7 +364,9 @@ export async function renderCoiPdf(input: {
     y -= size + 6;
   };
   const para = (s: string, size = 9, color = muted) => {
-    for (const line of wrapText(latin1(s), width, 12, (l) => font.widthOfTextAtSize(l, size))) {
+    for (const line of wrapText(latin1(s), width, 12, (l) =>
+      font.widthOfTextAtSize(l, size),
+    )) {
       page.drawText(line, { x: left, y, size, font, color });
       y -= size + 4;
     }
@@ -280,7 +379,9 @@ export async function renderCoiPdf(input: {
   text("Insured", 11, bold);
   text(input.business.name);
   if (input.business.address) text(input.business.address);
-  const contact = [input.business.phone, input.business.email].filter(Boolean).join(" · ");
+  const contact = [input.business.phone, input.business.email]
+    .filter(Boolean)
+    .join(" · ");
   if (contact) text(contact);
   y -= 6;
   text("Certificate holder", 11, bold);
@@ -301,16 +402,23 @@ export async function renderCoiPdf(input: {
   }
   y -= 6;
   if (input.additionalInsured) {
-    para("The certificate holder asked to be named as additional insured. Additional-insured status exists only where the policy grants it by endorsement; the endorsement comes from our insurance agent on request.");
+    para(
+      "The certificate holder asked to be named as additional insured. Additional-insured status exists only where the policy grants it by endorsement; the endorsement comes from our insurance agent on request.",
+    );
   }
   para(
-    "This certificate is issued as a matter of information only and confers no rights upon the certificate holder. It does not amend, extend or alter the coverage afforded by the policies listed. For the insurer's own certificate (ACORD 25) or any endorsement, ask us and we will have our agent send it."
+    "This certificate is issued as a matter of information only and confers no rights upon the certificate holder. It does not amend, extend or alter the coverage afforded by the policies listed. For the insurer's own certificate (ACORD 25) or any endorsement, ask us and we will have our agent send it.",
   );
   return pdf.save();
 }
 
 /** A signed link to a stored compliance file, for a few minutes or for an email. */
-export async function signedComplianceUrl(path: string, seconds = 60 * 10): Promise<string | null> {
-  const { data } = await admin().storage.from(COMPLIANCE_BUCKET).createSignedUrl(path, seconds);
+export async function signedComplianceUrl(
+  path: string,
+  seconds = 60 * 10,
+): Promise<string | null> {
+  const { data } = await admin()
+    .storage.from(COMPLIANCE_BUCKET)
+    .createSignedUrl(path, seconds);
   return data?.signedUrl ?? null;
 }

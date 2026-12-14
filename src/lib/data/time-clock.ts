@@ -49,18 +49,27 @@ export async function listDayEntries(day: string): Promise<TimeEntry[]> {
   const end = `${day}T23:59:59.999`;
 
   const [onDay, stillOpen] = await Promise.all([
-    supabase.from("time_entries").select(SELECT).gte("clocked_in_at", start).lte("clocked_in_at", end),
+    supabase
+      .from("time_entries")
+      .select(SELECT)
+      .gte("clocked_in_at", start)
+      .lte("clocked_in_at", end),
     supabase.from("time_entries").select(SELECT).is("clocked_out_at", null),
   ]);
 
   if (isMissingTable(onDay.error) || onDay.error) return [];
 
   const byId = new Map<string, Row>();
-  for (const row of [...((onDay.data ?? []) as unknown as Row[]), ...((stillOpen.data ?? []) as unknown as Row[])]) {
+  for (const row of [
+    ...((onDay.data ?? []) as unknown as Row[]),
+    ...((stillOpen.data ?? []) as unknown as Row[]),
+  ]) {
     byId.set(row.id, row);
   }
 
-  return [...byId.values()].map(toEntry).sort((a, b) => a.clockedInAt.localeCompare(b.clockedInAt));
+  return [...byId.values()]
+    .map(toEntry)
+    .sort((a, b) => a.clockedInAt.localeCompare(b.clockedInAt));
 }
 
 /** Pay type and rate for everybody, so a day can be priced. */
@@ -73,22 +82,27 @@ export async function listPayPeople(): Promise<Person[]> {
 
   if (isMissingTable(error) || error) return [];
 
-  return ((data ?? []) as unknown as {
-    id: string;
-    full_name: string | null;
-    email: string | null;
-    pay_type: string | null;
-    pay_rate_per_hour: number | null;
-  }[]).map((row) => ({
+  return (
+    (data ?? []) as unknown as {
+      id: string;
+      full_name: string | null;
+      email: string | null;
+      pay_type: string | null;
+      pay_rate_per_hour: number | null;
+    }[]
+  ).map((row) => ({
     id: row.id,
     name: row.full_name || row.email || "Someone",
     payType: (row.pay_type as Person["payType"]) ?? "hourly",
-    payRatePerHour: row.pay_rate_per_hour != null ? Number(row.pay_rate_per_hour) : null,
+    payRatePerHour:
+      row.pay_rate_per_hour != null ? Number(row.pay_rate_per_hour) : null,
   }));
 }
 
 /** The signed-in person's own open entry, if they are on the clock. */
-export async function myOpenEntry(profileId: string): Promise<TimeEntry | null> {
+export async function myOpenEntry(
+  profileId: string,
+): Promise<TimeEntry | null> {
   const supabase = await createClient();
 
   const { data, error } = await supabase

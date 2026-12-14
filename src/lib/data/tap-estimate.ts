@@ -1,8 +1,15 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { getIntakeByToken, type PublicIntake } from "@/lib/data/evaluation-intake";
+import {
+  getIntakeByToken,
+  type PublicIntake,
+} from "@/lib/data/evaluation-intake";
 import { lotForProperty } from "@/lib/data/lot-map";
-import { readTiers, type EvaluationTier, type TierId } from "@/lib/evaluation-tiers";
+import {
+  readTiers,
+  type EvaluationTier,
+  type TierId,
+} from "@/lib/evaluation-tiers";
 import type { InstantPrice } from "@/lib/instant-price";
 import type { LngLat, LotData } from "@/lib/lot-map";
 import { readTapSpots, type TapSpot } from "@/lib/tap-estimate";
@@ -88,8 +95,14 @@ function toEstimate(row: EstimateRow): ClientEstimate {
 }
 
 /** The tiers a business offers, as the service role reads them. */
-export async function tiersForOrganization(organizationId: string): Promise<EvaluationTier[]> {
-  const { data } = await createAdminClient().from("organizations").select("evaluation_tiers").eq("id", organizationId).maybeSingle();
+export async function tiersForOrganization(
+  organizationId: string,
+): Promise<EvaluationTier[]> {
+  const { data } = await createAdminClient()
+    .from("organizations")
+    .select("evaluation_tiers")
+    .eq("id", organizationId)
+    .maybeSingle();
   return readTiers(data?.evaluation_tiers);
 }
 
@@ -102,33 +115,64 @@ export async function getTapPreEval(token: string): Promise<TapPreEval | null> {
   const intake = await getIntakeByToken(token);
   if (!intake) return null;
   const admin = createAdminClient();
-  const [{ data: property }, { data: estimate }, { data: intakeRow }, lot, { data: jobRow }] = await Promise.all([
+  const [
+    { data: property },
+    { data: estimate },
+    { data: intakeRow },
+    lot,
+    { data: jobRow },
+  ] = await Promise.all([
     intake.propertyId
-      ? admin.from("properties").select("lat, lng").eq("id", intake.propertyId).maybeSingle()
+      ? admin
+          .from("properties")
+          .select("lat, lng")
+          .eq("id", intake.propertyId)
+          .maybeSingle()
       : Promise.resolve({ data: null }),
-    admin.from("job_estimates").select(ESTIMATE_COLUMNS).eq("job_id", intake.jobId).maybeSingle(),
-    admin.from("evaluation_intakes").select("organization_id").eq("token", token).maybeSingle(),
-    intake.propertyId ? lotForProperty(intake.propertyId) : Promise.resolve(null),
+    admin
+      .from("job_estimates")
+      .select(ESTIMATE_COLUMNS)
+      .eq("job_id", intake.jobId)
+      .maybeSingle(),
+    admin
+      .from("evaluation_intakes")
+      .select("organization_id")
+      .eq("token", token)
+      .maybeSingle(),
+    intake.propertyId
+      ? lotForProperty(intake.propertyId)
+      : Promise.resolve(null),
     admin.from("jobs").select("is_test").eq("id", intake.jobId).maybeSingle(),
   ]);
 
-  const home: LngLat | null = property?.lat != null && property?.lng != null ? [property.lng, property.lat] : null;
+  const home: LngLat | null =
+    property?.lat != null && property?.lng != null
+      ? [property.lng, property.lat]
+      : null;
   return {
     intake,
     organizationId: intakeRow?.organization_id ?? null,
     home,
     lot,
     estimate: estimate ? toEstimate(estimate as unknown as EstimateRow) : null,
-    tiers: intakeRow ? await tiersForOrganization(intakeRow.organization_id) : readTiers(null),
+    tiers: intakeRow
+      ? await tiersForOrganization(intakeRow.organization_id)
+      : readTiers(null),
     photoUrls: Object.fromEntries(intake.photoUrls.map((p) => [p.path, p.url])),
     test: jobRow?.is_test === true,
   };
 }
 
 /** The estimate on a job, for the office. Null when the client hasn't done the map. */
-export async function getEstimateForJob(jobId: string): Promise<ClientEstimate | null> {
+export async function getEstimateForJob(
+  jobId: string,
+): Promise<ClientEstimate | null> {
   const supabase = await createClient();
-  const { data } = await supabase.from("job_estimates").select(ESTIMATE_COLUMNS).eq("job_id", jobId).maybeSingle();
+  const { data } = await supabase
+    .from("job_estimates")
+    .select(ESTIMATE_COLUMNS)
+    .eq("job_id", jobId)
+    .maybeSingle();
   return data ? toEstimate(data as unknown as EstimateRow) : null;
 }
 

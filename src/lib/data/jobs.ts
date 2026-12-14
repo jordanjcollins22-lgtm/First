@@ -13,16 +13,18 @@ export interface JobWithLocation extends Job {
  * re-reads itself every minute was asking the database for the whole list
  * four times a minute per phone.
  */
-const readJobsWithLocation = cache(async function readJobsWithLocation(): Promise<JobWithLocation[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("jobs")
-    .select("*, property:properties(*, customer:customers(*))")
-    .order("created_at", { ascending: false });
+const readJobsWithLocation = cache(
+  async function readJobsWithLocation(): Promise<JobWithLocation[]> {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("jobs")
+      .select("*, property:properties(*, customer:customers(*))")
+      .order("created_at", { ascending: false });
 
-  if (error) throw error;
-  return (data ?? []) as unknown as JobWithLocation[];
-});
+    if (error) throw error;
+    return (data ?? []) as unknown as JobWithLocation[];
+  },
+);
 
 /** Every job, with its property (address/lat/lng) and customer joined in — reuses the
  * existing customers/properties/jobs data instead of a separate "project" table.

@@ -1,6 +1,11 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { log } from "@/lib/log";
-import { addContactTags, contactIdByPhone, contactIdsWithTag, removeContactTags } from "@/lib/ghl/client";
+import {
+  addContactTags,
+  contactIdByPhone,
+  contactIdsWithTag,
+  removeContactTags,
+} from "@/lib/ghl/client";
 import { ACTIVE_PROJECT_TAG, ACTIVE_JOB_STATUSES } from "@/lib/lead-quote";
 
 /**
@@ -16,18 +21,31 @@ import { ACTIVE_PROJECT_TAG, ACTIVE_JOB_STATUSES } from "@/lib/lead-quote";
  *
  * Run from the every-minute message sweep, every 10 minutes.
  */
-export async function syncActiveProjectTags(organizationId: string): Promise<{ added: number; removed: number; active: number }> {
+export async function syncActiveProjectTags(
+  organizationId: string,
+): Promise<{ added: number; removed: number; active: number }> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("jobs")
-    .select("status, property:properties!inner(customer:customers!inner(id, phone, ghl_contact_id, organization_id))")
+    .select(
+      "status, property:properties!inner(customer:customers!inner(id, phone, ghl_contact_id, organization_id))",
+    )
     .in("status", [...ACTIVE_JOB_STATUSES])
     .eq("property.customer.organization_id", organizationId);
   if (error) throw new Error(`Could not read active jobs: ${error.message}`);
 
-  type Row = { property: { customer: { id: string; phone: string | null; ghl_contact_id: string | null } } };
+  type Row = {
+    property: {
+      customer: {
+        id: string;
+        phone: string | null;
+        ghl_contact_id: string | null;
+      };
+    };
+  };
   const customers = new Map<string, Row["property"]["customer"]>();
-  for (const row of (data ?? []) as unknown as Row[]) customers.set(row.property.customer.id, row.property.customer);
+  for (const row of (data ?? []) as unknown as Row[])
+    customers.set(row.property.customer.id, row.property.customer);
 
   const wanted = new Set<string>();
   for (const c of customers.values()) {
@@ -41,12 +59,21 @@ export async function syncActiveProjectTags(organizationId: string): Promise<{ a
   let removed = 0;
   for (const id of wanted) {
     if (tagged.has(id)) continue;
-    await addContactTags(id, [ACTIVE_PROJECT_TAG]).then(() => (added += 1)).catch((e) => log.warn("active-project.tag-failed", { error: String(e) }));
+    await addContactTags(id, [ACTIVE_PROJECT_TAG])
+      .then(() => (added += 1))
+      .catch((e) =>
+        log.warn("active-project.tag-failed", { error: String(e) }),
+      );
   }
   for (const id of tagged) {
     if (wanted.has(id)) continue;
-    await removeContactTags(id, [ACTIVE_PROJECT_TAG]).then(() => (removed += 1)).catch((e) => log.warn("active-project.untag-failed", { error: String(e) }));
+    await removeContactTags(id, [ACTIVE_PROJECT_TAG])
+      .then(() => (removed += 1))
+      .catch((e) =>
+        log.warn("active-project.untag-failed", { error: String(e) }),
+      );
   }
-  if (added || removed) log.info("active-project.synced", { added, removed, active: wanted.size });
+  if (added || removed)
+    log.info("active-project.synced", { added, removed, active: wanted.size });
   return { added, removed, active: wanted.size };
 }

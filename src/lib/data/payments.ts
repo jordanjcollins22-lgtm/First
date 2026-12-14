@@ -92,7 +92,10 @@ export interface PaymentsData {
 }
 
 function sum(values: (number | null | undefined)[]): number {
-  return Math.round(values.reduce<number>((total, v) => total + (v ?? 0), 0) * 100) / 100;
+  return (
+    Math.round(values.reduce<number>((total, v) => total + (v ?? 0), 0) * 100) /
+    100
+  );
 }
 
 /**
@@ -123,7 +126,9 @@ export async function getPaymentsData(): Promise<PaymentsData> {
       .order("created_at", { ascending: false }),
     supabase
       .from("invoices")
-      .select("id, job_id, amount, status, sent_at, paid_at, hosted_invoice_url, jobs(property_id, properties(address, customers(name)))")
+      .select(
+        "id, job_id, amount, status, sent_at, paid_at, hosted_invoice_url, jobs(property_id, properties(address, customers(name)))",
+      )
       .order("created_at", { ascending: false }),
     supabase
       .from("ledger_entries")
@@ -155,7 +160,9 @@ export async function getPaymentsData(): Promise<PaymentsData> {
   const namesById = new Map(team.map((p) => [p.id, p.full_name || p.email]));
   const payTypesById = new Map(team.map((p) => [p.id, p.pay_type]));
 
-  const internal: TeamPaymentWithPerson[] = ((paymentsResult.data ?? []) as unknown as TeamPayment[]).map((p) => ({
+  const internal: TeamPaymentWithPerson[] = (
+    (paymentsResult.data ?? []) as unknown as TeamPayment[]
+  ).map((p) => ({
     ...p,
     personName: namesById.get(p.profile_id) ?? "Someone",
     payType: payTypesById.get(p.profile_id) ?? "hourly",
@@ -170,7 +177,12 @@ export async function getPaymentsData(): Promise<PaymentsData> {
       sent_at: string | null;
       paid_at: string | null;
       hosted_invoice_url: string | null;
-      jobs: { properties: { address: string; customers: { name: string } | null } | null } | null;
+      jobs: {
+        properties: {
+          address: string;
+          customers: { name: string } | null;
+        } | null;
+      } | null;
     }[]
   ).map((inv) => ({
     id: inv.id,
@@ -198,14 +210,30 @@ export async function getPaymentsData(): Promise<PaymentsData> {
   const ledgerTotals = totalLedger(ledger);
 
   const jobOptions = (
-    (jobsResult.data ?? []) as unknown as { id: string; name: string; properties: { address: string } | null }[]
-  ).map((j) => ({ id: j.id, label: j.properties?.address ? `${j.name}, ${j.properties.address}` : j.name }));
+    (jobsResult.data ?? []) as unknown as {
+      id: string;
+      name: string;
+      properties: { address: string } | null;
+    }[]
+  ).map((j) => ({
+    id: j.id,
+    label: j.properties?.address
+      ? `${j.name}, ${j.properties.address}`
+      : j.name,
+  }));
 
-  const collected = sum(external.filter((e) => e.status === "paid").map((e) => e.amount));
-  const outstanding = sum(external.filter((e) => e.status === "open").map((e) => e.amount));
-  const paidOut = sum(internal.filter((p) => p.status === "paid").map((p) => Number(p.amount)));
-  const owedToTeam = sum(internal.filter((p) => p.status === "pending").map((p) => Number(p.amount)));
-
+  const collected = sum(
+    external.filter((e) => e.status === "paid").map((e) => e.amount),
+  );
+  const outstanding = sum(
+    external.filter((e) => e.status === "open").map((e) => e.amount),
+  );
+  const paidOut = sum(
+    internal.filter((p) => p.status === "paid").map((p) => Number(p.amount)),
+  );
+  const owedToTeam = sum(
+    internal.filter((p) => p.status === "pending").map((p) => Number(p.amount)),
+  );
 
   return {
     internal,
@@ -226,7 +254,12 @@ export async function getPaymentsData(): Promise<PaymentsData> {
       ledgerOut: ledgerTotals.out,
       net:
         Math.round(
-          (collected + ledgerTotals.in - paidOut - ledgerTotals.out - overhead.monthly) * 100
+          (collected +
+            ledgerTotals.in -
+            paidOut -
+            ledgerTotals.out -
+            overhead.monthly) *
+            100,
         ) / 100,
     },
     team,
@@ -243,10 +276,12 @@ export async function getPaymentsData(): Promise<PaymentsData> {
  * else's thank-you.
  */
 async function safeTips(
-  supabase: Awaited<ReturnType<typeof createClient>>
+  supabase: Awaited<ReturnType<typeof createClient>>,
 ): Promise<TipTotals> {
   try {
-    const { data } = await supabase.from("job_tips").select("status, amount_cents, paid_at");
+    const { data } = await supabase
+      .from("job_tips")
+      .select("status, amount_cents, paid_at");
     const rows: TipRecord[] = (data ?? []).map((row) => ({
       status: row.status as TipRecord["status"],
       amountCents: row.amount_cents,
@@ -266,13 +301,13 @@ async function safeTips(
  * because the alternative is showing nothing, which is the less useful lie.
  */
 async function safeQuotes(
-  supabase: Awaited<ReturnType<typeof createClient>>
+  supabase: Awaited<ReturnType<typeof createClient>>,
 ): Promise<QuotedShape> {
   try {
     const { data } = await supabase.from("job_proposals").select("total_cost");
     return quotedShape(
       (data ?? []).map((row) => Number(row.total_cost) || 0),
-      DEFAULT_ACCOUNT_MANAGER_PCT
+      DEFAULT_ACCOUNT_MANAGER_PCT,
     );
   } catch {
     return quotedShape([], DEFAULT_ACCOUNT_MANAGER_PCT);

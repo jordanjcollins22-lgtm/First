@@ -19,7 +19,9 @@ const PATH = "merch-approvals/decisions.json";
 
 export async function readDesignDecisions(): Promise<DesignDecisions> {
   if (!isSupabaseAdminConfigured) return {};
-  const { data } = await createAdminClient().storage.from(BUCKET).download(PATH);
+  const { data } = await createAdminClient()
+    .storage.from(BUCKET)
+    .download(PATH);
   if (!data) return {};
   try {
     return JSON.parse(await data.text()) as DesignDecisions;
@@ -28,9 +30,15 @@ export async function readDesignDecisions(): Promise<DesignDecisions> {
   }
 }
 
-export async function writeDesignDecisions(all: DesignDecisions): Promise<boolean> {
+export async function writeDesignDecisions(
+  all: DesignDecisions,
+): Promise<boolean> {
   if (!isSupabaseAdminConfigured) return false;
-  const body = new Blob([JSON.stringify(all, null, 2)], { type: "application/json" });
-  const { error } = await createAdminClient().storage.from(BUCKET).upload(PATH, body, { upsert: true, contentType: "application/json" });
+  const body = new Blob([JSON.stringify(all, null, 2)], {
+    type: "application/json",
+  });
+  const { error } = await createAdminClient()
+    .storage.from(BUCKET)
+    .upload(PATH, body, { upsert: true, contentType: "application/json" });
   return !error;
 }

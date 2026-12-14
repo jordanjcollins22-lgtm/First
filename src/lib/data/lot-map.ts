@@ -1,5 +1,16 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { centroidOf, parseParcel, pickFootprint, pickFront, pointInRing, ringsOf, roadLines, streetOf, type LngLat, type LotData } from "@/lib/lot-map";
+import {
+  centroidOf,
+  parseParcel,
+  pickFootprint,
+  pickFront,
+  pointInRing,
+  ringsOf,
+  roadLines,
+  streetOf,
+  type LngLat,
+  type LotData,
+} from "@/lib/lot-map";
 import { ringSqft, yardAround } from "@/lib/yard-shape";
 
 /**
@@ -16,7 +27,13 @@ const IMPERVIOUS = `${COUNTY}/Hosted/Impervious_2025/FeatureServer/0/query`;
 /** Asked again after this when the county had nothing, not on every open. */
 const RETRY_EMPTY_MS = 24 * 60 * 60 * 1000;
 
-async function countyQuery(layer: string, geometry: string, geometryType: "esriGeometryPoint" | "esriGeometryEnvelope", fields = "*", where?: string): Promise<unknown> {
+async function countyQuery(
+  layer: string,
+  geometry: string,
+  geometryType: "esriGeometryPoint" | "esriGeometryEnvelope",
+  fields = "*",
+  where?: string,
+): Promise<unknown> {
   const url = new URL(layer);
   url.searchParams.set("f", "json");
   if (where) url.searchParams.set("where", where);
@@ -27,8 +44,12 @@ async function countyQuery(layer: string, geometry: string, geometryType: "esriG
   url.searchParams.set("spatialRel", "esriSpatialRelIntersects");
   url.searchParams.set("outFields", fields);
   url.searchParams.set("returnGeometry", "true");
-  const response = await fetch(url, { signal: AbortSignal.timeout(6000), cache: "no-store" });
-  if (!response.ok) throw new Error(`County map service answered ${response.status}`);
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(6000),
+    cache: "no-store",
+  });
+  if (!response.ok)
+    throw new Error(`County map service answered ${response.status}`);
   return response.json();
 }
 
@@ -38,7 +59,12 @@ function envelope(ring: LngLat[], padMetres: number): string {
   const dLat = padMetres / 110574;
   const lngs = ring.map((p) => p[0]);
   const lats = ring.map((p) => p[1]);
-  return [Math.min(...lngs) - dLng, Math.min(...lats) - dLat, Math.max(...lngs) + dLng, Math.max(...lats) + dLat].join(",");
+  return [
+    Math.min(...lngs) - dLng,
+    Math.min(...lats) - dLat,
+    Math.max(...lngs) + dLng,
+    Math.max(...lats) + dLat,
+  ].join(",");
 }
 
 /** A box this many metres round a point, for the county's envelope queries. */
@@ -52,17 +78,45 @@ function boxAround([lng, lat]: LngLat, padMetres: number): string {
 export const LOT_VERSION = 6;
 
 /** Everything the lot picture needs, straight from the county. Null when the address is not on a Harford parcel. */
-export async function fetchLotFromCounty(lat: number, lng: number, address: string): Promise<LotData | null> {
-  const parcel = parseParcel(await countyQuery(PARCELS, `${lng},${lat}`, "esriGeometryPoint", "Shape_Acre,ST_SQ_FT,P_ST_NO,LANDUSE"));
+export async function fetchLotFromCounty(
+  lat: number,
+  lng: number,
+  address: string,
+): Promise<LotData | null> {
+  const parcel = parseParcel(
+    await countyQuery(
+      PARCELS,
+      `${lng},${lat}`,
+      "esriGeometryPoint",
+      "Shape_Acre,ST_SQ_FT,P_ST_NO,LANDUSE",
+    ),
+  );
   if (!parcel) return null;
   const pin: LngLat = [lng, lat];
   const [footprints, nearby, roads] = await Promise.all([
-    countyQuery(FOOTPRINTS, envelope(parcel.ring, 5), "esriGeometryEnvelope", "OBJECTID").catch(() => null),
-    countyQuery(FOOTPRINTS, boxAround(pin, YARD_SEARCH_M), "esriGeometryEnvelope", "OBJECTID").catch(() => null),
-    countyQuery(CENTERLINES, envelope(parcel.ring, 200), "esriGeometryEnvelope", "NAME,STREETNAME,FR_ADD_L,TO_ADD_L,FR_ADD_R,TO_ADD_R").catch(() => null),
+    countyQuery(
+      FOOTPRINTS,
+      envelope(parcel.ring, 5),
+      "esriGeometryEnvelope",
+      "OBJECTID",
+    ).catch(() => null),
+    countyQuery(
+      FOOTPRINTS,
+      boxAround(pin, YARD_SEARCH_M),
+      "esriGeometryEnvelope",
+      "OBJECTID",
+    ).catch(() => null),
+    countyQuery(
+      CENTERLINES,
+      envelope(parcel.ring, 200),
+      "esriGeometryEnvelope",
+      "NAME,STREETNAME,FR_ADD_L,TO_ADD_L,FR_ADD_R,TO_ADD_R",
+    ).catch(() => null),
   ]);
   const near = nearbyBuildings(nearby);
-  let footprint = footprints ? pickFootprint(footprints, pin, parcel.ring) : null;
+  let footprint = footprints
+    ? pickFootprint(footprints, pin, parcel.ring)
+    : null;
 
   // Where the county has no line round this home's yard, draw one.
   let ring = parcel.ring;
@@ -74,11 +128,19 @@ export async function fetchLotFromCounty(lat: number, lng: number, address: stri
   if (kind === "house-only") {
     // The county's lot is this home exactly, so it is the home. Its
     // neighbours are the other homes' lots; the yard is on the common land.
-    const parcels = await countyQuery(PARCELS, boxAround(pin, YARD_SEARCH_M), "esriGeometryEnvelope", "P_ST_NO").catch(() => null);
+    const parcels = await countyQuery(
+      PARCELS,
+      boxAround(pin, YARD_SEARCH_M),
+      "esriGeometryEnvelope",
+      "P_ST_NO",
+    ).catch(() => null);
     const all = parcels ? ringsOf(parcels) : [];
     const middle = centroidOf(parcel.ring);
-    const isHome = (p: { attributes: Record<string, unknown> }) => typeof p.attributes.P_ST_NO === "number" && p.attributes.P_ST_NO > 0;
-    const homes = all.filter((p) => isHome(p) && !pointInRing(middle, p.ring)).map((p) => p.ring);
+    const isHome = (p: { attributes: Record<string, unknown> }) =>
+      typeof p.attributes.P_ST_NO === "number" && p.attributes.P_ST_NO > 0;
+    const homes = all
+      .filter((p) => isHome(p) && !pointInRing(middle, p.ring))
+      .map((p) => p.ring);
     const common = all.filter((p) => !isHome(p)).flatMap((p) => p.parts);
     const sidewalks = await sidewalksAround(pin);
     if (sidewalks == null) roughYard = true;
@@ -89,7 +151,9 @@ export async function fetchLotFromCounty(lat: number, lng: number, address: stri
       // Buildings that aren't this home's row: the row itself is covered by the other homes' lots.
       neighbours: [...homes, ...near.filter((r) => !pointInRing(middle, r))],
       allowed: [parcel.ring, ...common],
-      front: roads ? pickFront(roads, middle, streetOf(address))?.point ?? null : null,
+      front: roads
+        ? (pickFront(roads, middle, streetOf(address))?.point ?? null)
+        : null,
       streets: roadLines(roads),
       parcels: all.flatMap((p) => p.parts),
       pavement: sidewalks,
@@ -111,7 +175,10 @@ export async function fetchLotFromCounty(lat: number, lng: number, address: stri
         home: building,
         neighbours: near.filter((r) => r !== building),
         allowed: [parcel.ring],
-        front: roads ? pickFront(roads, centroidOf(building), streetOf(address))?.point ?? null : null,
+        front: roads
+          ? (pickFront(roads, centroidOf(building), streetOf(address))?.point ??
+            null)
+          : null,
         streets: roadLines(roads),
         pavement: sidewalks,
       });
@@ -140,8 +207,15 @@ export async function fetchLotFromCounty(lat: number, lng: number, address: stri
 
 /** The sidewalks round the pin, as the county drew them: a yard stops at them. Null when the county doesn't answer. */
 async function sidewalksAround(pin: LngLat): Promise<LngLat[][] | null> {
-  const body = await countyQuery(IMPERVIOUS, boxAround(pin, YARD_SEARCH_M), "esriGeometryEnvelope", "description", "description = 'SIDEWALK'").catch(() => null);
-  if (!body || !Array.isArray((body as { features?: unknown }).features)) return null;
+  const body = await countyQuery(
+    IMPERVIOUS,
+    boxAround(pin, YARD_SEARCH_M),
+    "esriGeometryEnvelope",
+    "description",
+    "description = 'SIDEWALK'",
+  ).catch(() => null);
+  if (!body || !Array.isArray((body as { features?: unknown }).features))
+    return null;
   return ringsOf(body).flatMap((f) => f.parts);
 }
 
@@ -150,15 +224,20 @@ const YARD_SEARCH_M = 45;
 
 /** Buildings big enough to be homes: sheds and garages left out. */
 function nearbyBuildings(body: unknown): LngLat[][] {
-  return ringsOf(body).map((f) => f.ring).filter((r) => ringSqft(r) >= 400);
+  return ringsOf(body)
+    .map((f) => f.ring)
+    .filter((r) => ringSqft(r) >= 400);
 }
 
 function nearestBuilding(buildings: LngLat[][], pin: LngLat): LngLat[] | null {
   const under = buildings.find((r) => pointInRing(pin, r));
   if (under) return under;
   const kx = Math.cos((pin[1] * Math.PI) / 180) * 111320;
-  const metres = (p: LngLat) => Math.hypot((p[0] - pin[0]) * kx, (p[1] - pin[1]) * 110574);
-  const sorted = [...buildings].sort((a, b) => metres(centroidOf(a)) - metres(centroidOf(b)));
+  const metres = (p: LngLat) =>
+    Math.hypot((p[0] - pin[0]) * kx, (p[1] - pin[1]) * 110574);
+  const sorted = [...buildings].sort(
+    (a, b) => metres(centroidOf(a)) - metres(centroidOf(b)),
+  );
   return sorted[0] && metres(centroidOf(sorted[0])) < 30 ? sorted[0] : null;
 }
 
@@ -170,13 +249,21 @@ function nearestBuilding(buildings: LngLat[][], pin: LngLat): LngLat[] | null {
  *    on one lot, with no street number of its own, or apartments).
  */
 export function yardKind(
-  parcel: { lotSqft: number | null; streetNumber: number | null; landUse: string | null; ring: LngLat[] },
+  parcel: {
+    lotSqft: number | null;
+    streetNumber: number | null;
+    landUse: string | null;
+    ring: LngLat[];
+  },
   footprint: LngLat[] | null,
-  near: LngLat[][]
+  near: LngLat[][],
 ): "house-only" | "shared" | null {
   const lot = parcel.lotSqft ?? ringSqft(parcel.ring);
-  if (lot < 3000 || (footprint && lot < ringSqft(footprint) * 1.6)) return "house-only";
-  const homesOnLot = near.filter((r) => pointInRing(centroidOf(r), parcel.ring)).length;
+  if (lot < 3000 || (footprint && lot < ringSqft(footprint) * 1.6))
+    return "house-only";
+  const homesOnLot = near.filter((r) =>
+    pointInRing(centroidOf(r), parcel.ring),
+  ).length;
   const community = parcel.streetNumber === 0 || parcel.landUse === "M";
   if (community && homesOnLot >= 2) return "shared";
   return null;
@@ -186,7 +273,9 @@ export function yardKind(
  * The lot for a property, from the county the first time and from our own
  * copy after. Never throws: a form with no picture still works.
  */
-export async function lotForProperty(propertyId: string): Promise<LotData | null> {
+export async function lotForProperty(
+  propertyId: string,
+): Promise<LotData | null> {
   try {
     const admin = createAdminClient();
     const { data: property } = await admin
@@ -198,13 +287,26 @@ export async function lotForProperty(propertyId: string): Promise<LotData | null
     const stored = property.parcel as unknown as LotData | null;
     // Kept unless it was worked out the old way: then asked again, and kept if the county is down.
     if (stored && stored.v === LOT_VERSION) return stored;
-    if (!stored && property.parcel_fetched_at && Date.now() - new Date(property.parcel_fetched_at).getTime() < RETRY_EMPTY_MS) return null;
+    if (
+      !stored &&
+      property.parcel_fetched_at &&
+      Date.now() - new Date(property.parcel_fetched_at).getTime() <
+        RETRY_EMPTY_MS
+    )
+      return null;
 
-    const lot = await fetchLotFromCounty(property.lat, property.lng, property.address ?? "").catch(() => null);
+    const lot = await fetchLotFromCounty(
+      property.lat,
+      property.lng,
+      property.address ?? "",
+    ).catch(() => null);
     if (!lot && stored) return stored;
     await admin
       .from("properties")
-      .update({ parcel: (lot ?? null) as never, parcel_fetched_at: new Date().toISOString() })
+      .update({
+        parcel: (lot ?? null) as never,
+        parcel_fetched_at: new Date().toISOString(),
+      })
       .eq("id", propertyId);
     return lot;
   } catch (err) {

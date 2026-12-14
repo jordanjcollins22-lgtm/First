@@ -31,7 +31,9 @@ export interface PublicFlyerRun {
  * bookings. Null when the business has not opened a run, which the page says
  * plainly rather than showing an empty form nobody can buy from.
  */
-export async function openFlyerRun(orgSlug: string): Promise<PublicFlyerRun | null> {
+export async function openFlyerRun(
+  orgSlug: string,
+): Promise<PublicFlyerRun | null> {
   const admin = createAdminClient();
 
   const { data: org } = await admin
@@ -67,11 +69,15 @@ export async function openFlyerRun(orgSlug: string): Promise<PublicFlyerRun | nu
     .eq("organization_id", org.id);
 
   const sheetAds: SheetAdRow[] = [];
-  for (const spot of ((spots ?? []) as { slot: number; image_path: string | null }[])) {
+  for (const spot of (spots ?? []) as {
+    slot: number;
+    image_path: string | null;
+  }[]) {
     if (!spot.image_path) continue;
     sheetAds.push({
       slot: spot.slot,
-      imageUrl: admin.storage.from("flyer-ads").getPublicUrl(spot.image_path).data.publicUrl,
+      imageUrl: admin.storage.from("flyer-ads").getPublicUrl(spot.image_path)
+        .data.publicUrl,
     });
   }
 

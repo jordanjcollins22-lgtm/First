@@ -1,7 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
-import { readAddons, standardAreas, type AddonArea, type ProposalAddon } from "@/lib/proposal-addons";
+import {
+  readAddons,
+  standardAreas,
+  type AddonArea,
+  type ProposalAddon,
+} from "@/lib/proposal-addons";
 import { freeSaltingOwed, readSameDay } from "@/lib/same-day-offer";
 
 /**
@@ -40,10 +45,31 @@ export interface FileJob {
   startDate: string | null;
   endDate: string | null;
   completedAt: string | null;
-  proposal: { token: string; status: string; total: number; sentAt: string | null; respondedAt: string | null; addons: ProposalAddon[]; freeSalting?: FreeSaltingState } | null;
+  proposal: {
+    token: string;
+    status: string;
+    total: number;
+    sentAt: string | null;
+    respondedAt: string | null;
+    addons: ProposalAddon[];
+    freeSalting?: FreeSaltingState;
+  } | null;
   /** The free-estimate map's link for this job, and what it priced. */
-  estimate: { token: string | null; total: number | null; deposit: number | null; paidAt: string | null; choice: string | null } | null;
-  invoices: { id: string; amount: number; status: string; sentAt: string | null; paidAt: string | null; url: string | null }[];
+  estimate: {
+    token: string | null;
+    total: number | null;
+    deposit: number | null;
+    paidAt: string | null;
+    choice: string | null;
+  } | null;
+  invoices: {
+    id: string;
+    amount: number;
+    status: string;
+    sentAt: string | null;
+    paidAt: string | null;
+    url: string | null;
+  }[];
   messages: FileMessage[];
 }
 
@@ -60,7 +86,9 @@ export interface ClientFile {
 }
 
 /** The areas and prices last saved for Christmas lights on any recent proposal. */
-async function loadLightStandard(sb: SupabaseClient): Promise<AddonArea[] | null> {
+async function loadLightStandard(
+  sb: SupabaseClient,
+): Promise<AddonArea[] | null> {
   // Untyped: the generated types can't follow a json path select.
   const { data } = await sb
     .from("job_proposals")
@@ -68,7 +96,9 @@ async function loadLightStandard(sb: SupabaseClient): Promise<AddonArea[] | null
     .not("options->addons", "is", null)
     .order("created_at", { ascending: false })
     .limit(300);
-  return standardAreas(((data ?? []) as Row[]).map((r) => ({ addons: r.addons })));
+  return standardAreas(
+    ((data ?? []) as Row[]).map((r) => ({ addons: r.addons })),
+  );
 }
 
 type Row = Record<string, unknown>;
@@ -77,24 +107,40 @@ const num = (v: unknown) => Number(v) || 0;
 
 /** "12 Main St, Bel Air, MD 21014" → "Bel Air". */
 export function townOf(address: string): string {
-  const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
-  return parts.length >= 3 ? parts[parts.length - 2] : parts[1] ?? "";
+  const parts = address
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length >= 3 ? parts[parts.length - 2] : (parts[1] ?? "");
 }
 
-export async function loadClientFile(customerId: string): Promise<ClientFile | null> {
+export async function loadClientFile(
+  customerId: string,
+): Promise<ClientFile | null> {
   const sb = await createClient();
-  const { data: customer } = await sb.from("customers").select("id,name,phone,email,do_not_contact").eq("id", customerId).maybeSingle();
+  const { data: customer } = await sb
+    .from("customers")
+    .select("id,name,phone,email,do_not_contact")
+    .eq("id", customerId)
+    .maybeSingle();
   if (!customer) return null;
   const c = customer as Row;
 
-  const { data: props } = await sb.from("properties").select("id,address").eq("customer_id", customerId);
-  const addressOf = new Map(((props ?? []) as Row[]).map((p) => [str(p.id), str(p.address)]));
+  const { data: props } = await sb
+    .from("properties")
+    .select("id,address")
+    .eq("customer_id", customerId);
+  const addressOf = new Map(
+    ((props ?? []) as Row[]).map((p) => [str(p.id), str(p.address)]),
+  );
   const propertyIds = [...addressOf.keys()];
 
   const { data: jobRows } = propertyIds.length
     ? await sb
         .from("jobs")
-        .select("id,name,status,property_id,evaluation_date,evaluation_status,project_start_date,project_end_date,completed_at,created_at")
+        .select(
+          "id,name,status,property_id,evaluation_date,evaluation_status,project_start_date,project_end_date,completed_at,created_at",
+        )
         .in("property_id", propertyIds)
         .order("created_at", { ascending: false })
     : { data: [] };
@@ -103,20 +149,49 @@ export async function loadClientFile(customerId: string): Promise<ClientFile | n
 
   const [proposals, invoices, messages, intakes, estimates] = jobIds.length
     ? await Promise.all([
-        sb.from("job_proposals").select("job_id,token,status,total_cost,discount_amount,sent_at,responded_at,paid_at,options").in("job_id", jobIds),
-        sb.from("invoices").select("id,job_id,amount,status,sent_at,paid_at,hosted_invoice_url,created_at").in("job_id", jobIds).order("created_at", { ascending: true }),
-        sb.from("job_messages").select("job_id,body,author_name,author_type,created_at").in("job_id", jobIds).order("created_at", { ascending: false }).limit(200),
-        sb.from("evaluation_intakes").select("job_id,token").in("job_id", jobIds),
-        sb.from("job_estimates").select("job_id,total_cents,deposit_cents,paid_at,choice").in("job_id", jobIds),
+        sb
+          .from("job_proposals")
+          .select(
+            "job_id,token,status,total_cost,discount_amount,sent_at,responded_at,paid_at,options",
+          )
+          .in("job_id", jobIds),
+        sb
+          .from("invoices")
+          .select(
+            "id,job_id,amount,status,sent_at,paid_at,hosted_invoice_url,created_at",
+          )
+          .in("job_id", jobIds)
+          .order("created_at", { ascending: true }),
+        sb
+          .from("job_messages")
+          .select("job_id,body,author_name,author_type,created_at")
+          .in("job_id", jobIds)
+          .order("created_at", { ascending: false })
+          .limit(200),
+        sb
+          .from("evaluation_intakes")
+          .select("job_id,token")
+          .in("job_id", jobIds),
+        sb
+          .from("job_estimates")
+          .select("job_id,total_cents,deposit_cents,paid_at,choice")
+          .in("job_id", jobIds),
       ])
     : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
-  const intakeBy = new Map(((intakes.data ?? []) as Row[]).map((r) => [str(r.job_id), str(r.token)]));
-  const estimateBy = new Map(((estimates.data ?? []) as Row[]).map((r) => [str(r.job_id), r]));
+  const intakeBy = new Map(
+    ((intakes.data ?? []) as Row[]).map((r) => [str(r.job_id), str(r.token)]),
+  );
+  const estimateBy = new Map(
+    ((estimates.data ?? []) as Row[]).map((r) => [str(r.job_id), r]),
+  );
 
-  const proposalBy = new Map(((proposals.data ?? []) as Row[]).map((p) => [str(p.job_id), p]));
-  const group = <T,>(rows: Row[], map: (r: Row) => T) => {
+  const proposalBy = new Map(
+    ((proposals.data ?? []) as Row[]).map((p) => [str(p.job_id), p]),
+  );
+  const group = <T>(rows: Row[], map: (r: Row) => T) => {
     const out = new Map<string, T[]>();
-    for (const r of rows) out.set(str(r.job_id), [...(out.get(str(r.job_id)) ?? []), map(r)]);
+    for (const r of rows)
+      out.set(str(r.job_id), [...(out.get(str(r.job_id)) ?? []), map(r)]);
     return out;
   };
   const invoicesBy = group((invoices.data ?? []) as Row[], (i) => ({
@@ -129,13 +204,16 @@ export async function loadClientFile(customerId: string): Promise<ClientFile | n
   }));
   const messagesBy = group((messages.data ?? []) as Row[], (m) => ({
     at: str(m.created_at),
-    who: str(m.author_name) || (m.author_type === "client" ? str(c.name) : "Us"),
+    who:
+      str(m.author_name) || (m.author_type === "client" ? str(c.name) : "Us"),
     fromClient: m.author_type === "client",
     body: str(m.body),
   }));
 
   const firstAddress = addressOf.values().next().value ?? "";
-  const lightStandard = await loadLightStandard(sb as unknown as SupabaseClient);
+  const lightStandard = await loadLightStandard(
+    sb as unknown as SupabaseClient,
+  );
   return {
     lightStandard,
     id: str(c.id),
@@ -189,8 +267,16 @@ export async function loadClientFile(customerId: string): Promise<ClientFile | n
 /** Which client a job belongs to. */
 export async function customerOfJob(jobId: string): Promise<string | null> {
   const sb = await createClient();
-  const { data } = await sb.from("jobs").select("property:properties!inner(customer_id)").eq("id", jobId).maybeSingle();
-  const prop = (data as { property?: { customer_id?: string } | { customer_id?: string }[] } | null)?.property;
+  const { data } = await sb
+    .from("jobs")
+    .select("property:properties!inner(customer_id)")
+    .eq("id", jobId)
+    .maybeSingle();
+  const prop = (
+    data as {
+      property?: { customer_id?: string } | { customer_id?: string }[];
+    } | null
+  )?.property;
   const row = Array.isArray(prop) ? prop[0] : prop;
   return row?.customer_id ?? null;
 }

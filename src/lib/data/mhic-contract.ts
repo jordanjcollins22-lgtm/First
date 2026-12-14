@@ -28,27 +28,61 @@ export interface MhicBlock {
 export async function mhicBlockForProposal(input: {
   organizationId: string;
   jobId: string;
-  snapshot: { serviceLabel?: string | null; lines?: { key: string }[] | null }[];
+  snapshot: {
+    serviceLabel?: string | null;
+    lines?: { key: string }[] | null;
+  }[];
   contractCents: number;
 }): Promise<MhicBlock | null> {
   try {
     if (!MHIC_ON_PROPOSALS) return null;
-    if (!isHomeImprovementScope(servicesOfSnapshot(input.snapshot))) return null;
+    if (!isHomeImprovementScope(servicesOfSnapshot(input.snapshot)))
+      return null;
     const admin = createAdminClient();
-    const [{ data: org }, { data: settings }, { data: job }] = await Promise.all([
-      admin.from("organizations").select("name, business_address").eq("id", input.organizationId).maybeSingle(),
-      (admin as unknown as SupabaseClient).from("sales_autopilot_settings").select("mhic_license").eq("organization_id", input.organizationId).maybeSingle(),
-      admin.from("jobs").select("evaluation_date, project_start_date, project_end_date, assigned_to").eq("id", input.jobId).maybeSingle(),
-    ]);
+    const [{ data: org }, { data: settings }, { data: job }] =
+      await Promise.all([
+        admin
+          .from("organizations")
+          .select("name, business_address")
+          .eq("id", input.organizationId)
+          .maybeSingle(),
+        (admin as unknown as SupabaseClient)
+          .from("sales_autopilot_settings")
+          .select("mhic_license")
+          .eq("organization_id", input.organizationId)
+          .maybeSingle(),
+        admin
+          .from("jobs")
+          .select(
+            "evaluation_date, project_start_date, project_end_date, assigned_to",
+          )
+          .eq("id", input.jobId)
+          .maybeSingle(),
+      ]);
     let salesperson: { name: string; license: string | null } | null = null;
     if (job?.assigned_to) {
-      const { data: person } = await admin.from("profiles").select("full_name, first_name").eq("id", job.assigned_to).maybeSingle();
+      const { data: person } = await admin
+        .from("profiles")
+        .select("full_name, first_name")
+        .eq("id", job.assigned_to)
+        .maybeSingle();
       const name = (person?.full_name ?? person?.first_name ?? "").trim();
       if (name) salesperson = { name, license: null };
     }
     const day = (iso: string | null | undefined) =>
-      iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" }) : null;
-    const license = ((settings as { mhic_license?: string | null } | null)?.mhic_license ?? "").trim() || null;
+      iso
+        ? new Date(iso).toLocaleDateString("en-US", {
+            month: "long",
+            day: "numeric",
+            year: "numeric",
+            timeZone: "America/New_York",
+          })
+        : null;
+    const license =
+      (
+        (settings as { mhic_license?: string | null } | null)?.mhic_license ??
+        ""
+      ).trim() || null;
     return {
       clauses: mhicContractClauses({
         businessName: org?.name ?? "",
@@ -73,5 +107,14 @@ export async function mhicBlockForProposal(input: {
  * the payment side, which caps what is taken at signing.
  */
 export function isHomeImprovementProposal(snapshot: unknown): boolean {
-  return isHomeImprovementScope(servicesOfSnapshot(Array.isArray(snapshot) ? (snapshot as { serviceLabel?: string | null; lines?: { key: string }[] | null }[]) : []));
+  return isHomeImprovementScope(
+    servicesOfSnapshot(
+      Array.isArray(snapshot)
+        ? (snapshot as {
+            serviceLabel?: string | null;
+            lines?: { key: string }[] | null;
+          }[])
+        : [],
+    ),
+  );
 }

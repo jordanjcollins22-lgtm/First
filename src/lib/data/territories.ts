@@ -18,7 +18,10 @@ export interface TerritoryRow extends Territory {
 
 const untyped = (c: unknown) => c as SupabaseClient;
 
-export async function loadTerritories(client: unknown, organizationId: string): Promise<{ territories: TerritoryRow[]; ready: boolean }> {
+export async function loadTerritories(
+  client: unknown,
+  organizationId: string,
+): Promise<{ territories: TerritoryRow[]; ready: boolean }> {
   const { data, error } = await untyped(client)
     .from("evaluator_territories")
     .select("id, evaluator_id, name, zips, areas, active, updated_at")
@@ -26,7 +29,17 @@ export async function loadTerritories(client: unknown, organizationId: string): 
   if (error) return { territories: [], ready: false };
   return {
     ready: true,
-    territories: ((data ?? []) as { id: string; evaluator_id: string; name: string | null; zips: string[] | null; areas: unknown; active: boolean; updated_at: string }[]).map((r) => ({
+    territories: (
+      (data ?? []) as {
+        id: string;
+        evaluator_id: string;
+        name: string | null;
+        zips: string[] | null;
+        areas: unknown;
+        active: boolean;
+        updated_at: string;
+      }[]
+    ).map((r) => ({
       id: r.id,
       evaluatorId: r.evaluator_id,
       name: r.name,

@@ -1,14 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
-import { groupPayouts, type PaidOut, type PayoutRequestRow, type PayoutStatus } from "@/lib/wallet";
+import {
+  groupPayouts,
+  type PaidOut,
+  type PayoutRequestRow,
+  type PayoutStatus,
+} from "@/lib/wallet";
 
 /** Payout requests from the wallet, newest first: one person's, or everyone's for the office. */
-export async function listPayoutRequests(filter: { profileId?: string } = {}): Promise<PayoutRequestRow[]> {
+export async function listPayoutRequests(
+  filter: { profileId?: string } = {},
+): Promise<PayoutRequestRow[]> {
   const supabase = (await createClient()) as unknown as SupabaseClient;
   let query = supabase
     .from("payout_requests")
-    .select("id, profile_id, amount, status, requested_at, decided_at, decision_note, sent_at, method, reference, person:profiles!payout_requests_profile_id_fkey(full_name, email)")
+    .select(
+      "id, profile_id, amount, status, requested_at, decided_at, decision_note, sent_at, method, reference, person:profiles!payout_requests_profile_id_fkey(full_name, email)",
+    )
     .order("requested_at", { ascending: false })
     .limit(100);
   if (filter.profileId) query = query.eq("profile_id", filter.profileId);
@@ -25,7 +34,10 @@ export async function listPayoutRequests(filter: { profileId?: string } = {}): P
     sent_at: string | null;
     method: string | null;
     reference: string | null;
-    person: { full_name: string | null; email: string | null } | { full_name: string | null; email: string | null }[] | null;
+    person:
+      | { full_name: string | null; email: string | null }
+      | { full_name: string | null; email: string | null }[]
+      | null;
   };
   return ((data ?? []) as Row[]).map((r) => {
     const person = Array.isArray(r.person) ? r.person[0] : r.person;
@@ -55,6 +67,13 @@ export async function myPaidOut(profileId: string): Promise<PaidOut[]> {
     .order("paid_at", { ascending: false })
     .limit(200);
   if (error) throw error;
-  const rows = ((data ?? []) as { amount: number; paid_at: string; reference: string | null; advance_repayment?: boolean | null }[]).filter((r) => !r.advance_repayment);
+  const rows = (
+    (data ?? []) as {
+      amount: number;
+      paid_at: string;
+      reference: string | null;
+      advance_repayment?: boolean | null;
+    }[]
+  ).filter((r) => !r.advance_repayment);
   return groupPayouts(rows);
 }
