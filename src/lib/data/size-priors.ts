@@ -1,6 +1,10 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { WorkZone } from "@/components/canvas/types";
-import { measuredZoneFrom, sizePriorsFrom, type MeasuredZone } from "@/lib/size-priors";
+import {
+  measuredZoneFrom,
+  sizePriorsFrom,
+  type MeasuredZone,
+} from "@/lib/size-priors";
 import type { SizePriors } from "@/lib/spot-sizing";
 
 /**
@@ -35,7 +39,9 @@ async function read(admin: Admin, organizationId: string): Promise<SizePriors> {
   try {
     const { data, error } = await admin
       .from("canvas_designs")
-      .select("zones, job:jobs!inner(status, property:properties!inner(customer:customers!inner(organization_id)))")
+      .select(
+        "zones, job:jobs!inner(status, property:properties!inner(customer:customers!inner(organization_id)))",
+      )
       .eq("job.property.customer.organization_id", organizationId)
       .neq("job.status", "cancelled")
       .order("updated_at", { ascending: false })
@@ -67,7 +73,10 @@ async function read(admin: Admin, organizationId: string): Promise<SizePriors> {
 const remembered = new WeakMap<Admin, Map<string, Promise<SizePriors>>>();
 
 /** Size priors for one organisation. Never throws; {} when there is nothing to go on. */
-export function sizePriorsFor(admin: Admin, organizationId: string): Promise<SizePriors> {
+export function sizePriorsFor(
+  admin: Admin,
+  organizationId: string,
+): Promise<SizePriors> {
   let byOrg = remembered.get(admin);
   if (!byOrg) {
     byOrg = new Map();

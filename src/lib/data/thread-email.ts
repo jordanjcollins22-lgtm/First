@@ -30,10 +30,15 @@ export async function threadSentEmail(
     subject: string;
     body: string;
     sentAt?: string;
-  }
+  },
 ): Promise<void> {
   try {
-    const jobId = await jobFor(admin, input.organizationId, input.jobId ?? null, input.customerId ?? null);
+    const jobId = await jobFor(
+      admin,
+      input.organizationId,
+      input.jobId ?? null,
+      input.customerId ?? null,
+    );
     if (!jobId) return;
     const { error } = await admin.from("job_messages").insert({
       job_id: jobId,
@@ -49,16 +54,26 @@ export async function threadSentEmail(
     });
     if (error) throw error;
   } catch (err) {
-    log.warn("email.thread_copy_failed", { jobId: input.jobId ?? null, error: err instanceof Error ? err.message : String(err) });
+    log.warn("email.thread_copy_failed", {
+      jobId: input.jobId ?? null,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 
 /** The job a message about this client belongs on: the one named, else their most recent. */
-export async function jobFor(admin: Admin, organizationId: string, jobId: string | null, customerId: string | null): Promise<string | null> {
+export async function jobFor(
+  admin: Admin,
+  organizationId: string,
+  jobId: string | null,
+  customerId: string | null,
+): Promise<string | null> {
   if (jobId) {
     const { data } = await admin
       .from("jobs")
-      .select("id, property:properties!inner(customer:customers!inner(organization_id))")
+      .select(
+        "id, property:properties!inner(customer:customers!inner(organization_id))",
+      )
       .eq("id", jobId)
       .eq("property.customer.organization_id", organizationId)
       .maybeSingle();

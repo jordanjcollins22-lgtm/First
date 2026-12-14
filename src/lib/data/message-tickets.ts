@@ -30,11 +30,18 @@ const COLUMNS =
   "id, contact_name, phone, email, customer_id, status, opened_at, last_message_at, last_channel, message_count, closed_at, closed_by_name, close_note";
 
 /** Open tickets (newest message first) and the ones closed in the last week, each with its messages. */
-export async function listTickets(organizationId: string): Promise<{ open: TicketRow[]; closed: TicketRow[] }> {
+export async function listTickets(
+  organizationId: string,
+): Promise<{ open: TicketRow[]; closed: TicketRow[] }> {
   const db = (await createClient()) as unknown as SupabaseClient;
   const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [{ data: open }, { data: closed }] = await Promise.all([
-    db.from("message_tickets").select(COLUMNS).eq("organization_id", organizationId).eq("status", "open").order("last_message_at", { ascending: false }),
+    db
+      .from("message_tickets")
+      .select(COLUMNS)
+      .eq("organization_id", organizationId)
+      .eq("status", "open")
+      .order("last_message_at", { ascending: false }),
     db
       .from("message_tickets")
       .select(COLUMNS)
@@ -44,7 +51,10 @@ export async function listTickets(organizationId: string): Promise<{ open: Ticke
       .order("closed_at", { ascending: false })
       .limit(30),
   ]);
-  const tickets = [...((open ?? []) as TicketRow[]), ...((closed ?? []) as TicketRow[])];
+  const tickets = [
+    ...((open ?? []) as TicketRow[]),
+    ...((closed ?? []) as TicketRow[]),
+  ];
   const ids = tickets.map((t) => t.id);
   const byTicket = new Map<string, TicketMessage[]>();
   if (ids.length) {
@@ -53,12 +63,20 @@ export async function listTickets(organizationId: string): Promise<{ open: Ticke
       .select("id, body, channel, received_at, ticket_id")
       .in("ticket_id", ids)
       .order("received_at", { ascending: true });
-    for (const m of (messages ?? []) as (TicketMessage & { ticket_id: string })[]) {
+    for (const m of (messages ?? []) as (TicketMessage & {
+      ticket_id: string;
+    })[]) {
       const list = byTicket.get(m.ticket_id) ?? [];
       list.push(m);
       byTicket.set(m.ticket_id, list);
     }
   }
-  const withMessages = (t: TicketRow) => ({ ...t, messages: byTicket.get(t.id) ?? [] });
-  return { open: ((open ?? []) as TicketRow[]).map(withMessages), closed: ((closed ?? []) as TicketRow[]).map(withMessages) };
+  const withMessages = (t: TicketRow) => ({
+    ...t,
+    messages: byTicket.get(t.id) ?? [],
+  });
+  return {
+    open: ((open ?? []) as TicketRow[]).map(withMessages),
+    closed: ((closed ?? []) as TicketRow[]).map(withMessages),
+  };
 }

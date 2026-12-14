@@ -1,8 +1,15 @@
 import { computeAvailableSlots } from "@/lib/booking-availability";
 import { firstBookableDate, minLeadMinutes } from "@/lib/booking-notice";
 import { getBusyBlocksAsAdmin } from "@/lib/data/busy";
-import { getBookingNotice, listAvailabilityData } from "@/lib/data/public-booking";
-import { rankSlots, recommendSlots, type RankedSlot } from "@/lib/booking-recommendation";
+import {
+  getBookingNotice,
+  listAvailabilityData,
+} from "@/lib/data/public-booking";
+import {
+  rankSlots,
+  recommendSlots,
+  type RankedSlot,
+} from "@/lib/booking-recommendation";
 
 export interface OfferedTime {
   date: string;
@@ -21,7 +28,12 @@ export interface BookingTimes {
 
 /** What crosses the wire: the time and the reason, never the distance or whose it is. */
 function offered(slot: RankedSlot): OfferedTime {
-  return { date: slot.date, time: slot.time, evaluatorIds: slot.evaluatorIds, says: slot.says };
+  return {
+    date: slot.date,
+    time: slot.time,
+    evaluatorIds: slot.evaluatorIds,
+    says: slot.says,
+  };
 }
 
 /**
@@ -32,7 +44,7 @@ function offered(slot: RankedSlot): OfferedTime {
 export async function bookingTimesFor(
   organizationId: string,
   evaluatorIds: string[],
-  where: { lat: number | null; lng: number | null }
+  where: { lat: number | null; lng: number | null },
 ): Promise<BookingTimes> {
   if (evaluatorIds.length === 0) return { recommended: [], all: [] };
   const [availability, busy, notice] = await Promise.all([
@@ -58,5 +70,8 @@ export async function bookingTimesFor(
   });
 
   const ranked = rankSlots(slots, where, availability.bookedPlaces);
-  return { recommended: recommendSlots(ranked).map(offered), all: ranked.map(offered) };
+  return {
+    recommended: recommendSlots(ranked).map(offered),
+    all: ranked.map(offered),
+  };
 }

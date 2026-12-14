@@ -1,5 +1,9 @@
 import { computeAvailableSlots } from "@/lib/booking-availability";
-import { describeNotice, firstBookableDate, minLeadMinutes } from "@/lib/booking-notice";
+import {
+  describeNotice,
+  firstBookableDate,
+  minLeadMinutes,
+} from "@/lib/booking-notice";
 import { getBusyBlocksAsAdmin } from "@/lib/data/busy";
 import {
   getBookingNotice,
@@ -20,7 +24,11 @@ import type { BookingOptions } from "@/app/book/booking-options";
  * person here. The public page fetches it through /book/options; the
  * owner's preview calls it directly, so both show the same thing.
  */
-export async function loadBookingOptions(params: { ref?: string; org?: string; rec?: string }): Promise<BookingOptions> {
+export async function loadBookingOptions(params: {
+  ref?: string;
+  org?: string;
+  rec?: string;
+}): Promise<BookingOptions> {
   const context = await resolveBookingContext(params);
   if (!context) return { status: "unknown-link" };
 
@@ -40,7 +48,9 @@ export async function loadBookingOptions(params: { ref?: string; org?: string; r
       return NO_PROOF;
     }),
     serviceForCode(params.rec).catch(() => null),
-    readPhotoQuotes(createAdminClient(), context.organizationId).catch(() => null),
+    readPhotoQuotes(createAdminClient(), context.organizationId).catch(
+      () => null,
+    ),
   ]);
   // Handled here too, so a page that closes early never leaves it unhandled.
   rest.catch(() => {});
@@ -51,7 +61,8 @@ export async function loadBookingOptions(params: { ref?: string; org?: string; r
 
   if (evaluatorIds.length === 0) return { status: "closed" };
 
-  const [[services, busy, notice, proof, service, photoQuotes], availability] = await Promise.all([rest, listAvailabilityData(evaluatorIds)]);
+  const [[services, busy, notice, proof, service, photoQuotes], availability] =
+    await Promise.all([rest, listAvailabilityData(evaluatorIds)]);
 
   const now = new Date();
   const slots = computeAvailableSlots({
@@ -77,6 +88,7 @@ export async function loadBookingOptions(params: { ref?: string; org?: string; r
     noticeText: describeNotice(notice),
     proof,
     service,
-    photoQuoteLine: photoQuotes?.ready && photoQuotes.enabled ? photoQuotes.line : null,
+    photoQuoteLine:
+      photoQuotes?.ready && photoQuotes.enabled ? photoQuotes.line : null,
   };
 }

@@ -30,15 +30,29 @@ type Job = {
   evaluation_date: string | null;
   property: {
     address: string;
-    customer: { id: string; name: string | null; phone: string | null; email: string | null; ghl_contact_id: string | null; do_not_contact: boolean | null };
+    customer: {
+      id: string;
+      name: string | null;
+      phone: string | null;
+      email: string | null;
+      ghl_contact_id: string | null;
+      do_not_contact: boolean | null;
+    };
   };
 };
-type Est = { job_id: string; total_cents: number | null; deposit_cents: number | null; paid_at: string | null };
+type Est = {
+  job_id: string;
+  total_cents: number | null;
+  deposit_cents: number | null;
+  paid_at: string | null;
+};
 
 export async function runStalledLeadAlerts(now = new Date()): Promise<number> {
   if (isNight(now) || !env.ghlApiKey) return 0;
   const db = createAdminClient() as unknown as Db;
-  const since = new Date(now.getTime() - LOOK_BACK_HOURS * 3600_000).toISOString();
+  const since = new Date(
+    now.getTime() - LOOK_BACK_HOURS * 3600_000,
+  ).toISOString();
   const { data: events, error } = await db
     .from("funnel_events")
     .select("job_id, step, created_at")
@@ -49,24 +63,44 @@ export async function runStalledLeadAlerts(now = new Date()): Promise<number> {
     .limit(2000);
   if (error || !events?.length) return 0;
 
-  const byJob = new Map<string, { steps: string[]; last: string; hasLead: boolean }>();
-  for (const e of events as { job_id: string; step: string; created_at: string }[]) {
-    const j = byJob.get(e.job_id) ?? { steps: [], last: e.created_at, hasLead: false };
+  const byJob = new Map<
+    string,
+    { steps: string[]; last: string; hasLead: boolean }
+  >();
+  for (const e of events as {
+    job_id: string;
+    step: string;
+    created_at: string;
+  }[]) {
+    const j = byJob.get(e.job_id) ?? {
+      steps: [],
+      last: e.created_at,
+      hasLead: false,
+    };
     j.steps.push(e.step);
     j.last = e.created_at;
     if (e.step === "lead") j.hasLead = true;
     byJob.set(e.job_id, j);
   }
   const quietBefore = now.getTime() - QUIET_MINUTES * 60_000;
-  const candidates = [...byJob.entries()].filter(([, j]) => j.hasLead && Date.parse(j.last) < quietBefore).map(([id]) => id);
+  const candidates = [...byJob.entries()]
+    .filter(([, j]) => j.hasLead && Date.parse(j.last) < quietBefore)
+    .map(([id]) => id);
   if (!candidates.length) return 0;
 
   // Alerted once already: never again for the same job.
   const { data: watched } = await db
     .from("ghl_inbound_messages")
     .select("ghl_message_id")
-    .in("ghl_message_id", candidates.map((id) => `stalled:${id}`));
-  const done = new Set(((watched ?? []) as { ghl_message_id: string }[]).map((w) => w.ghl_message_id.slice("stalled:".length)));
+    .in(
+      "ghl_message_id",
+      candidates.map((id) => `stalled:${id}`),
+    );
+  const done = new Set(
+    ((watched ?? []) as { ghl_message_id: string }[]).map((w) =>
+      w.ghl_message_id.slice("stalled:".length),
+    ),
+  );
   const open = candidates.filter((id) => !done.has(id));
   if (!open.length) return 0;
 
@@ -74,17 +108,22 @@ export async function runStalledLeadAlerts(now = new Date()): Promise<number> {
     db
       .from("jobs")
       .select(
-        "id, is_test, cancelled_at, status, evaluation_date, property:properties!inner(address, customer:customers!inner(id, name, phone, email, ghl_contact_id, do_not_contact))"
+        "id, is_test, cancelled_at, status, evaluation_date, property:properties!inner(address, customer:customers!inner(id, name, phone, email, ghl_contact_id, do_not_contact))",
       )
       .in("id", open),
-    db.from("job_estimates").select("job_id, total_cents, deposit_cents, paid_at").in("job_id", open),
+    db
+      .from("job_estimates")
+      .select("job_id, total_cents, deposit_cents, paid_at")
+      .in("job_id", open),
   ]);
   const est = new Map(((estimates ?? []) as Est[]).map((e) => [e.job_id, e]));
-  const base = env.appUrl.replace(/\/$/, "") || "https://app.jslandscapingmd.com";
+  const base =
+    env.appUrl.replace(/\/$/, "") || "https://app.jslandscapingmd.com";
 
   let sent = 0;
   for (const job of (jobs ?? []) as unknown as Job[]) {
-    if (job.is_test || job.cancelled_at || job.status !== "estimating") continue;
+    if (job.is_test || job.cancelled_at || job.status !== "estimating")
+      continue;
     const c = job.property.customer;
     if (c.do_not_contact) continue;
     const e = est.get(job.id);
@@ -101,8 +140,18 @@ export async function runStalledLeadAlerts(now = new Date()): Promise<number> {
       let contactId = c.ghl_contact_id;
       if (!contactId && (c.phone || c.email)) {
         const [firstName, ...rest] = (c.name ?? "Lead").trim().split(/\s+/);
-        contactId = await upsertContact({ firstName: firstName || "Lead", lastName: rest.join(" "), email: c.email, phone: c.phone, address: job.property.address });
-        await db.from("customers").update({ ghl_contact_id: contactId }).eq("id", c.id).is("ghl_contact_id", null);
+        contactId = await upsertContact({
+          firstName: firstName || "Lead",
+          lastName: rest.join(" "),
+          email: c.email,
+          phone: c.phone,
+          address: job.property.address,
+        });
+        await db
+          .from("customers")
+          .update({ ghl_contact_id: contactId })
+          .eq("id", c.id)
+          .is("ghl_contact_id", null);
       }
       if (!contactId) continue;
       const name = c.name || "Someone";
@@ -120,13 +169,27 @@ export async function runStalledLeadAlerts(now = new Date()): Promise<number> {
         now,
       });
       if (!claimed) continue;
-      const n = await textStaff(stalledLeadText({ name, phone: c.phone, address: job.property.address, stage: stage.words, link: `${base}/clients/${c.id}` }));
+      const n = await textStaff(
+        stalledLeadText({
+          name,
+          phone: c.phone,
+          address: job.property.address,
+          stage: stage.words,
+          link: `${base}/clients/${c.id}`,
+        }),
+      );
       if (n > 0) {
         sent += 1;
-        await db.from("ghl_inbound_messages").update({ staff_texted_at: now.toISOString() }).eq("ghl_message_id", `stalled:${job.id}`);
+        await db
+          .from("ghl_inbound_messages")
+          .update({ staff_texted_at: now.toISOString() })
+          .eq("ghl_message_id", `stalled:${job.id}`);
       }
     } catch (err) {
-      log.warn("stalled-lead.failed", { jobId: job.id, error: err instanceof Error ? err.message : String(err) });
+      log.warn("stalled-lead.failed", {
+        jobId: job.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
   return sent;

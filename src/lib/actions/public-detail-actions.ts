@@ -7,6 +7,13 @@ import { stripeClient } from "@/lib/stripe-customer";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
 import {
+  DEMO_PARTNER,
+  demoCreate,
+  demoDelete,
+  demoUpdate,
+  isDemoSlug,
+} from "@/lib/data/detail-demo";
+import {
   partnerByKey,
   partnerQuote,
   detailQuoteBySlug,
@@ -56,6 +63,8 @@ export async function createDetailQuote(
   try {
     const partner = await partnerByKey(key);
     if (!partner) return { ok: false, message: "This link isn't active." };
+    if (partner.id === DEMO_PARTNER.id)
+      return { ok: true, id: await demoCreate() };
     const { data, error } = await createAdminClient()
       .from("detail_quotes")
       .insert({
@@ -187,6 +196,11 @@ export async function saveDetailQuote(
         };
     }
 
+    if (partner.id === DEMO_PARTNER.id) {
+      await demoUpdate(id, { ...q, status });
+      return { ok: true, slug: current.slug, status };
+    }
+
     const { error } = await createAdminClient()
       .from("detail_quotes")
       .update({
@@ -229,6 +243,10 @@ export async function deleteDetailQuote(
     if (!current) return { ok: false, message: "That quote wasn't found." };
     if (current.status === "paid")
       return { ok: false, message: "A paid quote can't be deleted." };
+    if (partner.id === DEMO_PARTNER.id) {
+      await demoDelete(id);
+      return { ok: true };
+    }
     await createAdminClient()
       .from("detail_quotes")
       .delete()
@@ -251,6 +269,12 @@ export async function startDetailCheckout(input: {
       return { ok: false, message: "This quote isn't active." };
     if (quote.status === "paid")
       return { ok: false, message: "This quote is already paid. Thank you!" };
+    if (isDemoSlug(quote.slug))
+      return {
+        ok: false,
+        message:
+          "Demo link: on a real quote this button opens the card form to pay.",
+      };
     if (!isStripeConfigured)
       return { ok: false, message: "Card payments aren't switched on yet." };
 

@@ -1,17 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { bookingPageKey, claimBooking, ghlKey, releaseClaim, settleClaim } from "@/lib/data/booking-claims";
+import {
+  bookingPageKey,
+  claimBooking,
+  ghlKey,
+  releaseClaim,
+  settleClaim,
+} from "@/lib/data/booking-claims";
 
 /** Just enough of the database for claims: one table, a primary key, and the filters the claims use. */
 function fakeAdmin() {
-  const rows = new Map<string, { key: string; job_id: string | null; created_at: string }>();
+  const rows = new Map<
+    string,
+    { key: string; job_id: string | null; created_at: string }
+  >();
   const query = (filters: [string, string, unknown][] = []) => {
     const match = (r: Record<string, unknown>) =>
-      filters.every(([op, col, v]) => (op === "eq" ? r[col] === v : op === "is" ? r[col] === v : true));
+      filters.every(([op, col, v]) =>
+        op === "eq" ? r[col] === v : op === "is" ? r[col] === v : true,
+      );
     const api = {
       eq: (col: string, v: unknown) => query([...filters, ["eq", col, v]]),
       is: (col: string, v: unknown) => query([...filters, ["is", col, v]]),
-      maybeSingle: async () => ({ data: [...rows.values()].find(match) ?? null }),
+      maybeSingle: async () => ({
+        data: [...rows.values()].find(match) ?? null,
+      }),
       select: () => api,
       _filters: filters,
       _match: match,
@@ -21,8 +34,13 @@ function fakeAdmin() {
   const admin = {
     from: () => ({
       insert: async (row: { key: string }) => {
-        if (rows.has(row.key)) return { error: { code: "23505", message: "duplicate key" } };
-        rows.set(row.key, { key: row.key, job_id: null, created_at: new Date().toISOString() });
+        if (rows.has(row.key))
+          return { error: { code: "23505", message: "duplicate key" } };
+        rows.set(row.key, {
+          key: row.key,
+          job_id: null,
+          created_at: new Date().toISOString(),
+        });
         return { error: null };
       },
       select: () => query(),
@@ -38,7 +56,8 @@ function fakeAdmin() {
             eq: (c: string, v: unknown) => run([...filters, ["eq", c, v]]),
             is: (c: string, v: unknown) => run([...filters, ["is", c, v]]),
             select: () => ({ maybeSingle: async () => ({ data: apply() }) }),
-            then: (resolve: (v: unknown) => void) => resolve({ data: apply(), error: null }),
+            then: (resolve: (v: unknown) => void) =>
+              resolve({ data: apply(), error: null }),
           };
           return chain;
         };
@@ -51,7 +70,9 @@ function fakeAdmin() {
             eq: (c: string, v: unknown) => run([...filters, ["eq", c, v]]),
             is: (c: string, v: unknown) => run([...filters, ["is", c, v]]),
             then: (resolve: (v: unknown) => void) => {
-              [...rows.values()].filter(q._match).forEach((r) => rows.delete(r.key));
+              [...rows.values()]
+                .filter(q._match)
+                .forEach((r) => rows.delete(r.key));
               resolve({ error: null });
             },
           };

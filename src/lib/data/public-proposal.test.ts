@@ -7,8 +7,11 @@ describe("needsServiceNames", () => {
     // on one of these would put a database id in front of a client.
     expect(
       needsServiceNames([
-        { zoneName: "Front", serviceLabel: "custom-488c16d9-2617-46ea-8635-cb7ce7bd8448" },
-      ])
+        {
+          zoneName: "Front",
+          serviceLabel: "custom-488c16d9-2617-46ea-8635-cb7ce7bd8448",
+        },
+      ]),
     ).toBe(true);
   });
 
@@ -16,8 +19,11 @@ describe("needsServiceNames", () => {
     expect(
       needsServiceNames([
         { zoneName: "Front", serviceLabel: "Mulching" },
-        { zoneName: "Back", serviceLabel: "custom-488c16d9-2617-46ea-8635-cb7ce7bd8448" },
-      ])
+        {
+          zoneName: "Back",
+          serviceLabel: "custom-488c16d9-2617-46ea-8635-cb7ce7bd8448",
+        },
+      ]),
     ).toBe(true);
   });
 
@@ -28,7 +34,7 @@ describe("needsServiceNames", () => {
       needsServiceNames([
         { zoneName: "Front", serviceLabel: "Mulching" },
         { zoneName: "Back", serviceLabel: "Lawn Renovation" },
-      ])
+      ]),
     ).toBe(false);
   });
 

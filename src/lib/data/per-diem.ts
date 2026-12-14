@@ -34,31 +34,39 @@ export interface PerDiemBoard {
   multiplier: number;
 }
 
-export const getPerDiem = cache(async function getPerDiem(): Promise<PerDiemBoard> {
-  const [organization, board] = await Promise.all([getCurrentOrganization(), getRecurringBoard()]);
+export const getPerDiem = cache(
+  async function getPerDiem(): Promise<PerDiemBoard> {
+    const [organization, board] = await Promise.all([
+      getCurrentOrganization(),
+      getRecurringBoard(),
+    ]);
 
-  const pattern: WorkingPattern = {
-    billableDaysPerMonth:
-      organization.billable_days_per_month ?? DEFAULT_PATTERN.billableDaysPerMonth,
-    hoursPerDay: Number(organization.crew_hours_per_day ?? DEFAULT_PATTERN.hoursPerDay),
-    crewSize: organization.crew_size ?? DEFAULT_PATTERN.crewSize,
-  };
+    const pattern: WorkingPattern = {
+      billableDaysPerMonth:
+        organization.billable_days_per_month ??
+        DEFAULT_PATTERN.billableDaysPerMonth,
+      hoursPerDay: Number(
+        organization.crew_hours_per_day ?? DEFAULT_PATTERN.hoursPerDay,
+      ),
+      crewSize: organization.crew_size ?? DEFAULT_PATTERN.crewSize,
+    };
 
-  return {
-    pattern,
-    perDiem: perDiemFrom(board.overhead.monthly, pattern),
-    lines: perDiemLines(
-      board.overhead.groups.map((group) => ({
-        label: GROUP_LABEL[group.group],
-        monthly: group.monthly,
-      })),
-      pattern
-    ),
-    basis: organization.overhead_basis === "percent" ? "percent" : "per_diem",
-    overheadPercent: organization.overhead_percent ?? 0,
-    multiplier: organization.price_multiplier ?? 1,
-  };
-});
+    return {
+      pattern,
+      perDiem: perDiemFrom(board.overhead.monthly, pattern),
+      lines: perDiemLines(
+        board.overhead.groups.map((group) => ({
+          label: GROUP_LABEL[group.group],
+          monthly: group.monthly,
+        })),
+        pattern,
+      ),
+      basis: organization.overhead_basis === "percent" ? "percent" : "per_diem",
+      overheadPercent: organization.overhead_percent ?? 0,
+      multiplier: organization.price_multiplier ?? 1,
+    };
+  },
+);
 
 /**
  * What a quote should charge per crew-hour, in cents. Null when it should use

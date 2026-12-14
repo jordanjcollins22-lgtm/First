@@ -1,8 +1,16 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { busyBlocks, type BusyBlock, type EvaluationBooking, type TimeOffBooking, type WorkVisitBooking } from "@/lib/busy";
+import {
+  busyBlocks,
+  type BusyBlock,
+  type EvaluationBooking,
+  type TimeOffBooking,
+  type WorkVisitBooking,
+} from "@/lib/busy";
 
-type Client = Awaited<ReturnType<typeof createClient>> | ReturnType<typeof createAdminClient>;
+type Client =
+  | Awaited<ReturnType<typeof createClient>>
+  | ReturnType<typeof createAdminClient>;
 
 async function safe<T>(query: PromiseLike<{ data: T[] | null }>): Promise<T[]> {
   try {
@@ -26,18 +34,33 @@ async function safe<T>(query: PromiseLike<{ data: T[] | null }>): Promise<T[]> {
  * a patio install since eight.
  */
 export async function loadBusyBlocks(client: Client): Promise<BusyBlock[]> {
-  const [evaluationRows, sessionRows, crewRows, jobRows, timeOffRows] = await Promise.all([
-    safe(
-      client
-        .from("jobs")
-        .select("id, assigned_to, evaluation_date, evaluation_end_date, evaluation_status, status, properties(address)")
-        .not("evaluation_date", "is", null)
-    ),
-    safe(client.from("job_work_sessions").select("id, job_id, starts_on, ends_on, status")),
-    safe(client.from("job_crew").select("job_id, profile_id")),
-    safe(client.from("jobs").select("id, assigned_to, status, properties(address)")),
-    safe(client.from("availability_days_off").select("profile_id, date, start_time, end_time")),
-  ]);
+  const [evaluationRows, sessionRows, crewRows, jobRows, timeOffRows] =
+    await Promise.all([
+      safe(
+        client
+          .from("jobs")
+          .select(
+            "id, assigned_to, evaluation_date, evaluation_end_date, evaluation_status, status, properties(address)",
+          )
+          .not("evaluation_date", "is", null),
+      ),
+      safe(
+        client
+          .from("job_work_sessions")
+          .select("id, job_id, starts_on, ends_on, status"),
+      ),
+      safe(client.from("job_crew").select("job_id, profile_id")),
+      safe(
+        client
+          .from("jobs")
+          .select("id, assigned_to, status, properties(address)"),
+      ),
+      safe(
+        client
+          .from("availability_days_off")
+          .select("profile_id, date, start_time, end_time"),
+      ),
+    ]);
 
   const evaluations: EvaluationBooking[] = (
     evaluationRows as unknown as {
@@ -59,23 +82,37 @@ export async function loadBusyBlocks(client: Client): Promise<BusyBlock[]> {
   }));
 
   const jobs = new Map(
-    (jobRows as unknown as { id: string; assigned_to: string | null; status: string; properties: { address: string } | null }[]).map(
-      (j) => [j.id, j]
-    )
+    (
+      jobRows as unknown as {
+        id: string;
+        assigned_to: string | null;
+        status: string;
+        properties: { address: string } | null;
+      }[]
+    ).map((j) => [j.id, j]),
   );
 
   // A visit blocks everybody on the job, not only whoever happens to be lead.
   // A patio crew of three is three people who cannot take an evaluation that
   // morning, and only counting the lead is how the other two got double-booked.
   const crewByJob = new Map<string, Set<string>>();
-  for (const row of crewRows as unknown as { job_id: string; profile_id: string }[]) {
+  for (const row of crewRows as unknown as {
+    job_id: string;
+    profile_id: string;
+  }[]) {
     const set = crewByJob.get(row.job_id) ?? new Set<string>();
     set.add(row.profile_id);
     crewByJob.set(row.job_id, set);
   }
 
   const visits: WorkVisitBooking[] = (
-    sessionRows as unknown as { id: string; job_id: string; starts_on: string; ends_on: string; status: string }[]
+    sessionRows as unknown as {
+      id: string;
+      job_id: string;
+      starts_on: string;
+      ends_on: string;
+      status: string;
+    }[]
   ).map((s) => {
     const job = jobs.get(s.job_id);
     // The crew on the day, not the person managing the job: a manager is
@@ -92,7 +129,12 @@ export async function loadBusyBlocks(client: Client): Promise<BusyBlock[]> {
   });
 
   const timeOff: TimeOffBooking[] = (
-    timeOffRows as unknown as { profile_id: string; date: string; start_time: string | null; end_time: string | null }[]
+    timeOffRows as unknown as {
+      profile_id: string;
+      date: string;
+      start_time: string | null;
+      end_time: string | null;
+    }[]
   ).map((d) => ({
     profileId: d.profile_id,
     date: d.date,

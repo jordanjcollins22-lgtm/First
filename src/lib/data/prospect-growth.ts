@@ -4,8 +4,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeAddress } from "@/lib/dedupe";
 import { searchPropertiesNear } from "@/lib/rentcast";
 import { isRentcastConfigured } from "@/lib/env";
-import { calibrateFromHistory, estimateTicket, TARGET_TICKET } from "@/lib/leads";
-import { planGrowth, type GrowthBudget, type SeedCandidate } from "@/lib/prospecting";
+import {
+  calibrateFromHistory,
+  estimateTicket,
+  TARGET_TICKET,
+} from "@/lib/leads";
+import {
+  planGrowth,
+  type GrowthBudget,
+  type SeedCandidate,
+} from "@/lib/prospecting";
 import type { Database } from "@/lib/supabase/database.types";
 
 /**
@@ -46,26 +54,41 @@ const EMPTY: GrowthReport = {
 export async function growProspects(
   supabase: Client,
   organizationId: string,
-  budget: GrowthBudget
+  budget: GrowthBudget,
 ): Promise<GrowthReport> {
   if (!isRentcastConfigured) {
-    return { ...EMPTY, note: "RentCast isn't configured, add RENTCAST_API_KEY and the list can grow itself." };
+    return {
+      ...EMPTY,
+      note: "RentCast isn't configured, add RENTCAST_API_KEY and the list can grow itself.",
+    };
   }
 
   // Seeds: finished and won work first, business locations as a fallback.
-  const [{ data: jobs }, { data: locations }, { data: proposals }] = await Promise.all([
-    supabase
-      .from("jobs")
-      .select("id, status, updated_at, project_end_date, property_id, properties(address, lat, lng)")
-      .in("status", ["completed", "approved", "in_progress"]),
-    supabase.from("business_locations").select("id, name, lat, lng"),
-    supabase.from("job_proposals").select("job_id, status, total_cost, discount_amount"),
-  ]);
+  const [{ data: jobs }, { data: locations }, { data: proposals }] =
+    await Promise.all([
+      supabase
+        .from("jobs")
+        .select(
+          "id, status, updated_at, project_end_date, property_id, properties(address, lat, lng)",
+        )
+        .in("status", ["completed", "approved", "in_progress"]),
+      supabase.from("business_locations").select("id, name, lat, lng"),
+      supabase
+        .from("job_proposals")
+        .select("job_id, status, total_cost, discount_amount"),
+    ]);
 
   const totalByJob = new Map(
-    ((proposals ?? []) as { job_id: string; status: string; total_cost: number | null; discount_amount: number | null }[])
+    (
+      (proposals ?? []) as {
+        job_id: string;
+        status: string;
+        total_cost: number | null;
+        discount_amount: number | null;
+      }[]
+    )
       .filter((p) => p.status === "accepted")
-      .map((p) => [p.job_id, agreedTotal(p)])
+      .map((p) => [p.job_id, agreedTotal(p)]),
   );
 
   const jobSeeds: SeedCandidate[] = (
@@ -86,20 +109,37 @@ export async function growProspects(
       date: j.project_end_date ?? j.updated_at,
     }));
 
-  const locationSeeds: SeedCandidate[] = ((locations ?? []) as { id: string; name: string; lat: number; lng: number }[]).map(
-    (l) => ({ id: l.id, lat: l.lat, lng: l.lng, label: l.name, wonValue: null, date: null })
-  );
+  const locationSeeds: SeedCandidate[] = (
+    (locations ?? []) as {
+      id: string;
+      name: string;
+      lat: number;
+      lng: number;
+    }[]
+  ).map((l) => ({
+    id: l.id,
+    lat: l.lat,
+    lng: l.lng,
+    label: l.name,
+    wonValue: null,
+    date: null,
+  }));
 
   const plan = planGrowth(jobSeeds, locationSeeds, TARGET_TICKET, budget);
   if (plan.seeds.length === 0) {
-    return { ...EMPTY, note: "Nothing to grow from yet, finish a job, or add a business location." };
+    return {
+      ...EMPTY,
+      note: "Nothing to grow from yet, finish a job, or add a business location.",
+    };
   }
 
   // Everything already known, so the same house is never added twice.
-  const [{ data: properties }, { data: existingProspects }] = await Promise.all([
-    supabase.from("properties").select("address"),
-    supabase.from("lead_prospects").select("address_key"),
-  ]);
+  const [{ data: properties }, { data: existingProspects }] = await Promise.all(
+    [
+      supabase.from("properties").select("address"),
+      supabase.from("lead_prospects").select("address_key"),
+    ],
+  );
 
   const known = new Set<string>();
   for (const p of properties ?? []) known.add(normalizeAddress(p.address));
@@ -113,7 +153,12 @@ export async function growProspects(
   const rows: Database["public"]["Tables"]["lead_prospects"]["Insert"][] = [];
 
   for (const seed of plan.seeds) {
-    const nearby = await searchPropertiesNear(seed.lat, seed.lng, plan.radiusMiles, plan.perSeed);
+    const nearby = await searchPropertiesNear(
+      seed.lat,
+      seed.lng,
+      plan.radiusMiles,
+      plan.perSeed,
+    );
     seedsWorked.push(seed.label);
     found += nearby.length;
 
@@ -161,17 +206,30 @@ export async function growProspects(
       added: 0,
       skippedExisting,
       skippedSmall,
-      note: found === 0 ? "The property service returned nothing for those areas." : null,
+      note:
+        found === 0
+          ? "The property service returned nothing for those areas."
+          : null,
     };
   }
 
   const { data: inserted, error } = await supabase
     .from("lead_prospects")
-    .upsert(rows, { onConflict: "organization_id,address_key", ignoreDuplicates: true })
+    .upsert(rows, {
+      onConflict: "organization_id,address_key",
+      ignoreDuplicates: true,
+    })
     .select("id");
 
   if (error) {
-    return { seedsWorked, found, added: 0, skippedExisting, skippedSmall, note: error.message };
+    return {
+      seedsWorked,
+      found,
+      added: 0,
+      skippedExisting,
+      skippedSmall,
+      note: error.message,
+    };
   }
 
   return {

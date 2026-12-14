@@ -9,8 +9,16 @@ import { saltPriceList, saltSettingsFrom, type SaltPriceRow } from "@/lib/salt";
  * Every column is read, not a list of them, so the page still loads before
  * the set-price columns exist; until then every row is worked out.
  */
-export async function loadSaltPrices(organizationId: string): Promise<SaltPriceRow[]> {
+export async function loadSaltPrices(
+  organizationId: string,
+): Promise<SaltPriceRow[]> {
   const sb = await createClient();
-  const { data } = await sb.from("organizations").select("*").eq("id", organizationId).maybeSingle();
-  return saltPriceList(saltSettingsFrom((data ?? null) as Record<string, unknown> | null));
+  const { data } = await sb
+    .from("organizations")
+    .select("*")
+    .eq("id", organizationId)
+    .maybeSingle();
+  return saltPriceList(
+    saltSettingsFrom((data ?? null) as Record<string, unknown> | null),
+  );
 }

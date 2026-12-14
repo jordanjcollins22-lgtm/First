@@ -1,4 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  DEMO_KEY,
+  DEMO_PARTNER,
+  demoQuotes,
+  isDemoSlug,
+} from "@/lib/data/detail-demo";
 import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import {
@@ -55,6 +61,7 @@ function toQuote(row: any, feeBps: number): DetailQuote {
 }
 
 export async function partnerByKey(key: string): Promise<DetailPartner | null> {
+  if (key === DEMO_KEY) return DEMO_PARTNER;
   if (!key || key.length < 8) return null;
   const { data } = await createAdminClient()
     .from("detail_partners")
@@ -69,6 +76,7 @@ export async function partnerByKey(key: string): Promise<DetailPartner | null> {
 export async function partnerQuotes(
   partner: DetailPartner,
 ): Promise<DetailQuote[]> {
+  if (partner.id === DEMO_PARTNER.id) return demoQuotes();
   const { data } = await createAdminClient()
     .from("detail_quotes")
     .select("*")
@@ -82,6 +90,8 @@ export async function partnerQuote(
   partner: DetailPartner,
   id: string,
 ): Promise<DetailQuote | null> {
+  if (partner.id === DEMO_PARTNER.id)
+    return (await demoQuotes()).find((q) => q.id === id) ?? null;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const { data } = await createAdminClient()
     .from("detail_quotes")
@@ -98,6 +108,10 @@ export async function detailQuoteBySlug(
   preview: boolean,
 ): Promise<DetailQuote | null> {
   try {
+    if (isDemoSlug(slug)) {
+      const q = (await demoQuotes()).find((d) => d.slug === slug) ?? null;
+      return q && q.status === "draft" && !preview ? null : q;
+    }
     if (!/^[0-9a-f]{8,32}$/i.test(slug)) return null;
     const admin = createAdminClient();
     const { data } = await admin

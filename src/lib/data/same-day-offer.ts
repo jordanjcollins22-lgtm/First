@@ -1,7 +1,12 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
-import { dropOffer, freeSaltingOwed, isOverdue, readSameDay } from "@/lib/same-day-offer";
+import {
+  dropOffer,
+  freeSaltingOwed,
+  isOverdue,
+  readSameDay,
+} from "@/lib/same-day-offer";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -18,9 +23,13 @@ export async function dropSameDayIfDue(
   admin: Admin,
   proposalId: string,
   why: "midnight" | "cash_check" = "midnight",
-  now: Date = new Date()
+  now: Date = new Date(),
 ): Promise<number | null> {
-  const { data } = await admin.from("job_proposals").select("discount_amount, options, paid_at").eq("id", proposalId).maybeSingle();
+  const { data } = await admin
+    .from("job_proposals")
+    .select("discount_amount, options, paid_at")
+    .eq("id", proposalId)
+    .maybeSingle();
   if (!data) return null;
   const record = readSameDay(data.options);
   const discount = Number(data.discount_amount ?? 0);
@@ -28,15 +37,26 @@ export async function dropSameDayIfDue(
   if (why === "midnight" && !isOverdue(record, now)) return discount;
 
   const dropped = dropOffer(record, discount, why, now);
-  const options = { ...((data.options ?? {}) as Record<string, unknown>), sameDay: dropped.record };
+  const options = {
+    ...((data.options ?? {}) as Record<string, unknown>),
+    sameDay: dropped.record,
+  };
   const { error } = await admin
     .from("job_proposals")
-    .update({ discount_amount: dropped.discountAmount, discount_reason: dropped.reason, options: options as unknown as Json })
+    .update({
+      discount_amount: dropped.discountAmount,
+      discount_reason: dropped.reason,
+      options: options as unknown as Json,
+    })
     .eq("id", proposalId)
     // Only from pending, so two taps cannot put the 10% back twice.
     .eq("options->sameDay->>status", "pending");
   if (error) {
-    console.error("[same-day] could not drop the offer:", proposalId, error.message);
+    console.error(
+      "[same-day] could not drop the offer:",
+      proposalId,
+      error.message,
+    );
     return discount;
   }
   return dropped.discountAmount;
@@ -58,12 +78,24 @@ export async function loadFreeSaltingsOwed(): Promise<FreeSaltingOwed[]> {
   const sb = await createClient();
   const { data } = await sb
     .from("job_proposals")
-    .select("job_id, paid_at, options, job:jobs(property:properties(address, customer:customers(id, name)))")
+    .select(
+      "job_id, paid_at, options, job:jobs(property:properties(address, customer:customers(id, name)))",
+    )
     .eq("options->sameDay->>status", "pending")
     .not("paid_at", "is", null)
     .order("paid_at", { ascending: true })
     .limit(200);
-  type R = { job_id: string; paid_at: string; options: unknown; job: { property: { address: string | null; customer: { id: string; name: string | null } | null } | null } | null };
+  type R = {
+    job_id: string;
+    paid_at: string;
+    options: unknown;
+    job: {
+      property: {
+        address: string | null;
+        customer: { id: string; name: string | null } | null;
+      } | null;
+    } | null;
+  };
   return ((data ?? []) as unknown as R[])
     .filter((r) => freeSaltingOwed(readSameDay(r.options), true))
     .map((r) => ({

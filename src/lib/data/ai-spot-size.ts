@@ -55,7 +55,10 @@ export async function aiSpotSizes(input: {
   address: string;
   spots: AiSpotInput[];
 }): Promise<AiSpotSize[]> {
-  const spots = input.spots.filter((s) => Number.isFinite(s.lng) && Number.isFinite(s.lat) && s.choices.length > 0);
+  const spots = input.spots.filter(
+    (s) =>
+      Number.isFinite(s.lng) && Number.isFinite(s.lat) && s.choices.length > 0,
+  );
   if (spots.length === 0) return [];
   if (!isAnthropicConfigured) return [];
 
@@ -65,19 +68,27 @@ export async function aiSpotSizes(input: {
   let failed = 0;
 
   try {
-    const client = new Anthropic({ apiKey: env.anthropicApiKey, maxRetries: 1 });
+    const client = new Anthropic({
+      apiKey: env.anthropicApiKey,
+      maxRetries: 1,
+    });
     const admin = createAdminClient();
     const queue = [...spots];
 
     const worker = async () => {
-      for (let spot = queue.shift(); spot && !stop.signal.aborted; spot = queue.shift()) {
+      for (
+        let spot = queue.shift();
+        spot && !stop.signal.aborted;
+        spot = queue.shift()
+      ) {
         try {
           const size = await sizeOneSpot(client, admin, spot, stop.signal);
           if (size) found.push(size);
           else failed += 1;
         } catch (err) {
           failed += 1;
-          if (!stop.signal.aborted) logCallError(err, input.organizationId, spot.index);
+          if (!stop.signal.aborted)
+            logCallError(err, input.organizationId, spot.index);
         }
       }
     };
@@ -86,17 +97,28 @@ export async function aiSpotSizes(input: {
     const deadline = new Promise<"late">((resolve) => {
       timer = setTimeout(() => resolve("late"), DEADLINE_MS);
     });
-    const workers = Promise.all(Array.from({ length: Math.min(CONCURRENCY, spots.length) }, worker));
-    const outcome = await Promise.race([workers.then(() => "done" as const), deadline]);
+    const workers = Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, spots.length) }, worker),
+    );
+    const outcome = await Promise.race([
+      workers.then(() => "done" as const),
+      deadline,
+    ]);
     clearTimeout(timer);
     if (outcome === "late") {
       stop.abort();
-      log.warn("ai_spot_size.deadline", { organizationId: input.organizationId, spots: spots.length, sized: found.length });
+      log.warn("ai_spot_size.deadline", {
+        organizationId: input.organizationId,
+        spots: spots.length,
+        sized: found.length,
+      });
     }
   } catch (err) {
     // Anything not caught per spot (the clients themselves). Keep what came back.
     stop.abort();
-    log.error("ai_spot_size.failed", err, { organizationId: input.organizationId });
+    log.error("ai_spot_size.failed", err, {
+      organizationId: input.organizationId,
+    });
   }
 
   log.info("ai_spot_size.done", {
@@ -115,24 +137,46 @@ async function sizeOneSpot(
   client: Anthropic,
   admin: ReturnType<typeof createAdminClient>,
   spot: AiSpotInput,
-  signal: AbortSignal
+  signal: AbortSignal,
 ): Promise<AiSpotSize | null> {
   const scale = cropScale(spot.lat, spot.choices);
   const [satellite, photos] = await Promise.all([
     fetchSatellite(cropPath(spot, scale, spot.others ?? []), signal),
-    Promise.all(spot.photoPaths.slice(0, PHOTOS_PER_SPOT).map((path) => fetchPhoto(admin, path))),
+    Promise.all(
+      spot.photoPaths
+        .slice(0, PHOTOS_PER_SPOT)
+        .map((path) => fetchPhoto(admin, path)),
+    ),
   ]);
   if (!satellite) return null;
   const own = photos.filter((p): p is Picture => p !== null);
 
   const content: Anthropic.Beta.BetaContentBlockParam[] = [
     { type: "text", text: "Satellite picture, centred on the pin:" },
-    { type: "image", source: { type: "base64", media_type: satellite.media, data: satellite.data } },
+    {
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: satellite.media,
+        data: satellite.data,
+      },
+    },
     ...own.flatMap((p, i): Anthropic.Beta.BetaContentBlockParam[] => [
       { type: "text", text: `Client photo ${i + 1} of the same spot:` },
-      { type: "image", source: { type: "base64", media_type: p.media, data: p.data } },
+      {
+        type: "image",
+        source: { type: "base64", media_type: p.media, data: p.data },
+      },
     ]),
-    { type: "text", text: spotSizingPrompt({ choices: spot.choices, scale, photoCount: own.length, otherPins: spot.others?.length ?? 0 }) },
+    {
+      type: "text",
+      text: spotSizingPrompt({
+        choices: spot.choices,
+        scale,
+        photoCount: own.length,
+        otherPins: spot.others?.length ?? 0,
+      }),
+    },
   ];
 
   const response = await client.beta.messages.parse(
@@ -142,15 +186,22 @@ async function sizeOneSpot(
       thinking: { type: "adaptive" },
       // Reading a size off a picture, with the client waiting. Low effort
       // keeps each call to a few seconds so a whole yard fits the deadline.
-      output_config: { effort: "low", format: betaZodOutputFormat(AiSizeAnswerSchema) },
+      output_config: {
+        effort: "low",
+        format: betaZodOutputFormat(AiSizeAnswerSchema),
+      },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       system: SIZE_SYSTEM_PROMPT,
       messages: [{ role: "user", content }],
     },
-    { signal, timeout: DEADLINE_MS }
+    { signal, timeout: DEADLINE_MS },
   );
-  if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return null;
+  if (
+    response.stop_reason === "refusal" ||
+    response.stop_reason === "max_tokens"
+  )
+    return null;
 
   return readAiSize(response.parsed_output, spot.index, {
     choices: spot.choices,
@@ -159,17 +210,31 @@ async function sizeOneSpot(
 }
 
 /** The satellite crop, drawn on this server, so no map token ever leaves it. */
-async function fetchSatellite(path: string, signal: AbortSignal): Promise<Picture | null> {
+async function fetchSatellite(
+  path: string,
+  signal: AbortSignal,
+): Promise<Picture | null> {
   try {
     const picture = await Promise.race([
       drawStaticPicture(path),
-      new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true })),
+      new Promise<never>((_, reject) =>
+        signal.addEventListener("abort", () => reject(new Error("aborted")), {
+          once: true,
+        }),
+      ),
     ]);
     const media = imageMedia(picture.contentType);
-    if (!media || picture.body.length === 0 || picture.body.length > MAX_IMAGE_BYTES) return null;
+    if (
+      !media ||
+      picture.body.length === 0 ||
+      picture.body.length > MAX_IMAGE_BYTES
+    )
+      return null;
     return { media, data: picture.body.toString("base64") };
   } catch (err) {
-    log.warn("ai_spot_size.map_failed", { error: err instanceof Error ? err.message : String(err) });
+    log.warn("ai_spot_size.map_failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   }
 }
@@ -180,19 +245,28 @@ async function fetchSatellite(path: string, signal: AbortSignal): Promise<Pictur
  * size. A photo that can't be read is left out; the spot is still sized from
  * the satellite picture.
  */
-async function fetchPhoto(admin: ReturnType<typeof createAdminClient>, path: string): Promise<Picture | null> {
+async function fetchPhoto(
+  admin: ReturnType<typeof createAdminClient>,
+  path: string,
+): Promise<Picture | null> {
   try {
-    const { data, error } = await admin.storage.from("job-photos").download(path);
+    const { data, error } = await admin.storage
+      .from("job-photos")
+      .download(path);
     if (error || !data) return null;
     const bytes = Buffer.from(await data.arrayBuffer());
     try {
       const sharp = (await import("sharp")).default;
       const small = await sharp(bytes)
         .rotate()
-        .resize(PHOTO_EDGE, PHOTO_EDGE, { fit: "inside", withoutEnlargement: true })
+        .resize(PHOTO_EDGE, PHOTO_EDGE, {
+          fit: "inside",
+          withoutEnlargement: true,
+        })
         .jpeg({ quality: 80 })
         .toBuffer();
-      if (small.length > 0 && small.length <= MAX_IMAGE_BYTES) return { media: "image/jpeg", data: small.toString("base64") };
+      if (small.length > 0 && small.length <= MAX_IMAGE_BYTES)
+        return { media: "image/jpeg", data: small.toString("base64") };
     } catch {
       // No image library here: send it as it is, if it is small enough.
     }
@@ -220,7 +294,19 @@ function mediaFromPath(path: string): ImageMedia | null {
 }
 
 function logCallError(err: unknown, organizationId: string, index: number) {
-  if (err instanceof Anthropic.RateLimitError) log.warn("ai_spot_size.rate_limited", { organizationId, index });
-  else if (err instanceof Anthropic.APIError) log.warn("ai_spot_size.api_error", { organizationId, index, status: err.status, message: err.message });
-  else log.warn("ai_spot_size.spot_failed", { organizationId, index, error: err instanceof Error ? err.message : String(err) });
+  if (err instanceof Anthropic.RateLimitError)
+    log.warn("ai_spot_size.rate_limited", { organizationId, index });
+  else if (err instanceof Anthropic.APIError)
+    log.warn("ai_spot_size.api_error", {
+      organizationId,
+      index,
+      status: err.status,
+      message: err.message,
+    });
+  else
+    log.warn("ai_spot_size.spot_failed", {
+      organizationId,
+      index,
+      error: err instanceof Error ? err.message : String(err),
+    });
 }

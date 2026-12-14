@@ -4,7 +4,10 @@ import { readCrewMap, type CrewMap } from "@/lib/crew-map-areas";
 import { addonLines, readAddons } from "@/lib/proposal-addons";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dateKeyIn } from "@/lib/time-zone";
-import type { ProposalSiteImageTransform, ProposalZoneSnapshot } from "@/types/domain";
+import type {
+  ProposalSiteImageTransform,
+  ProposalZoneSnapshot,
+} from "@/types/domain";
 
 export interface CrewZone {
   zoneName: string;
@@ -45,7 +48,6 @@ export interface CrewJob {
   pay: CrewPay | null;
 }
 
-
 type Line = { note?: string | null; materialCents?: number | null };
 
 /**
@@ -58,7 +60,8 @@ type Line = { note?: string | null; materialCents?: number | null };
  * the signed proposal where there is one, else the latest proposal.
  */
 type ProposalRow = { status: string | null; scope_snapshot: unknown };
-const chosenOf = <T extends ProposalRow>(list: T[] | null) => (list ?? []).find((p) => p.status === "accepted") ?? (list ?? [])[0] ?? null;
+const chosenOf = <T extends ProposalRow>(list: T[] | null) =>
+  (list ?? []).find((p) => p.status === "accepted") ?? (list ?? [])[0] ?? null;
 
 /**
  * Which of these photo paths are really in storage. A path whose file is gone
@@ -67,8 +70,13 @@ const chosenOf = <T extends ProposalRow>(list: T[] | null) => (list ?? []).find(
  * the site and is kept. If storage can't be read, every path is kept and the
  * page hides any that fail to load.
  */
-async function storedPhotos(admin: ReturnType<typeof createAdminClient>, paths: string[]): Promise<Set<string>> {
-  const keep = new Set(paths.filter((p) => p.startsWith("/") || p.startsWith("https://")));
+async function storedPhotos(
+  admin: ReturnType<typeof createAdminClient>,
+  paths: string[],
+): Promise<Set<string>> {
+  const keep = new Set(
+    paths.filter((p) => p.startsWith("/") || p.startsWith("https://")),
+  );
   const dirs = new Map<string, string[]>();
   for (const p of paths) {
     if (p.startsWith("/") || p.startsWith("https://")) continue;
@@ -77,13 +85,16 @@ async function storedPhotos(admin: ReturnType<typeof createAdminClient>, paths: 
     dirs.set(dir, [...(dirs.get(dir) ?? []), p]);
   }
   for (const [dir, list] of dirs) {
-    const { data, error } = await admin.storage.from("canvas-images").list(dir, { limit: 1000 });
+    const { data, error } = await admin.storage
+      .from("canvas-images")
+      .list(dir, { limit: 1000 });
     if (error || !data) {
       list.forEach((p) => keep.add(p));
       continue;
     }
     const names = new Set(data.map((f) => f.name));
-    for (const p of list) if (names.has(p.slice(dir.length ? dir.length + 1 : 0))) keep.add(p);
+    for (const p of list)
+      if (names.has(p.slice(dir.length ? dir.length + 1 : 0))) keep.add(p);
   }
   return keep;
 }
@@ -92,14 +103,18 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
   const admin = createAdminClient();
   const { data: job } = await admin
     .from("jobs")
-    .select("id, name, status, client_notes, properties(address, lat, lng, customers(name))")
+    .select(
+      "id, name, status, client_notes, properties(address, lat, lng, customers(name))",
+    )
     .eq("id", jobId)
     .maybeSingle();
   if (!job) return null;
 
   const { data: proposals } = await admin
     .from("job_proposals")
-    .select("status, scope_snapshot, site_image_path, site_image_transform, created_at, options, total_cost, estimate")
+    .select(
+      "status, scope_snapshot, site_image_path, site_image_transform, created_at, options, total_cost, estimate",
+    )
     .eq("job_id", jobId)
     .order("created_at", { ascending: false });
   const { data: visits } = await admin
@@ -109,23 +124,55 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
     .is("subcontractor_id", null)
     .not("status", "in", "(cancelled,done)")
     .order("starts_on", { ascending: true });
-  const visit = pickVisit((visits ?? []) as { starts_on: string; ends_on: string; purpose: string | null }[], dateKeyIn(new Date()));
+  const visit = pickVisit(
+    (visits ?? []) as {
+      starts_on: string;
+      ends_on: string;
+      purpose: string | null;
+    }[],
+    dateKeyIn(new Date()),
+  );
 
   const taps = await loadPhotoTaps(jobId);
-  const stored = await storedPhotos(admin, (Array.isArray(chosenOf(proposals)?.scope_snapshot) ? (chosenOf(proposals)!.scope_snapshot as { photoPaths?: string[] }[]) : []).flatMap((z) => z.photoPaths ?? []));
-  const real = (paths: string[] | undefined) => (paths ?? []).filter((p) => stored.has(p));
+  const stored = await storedPhotos(
+    admin,
+    (Array.isArray(chosenOf(proposals)?.scope_snapshot)
+      ? (chosenOf(proposals)!.scope_snapshot as { photoPaths?: string[] }[])
+      : []
+    ).flatMap((z) => z.photoPaths ?? []),
+  );
+  const real = (paths: string[] | undefined) =>
+    (paths ?? []).filter((p) => stored.has(p));
 
   const list = proposals ?? [];
   const chosen = list.find((p) => p.status === "accepted") ?? list[0] ?? null;
 
-  const place = (job as unknown as { properties: { address: string; lat: number | null; lng: number | null; customers: { name: string } | null } | null }).properties;
-  const snapshot = (Array.isArray(chosen?.scope_snapshot) ? chosen?.scope_snapshot : []) as unknown as (ProposalZoneSnapshot & { lines?: Line[] })[];
+  const place = (
+    job as unknown as {
+      properties: {
+        address: string;
+        lat: number | null;
+        lng: number | null;
+        customers: { name: string } | null;
+      } | null;
+    }
+  ).properties;
+  const snapshot = (Array.isArray(chosen?.scope_snapshot)
+    ? chosen?.scope_snapshot
+    : []) as unknown as (ProposalZoneSnapshot & { lines?: Line[] })[];
 
   const materials = areaMaterials(snapshot, chosen?.estimate);
   const setPay = readSetPay(chosen?.options);
   const pay = crewPay(
-    snapshot.map((z, i) => ({ priceCents: z.priceCents, materialsCents: materials[i], performedBy: z.performedBy, setCents: setPay.get(z.zoneName) ?? null })),
-    chosen?.total_cost != null ? Math.round(Number(chosen.total_cost) * 100) : null
+    snapshot.map((z, i) => ({
+      priceCents: z.priceCents,
+      materialsCents: materials[i],
+      performedBy: z.performedBy,
+      setCents: setPay.get(z.zoneName) ?? null,
+    })),
+    chosen?.total_cost != null
+      ? Math.round(Number(chosen.total_cost) * 100)
+      : null,
   );
 
   return {
@@ -142,34 +189,43 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
     hazards: hazardLines(visit?.purpose, job.client_notes),
     crewMap: readCrewMap(chosen?.options),
     pay,
-    zones: [...snapshot.map((z, i) => ({
-      zoneName: z.zoneName,
-      serviceLabel: z.serviceLabel,
-      scopeText: z.scopeText,
-      details: (z.lines ?? []).map((l) => (l.note ?? "").trim()).filter(Boolean),
-      photoPaths: real(z.photoPaths),
-      photoTaps: tapsFor(real(z.photoPaths), taps),
-      points: z.points ?? [],
-      shapes: z.shapes,
-      color: z.color,
-      payCents: pay ? pay.areaCents[i] : null,
-    })),
-    // Add-ons the client ticked when they signed (Christmas lights, say), so
-    // the crew sees them as part of the job. No outline: they are not an area.
-    ...(chosen?.status === "accepted" ? readAddons(chosen.options).filter((a) => a.chosen) : []).map((a) => ({
-      zoneName: a.name,
-      serviceLabel: a.name,
-      scopeText: addonLines(a).join("\n"),
-      details: [] as string[],
-      photoPaths: [] as string[],
-      photoTaps: {},
-      points: [] as { x: number; y: number }[],
-      shapes: undefined,
-      color: "#c0392b",
-      payCents: null,
-    }))],
+    zones: [
+      ...snapshot.map((z, i) => ({
+        zoneName: z.zoneName,
+        serviceLabel: z.serviceLabel,
+        scopeText: z.scopeText,
+        details: (z.lines ?? [])
+          .map((l) => (l.note ?? "").trim())
+          .filter(Boolean),
+        photoPaths: real(z.photoPaths),
+        photoTaps: tapsFor(real(z.photoPaths), taps),
+        points: z.points ?? [],
+        shapes: z.shapes,
+        color: z.color,
+        payCents: pay ? pay.areaCents[i] : null,
+      })),
+      // Add-ons the client ticked when they signed (Christmas lights, say), so
+      // the crew sees them as part of the job. No outline: they are not an area.
+      ...(chosen?.status === "accepted"
+        ? readAddons(chosen.options).filter((a) => a.chosen)
+        : []
+      ).map((a) => ({
+        zoneName: a.name,
+        serviceLabel: a.name,
+        scopeText: addonLines(a).join("\n"),
+        details: [] as string[],
+        photoPaths: [] as string[],
+        photoTaps: {},
+        points: [] as { x: number; y: number }[],
+        shapes: undefined,
+        color: "#c0392b",
+        payCents: null,
+      })),
+    ],
     siteImagePath: chosen?.site_image_path ?? null,
-    siteImageTransform: (chosen?.site_image_transform as unknown as ProposalSiteImageTransform | null) ?? null,
+    siteImageTransform:
+      (chosen?.site_image_transform as unknown as ProposalSiteImageTransform | null) ??
+      null,
   };
 }
 
@@ -186,20 +242,49 @@ type EstimateMaterials = {
  * shared over the salting areas. Any other materials the estimate counted,
  * where the areas carry none, are shared over the areas by price.
  */
-export function areaMaterials(zones: { priceCents?: number | null; serviceLabel?: string; lines?: Line[] }[], rawEstimate: unknown): number[] {
-  const est = (rawEstimate && typeof rawEstimate === "object" ? rawEstimate : null) as EstimateMaterials;
-  const own = zones.map((z) => (z.lines ?? []).reduce((s, l) => s + Math.max(0, Number(l.materialCents) || 0), 0));
+export function areaMaterials(
+  zones: {
+    priceCents?: number | null;
+    serviceLabel?: string;
+    lines?: Line[];
+  }[],
+  rawEstimate: unknown,
+): number[] {
+  const est = (
+    rawEstimate && typeof rawEstimate === "object" ? rawEstimate : null
+  ) as EstimateMaterials;
+  const own = zones.map((z) =>
+    (z.lines ?? []).reduce(
+      (s, l) => s + Math.max(0, Number(l.materialCents) || 0),
+      0,
+    ),
+  );
 
   const isSalt = zones.map((z) => /salt/i.test(z.serviceLabel ?? ""));
-  const saltCents = (est?.salting ?? []).reduce((s, r) => s + Math.max(0, Number(r.materialCents) || 0) * Math.max(1, Number(r.treatments) || 1), 0);
+  const saltCents = (est?.salting ?? []).reduce(
+    (s, r) =>
+      s +
+      Math.max(0, Number(r.materialCents) || 0) *
+        Math.max(1, Number(r.treatments) || 1),
+    0,
+  );
   const saltAreas = isSalt.filter(Boolean).length;
-  const out = own.map((c, i) => c + (isSalt[i] && saltAreas ? Math.round(saltCents / saltAreas) : 0));
+  const out = own.map(
+    (c, i) =>
+      c + (isSalt[i] && saltAreas ? Math.round(saltCents / saltAreas) : 0),
+  );
 
   const lined = own.reduce((s, c) => s + c, 0);
   const rest = Math.max(0, Number(est?.costs?.materialsCents) || 0);
   if (!lined && rest) {
     const total = zones.reduce((s, z) => s + Math.max(0, z.priceCents ?? 0), 0);
-    if (total) zones.forEach((z, i) => (out[i] += Math.round((rest * Math.max(0, z.priceCents ?? 0)) / total)));
+    if (total)
+      zones.forEach(
+        (z, i) =>
+          (out[i] += Math.round(
+            (rest * Math.max(0, z.priceCents ?? 0)) / total,
+          )),
+      );
   }
   return out;
 }
@@ -210,7 +295,8 @@ export function cleanTitle(name: string, address: string): string {
   if (address && title.startsWith(address)) title = title.slice(address.length);
   else {
     const street = address.split(",")[0];
-    if (street && title.startsWith(street)) title = title.replace(/^[^,]*(,[^,]*)?,\s*/, "");
+    if (street && title.startsWith(street))
+      title = title.replace(/^[^,]*(,[^,]*)?,\s*/, "");
   }
   title = title.replace(/^[\s,—-]+/, "").trim();
   return title || "Project";
@@ -225,7 +311,12 @@ type Tap = { x: number; y: number };
  */
 async function loadPhotoTaps(jobId: string): Promise<Map<string, Tap[]>> {
   const admin = createAdminClient();
-  const { data } = await admin.from("canvas_designs").select("zones").eq("job_id", jobId).limit(1).maybeSingle();
+  const { data } = await admin
+    .from("canvas_designs")
+    .select("zones")
+    .eq("job_id", jobId)
+    .limit(1)
+    .maybeSingle();
   return readPhotoTaps(data?.zones);
 }
 
@@ -233,13 +324,22 @@ export function readPhotoTaps(zones: unknown): Map<string, Tap[]> {
   const out = new Map<string, Tap[]>();
   if (!Array.isArray(zones)) return out;
   for (const zone of zones) {
-    const markers = (zone as { service?: { photoMarkers?: unknown } } | null)?.service?.photoMarkers;
+    const markers = (zone as { service?: { photoMarkers?: unknown } } | null)
+      ?.service?.photoMarkers;
     if (!markers || typeof markers !== "object") continue;
-    for (const [path, points] of Object.entries(markers as Record<string, unknown>)) {
+    for (const [path, points] of Object.entries(
+      markers as Record<string, unknown>,
+    )) {
       if (!Array.isArray(points)) continue;
       const good = points.filter(
         (p): p is Tap =>
-          !!p && typeof (p as Tap).x === "number" && typeof (p as Tap).y === "number" && (p as Tap).x >= 0 && (p as Tap).x <= 1 && (p as Tap).y >= 0 && (p as Tap).y <= 1
+          !!p &&
+          typeof (p as Tap).x === "number" &&
+          typeof (p as Tap).y === "number" &&
+          (p as Tap).x >= 0 &&
+          (p as Tap).x <= 1 &&
+          (p as Tap).y >= 0 &&
+          (p as Tap).y <= 1,
       );
       if (good.length) out.set(path, good);
     }
@@ -247,7 +347,10 @@ export function readPhotoTaps(zones: unknown): Map<string, Tap[]> {
   return out;
 }
 
-export function tapsFor(paths: string[], taps: Map<string, Tap[]>): Record<string, Tap[]> {
+export function tapsFor(
+  paths: string[],
+  taps: Map<string, Tap[]>,
+): Record<string, Tap[]> {
   const out: Record<string, Tap[]> = {};
   for (const path of paths) {
     const t = taps.get(path);

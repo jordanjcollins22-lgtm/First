@@ -3,13 +3,25 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { createClient } from "@/lib/supabase/server";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { env, isAnthropicConfigured } from "@/lib/env";
-import { checkComment, commentBrief, commentSystemPrompt, replyBrief, replySystemPrompt, LINK_MARKER } from "@/lib/comment-prompt";
+import {
+  checkComment,
+  commentBrief,
+  commentSystemPrompt,
+  replyBrief,
+  replySystemPrompt,
+  LINK_MARKER,
+} from "@/lib/comment-prompt";
 import { readingBrief } from "@/lib/post-reading";
-import { parseReadAndDraft, readAndDraftSystemPrompt } from "@/lib/read-and-draft";
+import {
+  parseReadAndDraft,
+  readAndDraftSystemPrompt,
+} from "@/lib/read-and-draft";
 import type { ReadAndDraftResult } from "@/lib/actions/outreach-link-actions";
 import type { OutreachKind } from "@/lib/outreach-links";
 
-type Db = Awaited<ReturnType<typeof createClient>> | ReturnType<typeof createAdminClient>;
+type Db =
+  | Awaited<ReturnType<typeof createClient>>
+  | ReturnType<typeof createAdminClient>;
 
 /**
  * Read a post and write the comment for it, in one go.
@@ -28,10 +40,17 @@ export async function readAndDraftFor(
     kind: OutreachKind;
     ageDays?: number | null;
   },
-  ctx: { supabase: Db; organizationId: string; organizationName: string; roles: readonly string[] }
+  ctx: {
+    supabase: Db;
+    organizationId: string;
+    organizationName: string;
+    roles: readonly string[];
+  },
 ): Promise<ReadAndDraftResult> {
-  if (!isAnthropicConfigured) return { ok: false, error: "Reading posts isn't set up on this site yet." };
-  if (!input.screenshotPath && !input.pastedText?.trim()) return { ok: false, error: "Nothing to read." };
+  if (!isAnthropicConfigured)
+    return { ok: false, error: "Reading posts isn't set up on this site yet." };
+  if (!input.screenshotPath && !input.pastedText?.trim())
+    return { ok: false, error: "Nothing to read." };
 
   try {
     const { supabase } = ctx;
@@ -41,16 +60,40 @@ export async function readAndDraftFor(
       .select("name, status, performed_by")
       .eq("organization_id", organization.id);
     const live = (serviceRows ?? []).filter((row) => row.status !== "archived");
-    const services = live.filter((row) => row.status === "active").map((row) => row.name).filter(Boolean).sort();
-    const ownServices = live.filter((row) => row.performed_by !== "partner" && row.status === "active").map((row) => row.name).filter(Boolean);
-    const partnerServices = live.filter((row) => row.performed_by === "partner").map((row) => row.name).filter(Boolean);
+    const services = live
+      .filter((row) => row.status === "active")
+      .map((row) => row.name)
+      .filter(Boolean)
+      .sort();
+    const ownServices = live
+      .filter(
+        (row) => row.performed_by !== "partner" && row.status === "active",
+      )
+      .map((row) => row.name)
+      .filter(Boolean);
+    const partnerServices = live
+      .filter((row) => row.performed_by === "partner")
+      .map((row) => row.name)
+      .filter(Boolean);
 
     const content: Anthropic.ContentBlockParam[] = [];
     if (input.screenshotPath) {
-      const { data: file } = await supabase.storage.from("recommendation-shots").download(input.screenshotPath);
+      const { data: file } = await supabase.storage
+        .from("recommendation-shots")
+        .download(input.screenshotPath);
       if (file) {
-        const type = file.type === "image/png" || file.type === "image/webp" ? file.type : "image/jpeg";
-        content.push({ type: "image", source: { type: "base64", media_type: type, data: Buffer.from(await file.arrayBuffer()).toString("base64") } });
+        const type =
+          file.type === "image/png" || file.type === "image/webp"
+            ? file.type
+            : "image/jpeg";
+        content.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: type,
+            data: Buffer.from(await file.arrayBuffer()).toString("base64"),
+          },
+        });
       }
     }
     const isMessage = input.kind === "dm";
@@ -61,7 +104,14 @@ export async function readAndDraftFor(
         "",
         isMessage
           ? replyBrief({ note: "", ownServices, partnerServices })
-          : commentBrief({ businessName: organization.name, note: "", where: "", ageDays: input.ageDays ?? null, ownServices, partnerServices }),
+          : commentBrief({
+              businessName: organization.name,
+              note: "",
+              where: "",
+              ageDays: input.ageDays ?? null,
+              ownServices,
+              partnerServices,
+            }),
       ].join("\n"),
     });
 
@@ -74,20 +124,40 @@ export async function readAndDraftFor(
       system: readAndDraftSystemPrompt({
         reading: { groupName: "", services, blockWords: [] },
         writing: isMessage
-          ? replySystemPrompt(organization.name, { own: ownServices, partner: partnerServices }, ctx.roles)
-          : commentSystemPrompt(organization.name, { own: ownServices, partner: partnerServices }, ctx.roles),
+          ? replySystemPrompt(
+              organization.name,
+              { own: ownServices, partner: partnerServices },
+              ctx.roles,
+            )
+          : commentSystemPrompt(
+              organization.name,
+              { own: ownServices, partner: partnerServices },
+              ctx.roles,
+            ),
         what: isMessage ? "reply" : "comment",
       }),
       messages: [{ role: "user", content }],
     });
-    if (response.stop_reason === "refusal") return { ok: false, error: "Couldn't read that one. Fill it in and carry on." };
+    if (response.stop_reason === "refusal")
+      return {
+        ok: false,
+        error: "Couldn't read that one. Fill it in and carry on.",
+      };
 
     const raw = response.content
       .filter((block): block is Anthropic.TextBlock => block.type === "text")
       .map((block) => block.text)
       .join("\n");
-    const { reading, comment } = parseReadAndDraft(raw, services, isMessage ? "reply" : "comment");
-    if (!reading) return { ok: false, error: "Couldn't read that one. Fill it in and carry on." };
+    const { reading, comment } = parseReadAndDraft(
+      raw,
+      services,
+      isMessage ? "reply" : "comment",
+    );
+    if (!reading)
+      return {
+        ok: false,
+        error: "Couldn't read that one. Fill it in and carry on.",
+      };
 
     // Checked now, before anybody can copy it, the same as before.
     let draft: string | null = null;
@@ -100,7 +170,8 @@ export async function readAndDraftFor(
         draftNote = `Wouldn't send that one. ${check.problems.join(" ")} Use a wording below.`;
       }
     } else if (reading.kind === "request") {
-      draftNote = "Couldn't write one for that post. The wordings below still work.";
+      draftNote =
+        "Couldn't write one for that post. The wordings below still work.";
     }
 
     return {
@@ -118,6 +189,9 @@ export async function readAndDraftFor(
     };
   } catch (err) {
     console.error("read and draft failed:", err);
-    return { ok: false, error: "Couldn't read that one. Fill it in and carry on." };
+    return {
+      ok: false,
+      error: "Couldn't read that one. Fill it in and carry on.",
+    };
   }
 }

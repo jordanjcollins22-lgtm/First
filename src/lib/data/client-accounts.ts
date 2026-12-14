@@ -45,7 +45,9 @@ export async function ensureClientAccount(input: {
         user_metadata: { account_type: "client" },
       });
       if (error) {
-        console.warn(`client account not created for ${email}: ${error.message}`);
+        console.warn(
+          `client account not created for ${email}: ${error.message}`,
+        );
         return;
       }
       userId = data.user?.id ?? null;
@@ -75,9 +77,14 @@ export async function ensureClientAccount(input: {
 async function findUserByEmail(email: string): Promise<string | null> {
   const admin = createAdminClient();
   for (let page = 1; page <= 20; page += 1) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+    const { data, error } = await admin.auth.admin.listUsers({
+      page,
+      perPage: 200,
+    });
     if (error || !data?.users?.length) return null;
-    const found = data.users.find((user) => (user.email ?? "").toLowerCase() === email);
+    const found = data.users.find(
+      (user) => (user.email ?? "").toLowerCase() === email,
+    );
     if (found) return found.id;
     if (data.users.length < 200) return null;
   }

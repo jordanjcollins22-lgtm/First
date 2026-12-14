@@ -2,7 +2,12 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { createClient } from "@/lib/supabase/server";
 import { env, isAnthropicConfigured } from "@/lib/env";
-import { readPost, readingBrief, readingSystemPrompt, type PostReading } from "@/lib/post-reading";
+import {
+  readPost,
+  readingBrief,
+  readingSystemPrompt,
+  type PostReading,
+} from "@/lib/post-reading";
 
 /**
  * Looking at a screenshot and getting the post out of it.
@@ -38,7 +43,10 @@ export async function readPostFromScreenshot(input: {
         .from("recommendation-shots")
         .download(input.screenshotPath);
       if (file) {
-        const type = file.type === "image/png" || file.type === "image/webp" ? file.type : "image/jpeg";
+        const type =
+          file.type === "image/png" || file.type === "image/webp"
+            ? file.type
+            : "image/jpeg";
         content.push({
           type: "image",
           source: {
@@ -50,7 +58,10 @@ export async function readPostFromScreenshot(input: {
       }
     }
 
-    content.push({ type: "text", text: readingBrief({ pastedText: input.pastedText, note: input.note }) });
+    content.push({
+      type: "text",
+      text: readingBrief({ pastedText: input.pastedText, note: input.note }),
+    });
 
     const client = new Anthropic({ apiKey: env.anthropicApiKey });
     const response = await client.messages.create({
@@ -83,7 +94,9 @@ export async function readPostFromScreenshot(input: {
 }
 
 /** The service names this business sells, for matching a post against. */
-export async function activeServiceNames(organizationId: string): Promise<string[]> {
+export async function activeServiceNames(
+  organizationId: string,
+): Promise<string[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("services")

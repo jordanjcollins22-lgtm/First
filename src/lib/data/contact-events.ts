@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { triggerItem, type TriggerSource } from "@/lib/contact-triggers/catalog";
+import {
+  triggerItem,
+  type TriggerSource,
+} from "@/lib/contact-triggers/catalog";
 import { log } from "@/lib/log";
 
 export interface ContactEventInput {
@@ -23,10 +26,14 @@ export type RecordOutcome = "saved" | "duplicate" | "unknown_item" | "failed";
  * A trigger fired: save it with its item number. Keyed on the platform's own
  * id when there is one, so the same email or webhook twice counts once.
  */
-export async function recordContactEvent(db: SupabaseClient<never> | SupabaseClient, input: ContactEventInput): Promise<RecordOutcome> {
+export async function recordContactEvent(
+  db: SupabaseClient<never> | SupabaseClient,
+  input: ContactEventInput,
+): Promise<RecordOutcome> {
   const item = triggerItem(input.item);
   if (!item) return "unknown_item";
-  const clip = (s: string | null | undefined, n: number) => (s ? s.trim().slice(0, n) || null : null);
+  const clip = (s: string | null | undefined, n: number) =>
+    s ? s.trim().slice(0, n) || null : null;
   const { error } = await (db as SupabaseClient).from("contact_events").insert({
     organization_id: input.organizationId,
     item: item.n,
@@ -43,7 +50,11 @@ export async function recordContactEvent(db: SupabaseClient<never> | SupabaseCli
     created_by: input.createdBy ?? null,
   });
   if (!error) {
-    log.info("contact_event.saved", { item: item.n, key: item.key, source: input.source });
+    log.info("contact_event.saved", {
+      item: item.n,
+      key: item.key,
+      source: input.source,
+    });
     return "saved";
   }
   if (error.code === "23505") return "duplicate";
@@ -66,10 +77,16 @@ export interface ContactEventRow {
   handled_at: string | null;
 }
 
-export async function listContactEvents(db: SupabaseClient, organizationId: string, limit = 100): Promise<ContactEventRow[]> {
+export async function listContactEvents(
+  db: SupabaseClient,
+  organizationId: string,
+  limit = 100,
+): Promise<ContactEventRow[]> {
   const { data, error } = await db
     .from("contact_events")
-    .select("id, item, item_key, platform, source, person_name, phone, email, body, link, created_at, handled_at")
+    .select(
+      "id, item, item_key, platform, source, person_name, phone, email, body, link, created_at, handled_at",
+    )
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: false })
     .limit(limit);
