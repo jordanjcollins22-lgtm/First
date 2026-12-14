@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { createDetailQuote } from "@/lib/actions/public-detail-actions";
+import {
+  createDetailQuote,
+  logoutDetailPartner,
+} from "@/lib/actions/public-detail-actions";
 import {
   money,
   servicePnl,
@@ -26,12 +29,10 @@ const STATUS: Record<DetailQuote["status"], { label: string; color: string }> =
 
 /** Apex's home screen: their quotes, newest first, and a New quote button. */
 export function PartnerHome({
-  partnerKey,
   partnerName,
   feeBps,
   quotes,
 }: {
-  partnerKey: string;
   partnerName: string;
   feeBps: number;
   quotes: DetailQuote[];
@@ -46,8 +47,8 @@ export function PartnerHome({
   function newQuote() {
     setError(null);
     start(async () => {
-      const res = await createDetailQuote(partnerKey);
-      if (res.ok) router.push(`/detail/partner/${partnerKey}/q/${res.id}`);
+      const res = await createDetailQuote();
+      if (res.ok) router.push(`/detail/partner/q/${res.id}`);
       else setError(res.message);
     });
   }
@@ -59,9 +60,19 @@ export function PartnerHome({
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
         <ApexHeader right="QUOTES" sub={partnerName} />
-        <div className="mt-3 text-right text-sm">
+        <div className="mt-3 flex justify-between text-sm">
+          <button
+            type="button"
+            onClick={async () => {
+              await logoutDetailPartner();
+              router.push("/detail/login");
+            }}
+            className="text-white/50 underline"
+          >
+            Log out
+          </button>
           <Link
-            href={`/detail/partner/${partnerKey}/settings`}
+            href={`/detail/partner/settings`}
             style={{ color: GOLD_TEXT }}
           >
             ⚙ Settings: prices, add-ons, costs
@@ -108,7 +119,7 @@ export function PartnerHome({
             return (
               <Link
                 key={q.id}
-                href={`/detail/partner/${partnerKey}/q/${q.id}`}
+                href={`/detail/partner/q/${q.id}`}
                 className="block"
               >
                 <Panel>

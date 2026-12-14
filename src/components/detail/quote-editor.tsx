@@ -101,12 +101,10 @@ function MoneyInput({
 type Step = "edit" | "preview" | "sent";
 
 export function QuoteEditor({
-  partnerKey,
   quote,
   settings,
   feeBps,
 }: {
-  partnerKey: string;
   quote: DetailQuote;
   settings: DetailSettings;
   feeBps: number;
@@ -210,7 +208,7 @@ export function QuoteEditor({
       return;
     }
     start(async () => {
-      const res = await saveDetailQuote(partnerKey, quote.id, payload(), false);
+      const res = await saveDetailQuote(quote.id, payload(), false);
       if (!res.ok) return setMessage({ text: res.message, bad: true });
       setPreviewKey(Date.now());
       setStep("preview");
@@ -221,7 +219,7 @@ export function QuoteEditor({
   function approve() {
     setMessage(null);
     start(async () => {
-      const res = await saveDetailQuote(partnerKey, quote.id, payload(), true);
+      const res = await saveDetailQuote(quote.id, payload(), true);
       if (!res.ok) {
         setStep("edit");
         return setMessage({ text: res.message, bad: true });
@@ -235,7 +233,7 @@ export function QuoteEditor({
   function saveOnly() {
     setMessage(null);
     start(async () => {
-      const res = await saveDetailQuote(partnerKey, quote.id, payload(), false);
+      const res = await saveDetailQuote(quote.id, payload(), false);
       setMessage(
         res.ok ? { text: "Saved." } : { text: res.message, bad: true },
       );
@@ -246,8 +244,8 @@ export function QuoteEditor({
   function remove() {
     if (!window.confirm("Delete this quote?")) return;
     start(async () => {
-      const res = await deleteDetailQuote(partnerKey, quote.id);
-      if (res.ok) router.push(`/detail/partner/${partnerKey}`);
+      const res = await deleteDetailQuote(quote.id);
+      if (res.ok) router.push("/detail/partner");
       else setMessage({ text: res.message, bad: true });
     });
   }
@@ -365,7 +363,7 @@ export function QuoteEditor({
                 Back to the quote
               </button>
               <Link
-                href={`/detail/partner/${partnerKey}`}
+                href={"/detail/partner"}
                 className="underline"
                 style={{ color: GOLD_TEXT }}
               >
@@ -387,13 +385,13 @@ export function QuoteEditor({
       >
         <div className="mb-3 flex justify-between text-sm">
           <Link
-            href={`/detail/partner/${partnerKey}`}
+            href={"/detail/partner"}
             style={{ color: GOLD_TEXT }}
           >
             ← All quotes
           </Link>
           <Link
-            href={`/detail/partner/${partnerKey}/settings`}
+            href={`/detail/partner/settings`}
             style={{ color: GOLD_TEXT }}
           >
             ⚙ Settings
@@ -655,7 +653,7 @@ export function QuoteEditor({
               <p className="mt-2 text-xs text-white/50">
                 Prices and add-ons come from{" "}
                 <Link
-                  href={`/detail/partner/${partnerKey}/settings`}
+                  href={`/detail/partner/settings`}
                   className="underline"
                 >
                   Settings

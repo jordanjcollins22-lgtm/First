@@ -1,3 +1,5 @@
+import { scryptSync, timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   DEMO_KEY,
@@ -84,6 +86,36 @@ export async function partnerByKey(key: string): Promise<DetailPartner | null> {
         settings: mergeSettings(data.settings),
       }
     : null;
+}
+
+/**
+ * The partner signed in on this browser. Their key never sits in a link: it
+ * lives only in an httpOnly cookie set by logging in at /detail/login, so
+ * nobody who finds the site can open the quote screens.
+ */
+export const PARTNER_COOKIE = "apex_partner_session";
+
+export async function currentPartner(): Promise<DetailPartner | null> {
+  const key = (await cookies()).get(PARTNER_COOKIE)?.value;
+  return key ? partnerByKey(key) : null;
+}
+
+/** scrypt "salt:hash" (hex), checked in constant time. */
+export function passwordMatches(password: string, stored: string | null): boolean {
+  if (!stored || !password) return false;
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) return false;
+  const want = Buffer.from(hash, "hex");
+  const got = scryptSync(password, Buffer.from(salt, "hex"), want.length);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+/** The partner's key, when the username and password are right. */
+export async function keyForLogin(username: string, password: string): Promise<string | null> {
+  const name = username.trim().toLowerCase();
+  if (!name || name.length > 60) return null;
+  const { data } = await createAdminClient().from("detail_partners").select("key, password_hash").eq("username", name).maybeSingle();
+  return data && passwordMatches(password, data.password_hash) ? data.key : null;
 }
 
 export async function partnerQuotes(

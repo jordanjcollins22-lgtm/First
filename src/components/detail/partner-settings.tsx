@@ -75,11 +75,9 @@ type VRow = { price: string; hours: string };
 type ARow = { key: string; label: string; price: string; cost: string };
 
 export function PartnerSettings({
-  partnerKey,
   settings,
   feeBps,
 }: {
-  partnerKey: string;
   settings: DetailSettings;
   feeBps: number;
 }) {
@@ -170,7 +168,7 @@ export function PartnerSettings({
   function save() {
     setMessage(null);
     start(async () => {
-      const res = await saveDetailSettings(partnerKey, current);
+      const res = await saveDetailSettings(current);
       setMessage(
         res.ok
           ? { text: "Saved. New quotes use these prices." }
@@ -187,7 +185,7 @@ export function PartnerSettings({
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
         <Link
-          href={`/detail/partner/${partnerKey}`}
+          href={"/detail/partner"}
           className="mb-3 inline-block text-sm"
           style={{ color: GOLD_TEXT }}
         >

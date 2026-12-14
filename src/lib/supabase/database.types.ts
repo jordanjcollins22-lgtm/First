@@ -3118,6 +3118,10 @@ export interface Database {
           fee_bps: number;
           /** The partner's price list (DetailSettings). */
           settings: Json;
+          /** Login name at /detail/login, lower case. */
+          username: string | null;
+          /** scrypt "salt:hash" in hex. */
+          password_hash: string | null;
           created_at: string;
         };
         Insert: Partial<Database["public"]["Tables"]["detail_partners"]["Row"]> & { key: string; name: string };

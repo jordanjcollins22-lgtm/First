@@ -14,11 +14,9 @@ import {
   demoUpdate,
   isDemoSlug,
 } from "@/lib/data/detail-demo";
-import {
-  partnerByKey,
-  partnerQuote,
-  detailQuoteBySlug,
-} from "@/lib/data/detail-quotes-data";
+import { currentPartner, keyForLogin, partnerQuote, detailQuoteBySlug, PARTNER_COOKIE } from "@/lib/data/detail-quotes-data";
+import { cookies } from "next/headers";
+import { DEMO_KEY } from "@/lib/data/detail-demo";
 import {
   addOnPnl,
   completionTime,
@@ -60,12 +58,10 @@ function fail(err: unknown): Failed {
 }
 
 /** A blank quote with Apex's standard service and add-on menu, ready to fill in. */
-export async function createDetailQuote(
-  key: string,
-): Promise<{ ok: true; id: string } | Failed> {
+export async function createDetailQuote(): Promise<{ ok: true; id: string } | Failed> {
   try {
-    const partner = await partnerByKey(key);
-    if (!partner) return { ok: false, message: "This link isn't active." };
+    const partner = await currentPartner();
+    if (!partner) return { ok: false, message: "Please log in again." };
     if (partner.id === DEMO_PARTNER_ID)
       return { ok: true, id: await demoCreate() };
     const s = partner.settings;
@@ -158,15 +154,13 @@ function quoteBlockers(q: DetailQuoteInput): string[] {
  * from the partner's Settings, with the price raised just enough to keep 50%
  * if this job's expenses call for it. With approve, the client link turns on.
  */
-export async function saveDetailQuote(
-  key: string,
-  id: string,
+export async function saveDetailQuote(id: string,
   input: DetailQuoteInput,
   approve: boolean,
 ): Promise<{ ok: true; slug: string; status: string } | Failed> {
   try {
-    const partner = await partnerByKey(key);
-    if (!partner) return { ok: false, message: "This link isn't active." };
+    const partner = await currentPartner();
+    if (!partner) return { ok: false, message: "Please log in again." };
     const current = await partnerQuote(partner, id);
     if (!current) return { ok: false, message: "That quote wasn't found." };
     if (current.status === "paid")
@@ -243,13 +237,11 @@ export async function saveDetailQuote(
 }
 
 /** The partner's Settings. Add-ons that don't keep 50% can't be saved. */
-export async function saveDetailSettings(
-  key: string,
-  input: DetailSettings,
+export async function saveDetailSettings(input: DetailSettings,
 ): Promise<{ ok: true } | Failed> {
   try {
-    const partner = await partnerByKey(key);
-    if (!partner) return { ok: false, message: "This link isn't active." };
+    const partner = await currentPartner();
+    if (!partner) return { ok: false, message: "Please log in again." };
     const raw = mergeSettings(input);
     const vehicles = { ...raw.vehicles };
     for (const t of VEHICLE_TYPES)
@@ -302,13 +294,11 @@ export async function saveDetailSettings(
   }
 }
 
-export async function deleteDetailQuote(
-  key: string,
-  id: string,
+export async function deleteDetailQuote(id: string,
 ): Promise<{ ok: true } | Failed> {
   try {
-    const partner = await partnerByKey(key);
-    if (!partner) return { ok: false, message: "This link isn't active." };
+    const partner = await currentPartner();
+    if (!partner) return { ok: false, message: "Please log in again." };
     const current = await partnerQuote(partner, id);
     if (!current) return { ok: false, message: "That quote wasn't found." };
     if (current.status === "paid")
@@ -410,4 +400,32 @@ export async function startDetailCheckout(input: {
   } catch (err) {
     return fail(err);
   }
+}
+
+const SESSION = { path: "/detail", httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, maxAge: 60 * 60 * 24 * 30 };
+
+/** Log the partner in. A wrong try waits a second, so guessing is slow. */
+export async function loginDetailPartner(username: string, password: string): Promise<{ ok: true } | Failed> {
+  try {
+    const key = await keyForLogin(String(username ?? ""), String(password ?? ""));
+    if (!key) {
+      await new Promise((r) => setTimeout(r, 1000));
+      return { ok: false, message: "That username and password don't match." };
+    }
+    (await cookies()).set(PARTNER_COOKIE, key, SESSION);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The demo, with made-up quotes only. */
+export async function startDetailDemo(): Promise<{ ok: true }> {
+  (await cookies()).set(PARTNER_COOKIE, DEMO_KEY, { ...SESSION, maxAge: 60 * 60 * 24 });
+  return { ok: true };
+}
+
+export async function logoutDetailPartner(): Promise<{ ok: true }> {
+  (await cookies()).delete({ name: PARTNER_COOKIE, path: "/detail" });
+  return { ok: true };
 }

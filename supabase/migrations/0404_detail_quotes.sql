@@ -51,3 +51,6 @@ create index if not exists detail_quotes_partner_idx on public.detail_quotes(par
 
 alter table public.detail_partners enable row level security;
 alter table public.detail_quotes enable row level security;
+
+alter table public.detail_partners add column if not exists username text unique;
+alter table public.detail_partners add column if not exists password_hash text;
