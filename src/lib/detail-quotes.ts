@@ -74,15 +74,22 @@ export interface ProductUse {
 }
 
 /** What `amount` of a product costs, in cents (fractions kept). */
-export function productUseCents(p: DetailProduct | undefined, amount: number): number {
+export function productUseCents(
+  p: DetailProduct | undefined,
+  amount: number,
+): number {
   if (!p || !(p.size > 0) || !(amount > 0)) return 0;
   return (p.priceCents / p.size) * amount;
 }
 
 /** Supplies for one vehicle's standard detail, from the products list. */
-export function suppliesFromProducts(products: DetailProduct[], markupPct = 0): number {
+export function suppliesFromProducts(
+  products: DetailProduct[],
+  markupPct = 0,
+): number {
   return Math.round(
-    products.reduce((sum, p) => sum + productUseCents(p, p.perDetail), 0) * (1 + markupPct / 100),
+    products.reduce((sum, p) => sum + productUseCents(p, p.perDetail), 0) *
+      (1 + markupPct / 100),
   );
 }
 
@@ -95,7 +102,12 @@ export function addOnCostFrom(
 ): number {
   const labor = ((a.minutes ?? 0) / 60) * laborRateCents;
   const product = (a.uses ?? []).reduce(
-    (sum, u) => sum + productUseCents(products.find((p) => p.id === u.productId), u.amount),
+    (sum, u) =>
+      sum +
+      productUseCents(
+        products.find((p) => p.id === u.productId),
+        u.amount,
+      ),
     0,
   );
   return Math.round(labor + product * (1 + markupPct / 100));
@@ -122,7 +134,10 @@ export interface DetailQuote {
   serviceBlurb: string;
   exterior: string[];
   interior: string[];
+  /** What the client pays for the service, after any discount. */
   baseCents: number;
+  /** The one discount on this quote, if any. */
+  discount: QuoteDiscount | null;
   completionTime: string;
   addOns: DetailAddOn[];
   expenses: DetailExpense[];
@@ -133,6 +148,38 @@ export interface DetailQuote {
   amountPaidCents: number | null;
   paidAt: string | null;
   createdAt: string;
+}
+
+/** A discount Apex offers, set in Settings. */
+export interface DetailDiscount {
+  key: string;
+  label: string;
+  kind: "percent" | "dollars";
+  /** Percent off, or cents off. */
+  amount: number;
+}
+
+/** A discount as applied to one quote: what it was and how much it took off. */
+export interface QuoteDiscount extends DetailDiscount {
+  /** The service price before the discount. */
+  beforeCents: number;
+  /** Cents taken off. */
+  cents: number;
+}
+
+/** How much a discount takes off a price, never more than the price. */
+export function discountOff(d: DetailDiscount, priceCents: number): number {
+  const off =
+    d.kind === "percent"
+      ? Math.round((priceCents * Math.min(100, Math.max(0, d.amount))) / 100)
+      : Math.round(Math.max(0, d.amount));
+  return Math.min(priceCents, off);
+}
+
+export function discountLabel(d: DetailDiscount): string {
+  return d.kind === "percent"
+    ? `${d.amount}% off`
+    : `${shortMoney(d.amount)} off`;
 }
 
 export const DEFAULT_EXTERIOR = [
@@ -155,13 +202,62 @@ export const DEFAULT_INTERIOR = [
 
 /** Apex's add-on menu. Cost = extra minutes at the tech rate + the products it uses (set in Settings). */
 export const DEFAULT_ADD_ONS: DetailAddOn[] = [
-  { key: "pet-hair", label: "Pet Hair Removal", cents: 2500, costCents: 1000, minutes: 30, uses: [] },
-  { key: "carpet", label: "Carpet Extraction / Shampoo", cents: 4000, costCents: 1500, minutes: 45, uses: [] },
-  { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 667, minutes: 20, uses: [] },
-  { key: "headlights", label: "Headlight Restoration", cents: 4000, costCents: 1000, minutes: 30, uses: [] },
-  { key: "ceramic", label: "Wax Spray", cents: 4000, costCents: 667, minutes: 20, uses: [] },
-  { key: "engine-bay", label: "Engine Bay Cleaning", cents: 4000, costCents: 1000, minutes: 30, uses: [] },
-  { key: "leather", label: "Leather Conditioning", cents: 2500, costCents: 667, minutes: 20, uses: [] },
+  {
+    key: "pet-hair",
+    label: "Pet Hair Removal",
+    cents: 2500,
+    costCents: 1000,
+    minutes: 30,
+    uses: [],
+  },
+  {
+    key: "carpet",
+    label: "Carpet Extraction / Shampoo",
+    cents: 4000,
+    costCents: 1500,
+    minutes: 45,
+    uses: [],
+  },
+  {
+    key: "odor",
+    label: "Odor Treatment",
+    cents: 4000,
+    costCents: 667,
+    minutes: 20,
+    uses: [],
+  },
+  {
+    key: "headlights",
+    label: "Headlight Restoration",
+    cents: 4000,
+    costCents: 1000,
+    minutes: 30,
+    uses: [],
+  },
+  {
+    key: "ceramic",
+    label: "Wax Spray",
+    cents: 4000,
+    costCents: 667,
+    minutes: 20,
+    uses: [],
+  },
+  {
+    key: "engine-bay",
+    label: "Engine Bay Cleaning",
+    cents: 4000,
+    costCents: 1000,
+    minutes: 30,
+    uses: [],
+  },
+  {
+    key: "leather",
+    label: "Leather Conditioning",
+    cents: 2500,
+    costCents: 667,
+    minutes: 20,
+    uses: [],
+  },
 ];
 
 export function defaultExpenses(vehicleCount: number): DetailExpense[] {
@@ -356,11 +452,20 @@ export interface CancellationPolicy {
   latePct: number;
 }
 
-export const DEFAULT_CANCELLATION: CancellationPolicy = { sameDayPct: 100, lateHours: 24, latePct: 50 };
+export const DEFAULT_CANCELLATION: CancellationPolicy = {
+  sameDayPct: 100,
+  lateHours: 24,
+  latePct: 50,
+};
 
 export function cancellationLines(c: CancellationPolicy): string[] {
-  const out = [`More than ${c.lateHours} hours' notice: free. Full refund or move to another day.`];
-  if (c.latePct > 0) out.push(`Less than ${c.lateHours} hours' notice: ${c.latePct}% of the price is charged.`);
+  const out = [
+    `More than ${c.lateHours} hours' notice: free. Full refund or move to another day.`,
+  ];
+  if (c.latePct > 0)
+    out.push(
+      `Less than ${c.lateHours} hours' notice: ${c.latePct}% of the price is charged.`,
+    );
   out.push(
     c.sameDayPct > 0
       ? `Same-day cancellation or no-show (vehicle not there or not reachable): ${c.sameDayPct === 100 ? "the full price" : `${c.sameDayPct}% of the price`} is charged.`
@@ -385,6 +490,8 @@ export interface DetailSettings {
   materialMarkupPct: number;
   travelCents: number;
   addOns: DetailAddOn[];
+  /** Discounts Apex can put on a quote (one per quote). */
+  discounts: DetailDiscount[];
   cancellation: CancellationPolicy;
 }
 
@@ -408,6 +515,7 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   materialMarkupPct: 50,
   travelCents: 1500,
   addOns: DEFAULT_ADD_ONS,
+  discounts: [],
   cancellation: DEFAULT_CANCELLATION,
 };
 
@@ -424,7 +532,9 @@ export function mergeSettings(raw: unknown): DetailSettings {
   }
   const num = (v: unknown, d: number) =>
     typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d;
-  const products: DetailProduct[] = (Array.isArray(r.products) ? r.products : [])
+  const products: DetailProduct[] = (
+    Array.isArray(r.products) ? r.products : []
+  )
     .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
     .map((p) => ({
       id: p.id,
@@ -450,23 +560,55 @@ export function mergeSettings(raw: unknown): DetailSettings {
     suppliesPerVehicleCents: 0,
     travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
     products,
-    materialMarkupPct: Math.min(500, num(r.materialMarkupPct, DEFAULT_SETTINGS.materialMarkupPct)),
+    materialMarkupPct: Math.min(
+      500,
+      num(r.materialMarkupPct, DEFAULT_SETTINGS.materialMarkupPct),
+    ),
     addOns: (Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns).map(
       (a) => {
         const d = DEFAULT_ADD_ONS.find((x) => x.key === a.key);
         return {
           ...a,
-          minutes: num(a.minutes, a.minutes == null && !a.uses ? (d?.minutes ?? 0) : 0),
+          minutes: num(
+            a.minutes,
+            a.minutes == null && !a.uses ? (d?.minutes ?? 0) : 0,
+          ),
           uses: Array.isArray(a.uses)
-            ? a.uses.filter((u) => u && typeof u.productId === "string" && Number.isFinite(u.amount) && u.amount > 0)
+            ? a.uses.filter(
+                (u) =>
+                  u &&
+                  typeof u.productId === "string" &&
+                  Number.isFinite(u.amount) &&
+                  u.amount > 0,
+              )
             : [],
         };
       },
     ),
+    discounts: (Array.isArray(r.discounts) ? r.discounts : [])
+      .filter(
+        (d) => d && typeof d.key === "string" && typeof d.label === "string",
+      )
+      .map((d) => ({
+        key: d.key,
+        label: d.label,
+        kind:
+          d.kind === "dollars" ? ("dollars" as const) : ("percent" as const),
+        amount: num(d.amount, 0),
+      })),
     cancellation: {
-      sameDayPct: Math.min(100, num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct)),
-      lateHours: Math.min(168, num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours)),
-      latePct: Math.min(100, num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct)),
+      sameDayPct: Math.min(
+        100,
+        num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct),
+      ),
+      lateHours: Math.min(
+        168,
+        num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours),
+      ),
+      latePct: Math.min(
+        100,
+        num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct),
+      ),
     },
   });
 }
@@ -475,10 +617,18 @@ export function mergeSettings(raw: unknown): DetailSettings {
 export function withCosts(s: DetailSettings): DetailSettings {
   return {
     ...s,
-    suppliesPerVehicleCents: suppliesFromProducts(s.products, s.materialMarkupPct),
+    suppliesPerVehicleCents: suppliesFromProducts(
+      s.products,
+      s.materialMarkupPct,
+    ),
     addOns: s.addOns.map((a) => ({
       ...a,
-      costCents: addOnCostFrom(a, s.products, s.laborRateCents, s.materialMarkupPct),
+      costCents: addOnCostFrom(
+        a,
+        s.products,
+        s.laborRateCents,
+        s.materialMarkupPct,
+      ),
     })),
   };
 }
@@ -563,4 +713,42 @@ export function settingsProblems(s: DetailSettings, feeBps: number): string[] {
       ({ a, p }) =>
         `${a.label} keeps ${Math.round(p.margin * 100)}%. Raise it to ${shortMoney(p.priceFor50Cents)} or lower its cost.`,
     );
+}
+
+export interface DiscountedPrice {
+  baseCents: number;
+  discount: QuoteDiscount | null;
+  /** The discount takes Apex under 50%. */
+  tooBig: boolean;
+  /** The most this job can take off and still keep 50%. */
+  maxOffCents: number;
+}
+
+/** Apply one discount to the job's price and check it still keeps 50%. */
+export function applyDiscount(
+  beforeCents: number,
+  d: DetailDiscount | null | undefined,
+  expenses: DetailExpense[],
+  feeBps: number,
+): DiscountedPrice {
+  const floor =
+    beforeCents > 0
+      ? servicePnl(beforeCents, expenses, feeBps).priceFor50Cents
+      : 0;
+  const maxOffCents = Math.max(0, beforeCents - floor);
+  if (!d || beforeCents <= 0)
+    return {
+      baseCents: beforeCents,
+      discount: null,
+      tooBig: false,
+      maxOffCents,
+    };
+  const cents = discountOff(d, beforeCents);
+  const baseCents = beforeCents - cents;
+  return {
+    baseCents,
+    discount: { ...d, beforeCents, cents },
+    tooBig: cents > 0 && !servicePnl(baseCents, expenses, feeBps).ok,
+    maxOffCents,
+  };
 }

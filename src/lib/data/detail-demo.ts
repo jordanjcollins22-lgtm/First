@@ -64,7 +64,10 @@ export function newDemoSlug(): string {
   return `dddd${randomBytes(4).toString("hex")}`;
 }
 
-type Stored = Omit<DetailQuote, "exterior" | "interior" | "feeBps" | "cancellation">;
+type Stored = Omit<
+  DetailQuote,
+  "exterior" | "interior" | "feeBps" | "cancellation"
+>;
 
 function seed(): Stored[] {
   return [
@@ -87,13 +90,13 @@ function seed(): Stored[] {
           type: "SUV",
         },
       ],
-      request:
-        "Complete detail, interior and exterior, on both vehicles.",
+      request: "Complete detail, interior and exterior, on both vehicles.",
       serviceTitle: "Complete Detail",
       serviceSubtitle: "Interior & Exterior",
       serviceBlurb:
         "A deep clean inside and out to restore, refresh, and protect both vehicles.",
       baseCents: 42500,
+      discount: null,
       completionTime: "6 – 8 Hours",
       addOns: DEFAULT_ADD_ONS.filter((a) => a.key !== "headlights"),
       expenses: [
@@ -132,9 +135,11 @@ async function write(list: Stored[]): Promise<void> {
 function full(s: Stored, settings: DetailSettings): DetailQuote {
   return {
     ...s,
+    discount: s.discount ?? null,
     exterior: DEFAULT_EXTERIOR,
     interior: DEFAULT_INTERIOR,
-    feeBps: DEMO_FEE_BPS, cancellation: settings.cancellation,
+    feeBps: DEMO_FEE_BPS,
+    cancellation: settings.cancellation,
   };
 }
 
@@ -160,6 +165,7 @@ export async function demoCreate(): Promise<string> {
     serviceBlurb:
       "A deep clean inside and out to restore, refresh, and protect your vehicle.",
     baseCents: 0,
+    discount: null,
     completionTime: "3 – 4 Hours",
     addOns: DEFAULT_ADD_ONS,
     expenses: [],

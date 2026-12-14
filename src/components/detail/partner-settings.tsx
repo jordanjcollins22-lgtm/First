@@ -91,6 +91,12 @@ type PRow = {
   unit: string;
   perDetail: string;
 };
+type DRow = {
+  key: string;
+  label: string;
+  kind: "percent" | "dollars";
+  amount: string;
+};
 const numOr0 = (v: string) => Math.max(0, Number(v) || 0);
 
 export function PartnerSettings({
@@ -153,8 +159,20 @@ export function PartnerSettings({
     })),
   );
 
-  const [sameDayPct, setSameDayPct] = useState(String(settings.cancellation.sameDayPct));
-  const [lateHours, setLateHours] = useState(String(settings.cancellation.lateHours));
+  const [discounts, setDiscounts] = useState<DRow[]>(
+    settings.discounts.map((d) => ({
+      key: d.key,
+      label: d.label,
+      kind: d.kind,
+      amount: d.kind === "dollars" ? dollars(d.amount) : String(d.amount),
+    })),
+  );
+  const [sameDayPct, setSameDayPct] = useState(
+    String(settings.cancellation.sameDayPct),
+  );
+  const [lateHours, setLateHours] = useState(
+    String(settings.cancellation.lateHours),
+  );
   const [latePct, setLatePct] = useState(String(settings.cancellation.latePct));
 
   const current: DetailSettings = withCosts({
@@ -205,6 +223,17 @@ export function PartnerSettings({
           .filter((u) => u.productId && u.amount > 0),
       }))
       .filter((a) => a.label && a.cents > 0),
+    discounts: discounts
+      .map((d) => ({
+        key: d.key,
+        label: d.label.trim(),
+        kind: d.kind,
+        amount:
+          d.kind === "dollars"
+            ? toCents(d.amount)
+            : Math.min(100, numOr0(d.amount)),
+      }))
+      .filter((d) => d.label && d.amount > 0),
     cancellation: {
       sameDayPct: Math.min(100, Math.max(0, Number(sameDayPct) || 0)),
       lateHours: Math.min(168, Math.max(0, Number(lateHours) || 0)),
@@ -318,8 +347,8 @@ export function PartnerSettings({
               <p className="text-sm text-white/70">
                 These fill in the expenses on every quote. You can still change
                 them on any one quote. Supplies are worked out from your
-                products below, plus the material markup (tax, shipping,
-                waste). Add-on product costs get the same markup.
+                products below, plus the material markup (tax, shipping, waste).
+                Add-on product costs get the same markup.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <label>
@@ -393,7 +422,9 @@ export function PartnerSettings({
                         style={inputStyle}
                         value={p.name}
                         placeholder="Product name"
-                        onChange={(e) => setProduct(i, { name: e.target.value })}
+                        onChange={(e) =>
+                          setProduct(i, { name: e.target.value })
+                        }
                       />
                       <button
                         type="button"
@@ -443,7 +474,9 @@ export function PartnerSettings({
                           style={inputStyle}
                           value={p.size}
                           placeholder="128"
-                          onChange={(e) => setProduct(i, { size: e.target.value })}
+                          onChange={(e) =>
+                            setProduct(i, { size: e.target.value })
+                          }
                         />
                       </label>
                       <label>
@@ -453,7 +486,9 @@ export function PartnerSettings({
                           style={inputStyle}
                           value={p.unit}
                           placeholder="oz"
-                          onChange={(e) => setProduct(i, { unit: e.target.value })}
+                          onChange={(e) =>
+                            setProduct(i, { unit: e.target.value })
+                          }
                         />
                       </label>
                       <label>
@@ -595,7 +630,10 @@ export function PartnerSettings({
                     {a.uses.map((u, k) => {
                       const prod = named.find((x) => x.id === u.productId);
                       return (
-                        <div key={k} className="flex items-center gap-2 text-sm">
+                        <div
+                          key={k}
+                          className="flex items-center gap-2 text-sm"
+                        >
                           <select
                             className={`${input} text-sm`}
                             style={inputStyle}
@@ -603,7 +641,9 @@ export function PartnerSettings({
                             onChange={(e) =>
                               setAddOn(i, {
                                 uses: a.uses.map((x, m) =>
-                                  m === k ? { ...x, productId: e.target.value } : x,
+                                  m === k
+                                    ? { ...x, productId: e.target.value }
+                                    : x,
                                 ),
                               })
                             }
@@ -624,7 +664,9 @@ export function PartnerSettings({
                             onChange={(e) =>
                               setAddOn(i, {
                                 uses: a.uses.map((x, m) =>
-                                  m === k ? { ...x, amount: e.target.value } : x,
+                                  m === k
+                                    ? { ...x, amount: e.target.value }
+                                    : x,
                                 ),
                               })
                             }
@@ -698,23 +740,141 @@ export function PartnerSettings({
             </Panel>
           </div>
 
+          {/* Discounts */}
+          <div className="mt-5">
+            <GoldTab>Discounts</GoldTab>
+            <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">
+                Pick one of these on any quote. It comes off the detail price
+                (not add-ons). A quote can&apos;t be sent if the discount drops
+                you under 50%.
+              </p>
+              {discounts.map((d, i) => (
+                <div
+                  key={d.key}
+                  className="grid grid-cols-[minmax(0,1fr)_4.5rem_3.75rem_auto] items-center gap-2"
+                >
+                  <input
+                    className={input}
+                    style={inputStyle}
+                    value={d.label}
+                    placeholder="e.g. First-time client"
+                    onChange={(e) =>
+                      setDiscounts(
+                        discounts.map((x, j) =>
+                          j === i ? { ...x, label: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                  <input
+                    inputMode="decimal"
+                    className={input}
+                    style={inputStyle}
+                    value={d.amount}
+                    placeholder="10"
+                    onChange={(e) =>
+                      setDiscounts(
+                        discounts.map((x, j) =>
+                          j === i ? { ...x, amount: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                  <select
+                    className={`${input} px-2`}
+                    style={inputStyle}
+                    value={d.kind}
+                    onChange={(e) =>
+                      setDiscounts(
+                        discounts.map((x, j) =>
+                          j === i
+                            ? {
+                                ...x,
+                                kind:
+                                  e.target.value === "dollars"
+                                    ? "dollars"
+                                    : "percent",
+                              }
+                            : x,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="percent">%</option>
+                    <option value="dollars">$</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDiscounts(discounts.filter((_, j) => j !== i))
+                    }
+                    className="px-1 text-xl text-white/60"
+                    aria-label="Remove discount"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setDiscounts([
+                    ...discounts,
+                    {
+                      key: `disc-${Date.now().toString(36)}`,
+                      label: "",
+                      kind: "percent",
+                      amount: "",
+                    },
+                  ])
+                }
+                className="w-full rounded-lg border border-dashed py-2.5 text-sm font-bold uppercase"
+                style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+              >
+                + Discount
+              </button>
+            </Panel>
+          </div>
+
           {/* Cancellations */}
           <div className="mt-5">
             <GoldTab>Cancellations</GoldTab>
             <Panel className="space-y-3 rounded-tl-none">
-              <p className="text-sm text-white/70">Shown on every quote above the pay button. Charged as a percent of what they paid.</p>
+              <p className="text-sm text-white/70">
+                Shown on every quote above the pay button. Charged as a percent
+                of what they paid.
+              </p>
               <div className="grid grid-cols-3 gap-2">
                 <label>
                   <Label>Same day %</Label>
-                  <input inputMode="numeric" className={input} style={inputStyle} value={sameDayPct} onChange={(e) => setSameDayPct(e.target.value)} />
+                  <input
+                    inputMode="numeric"
+                    className={input}
+                    style={inputStyle}
+                    value={sameDayPct}
+                    onChange={(e) => setSameDayPct(e.target.value)}
+                  />
                 </label>
                 <label>
                   <Label>Notice (hrs)</Label>
-                  <input inputMode="numeric" className={input} style={inputStyle} value={lateHours} onChange={(e) => setLateHours(e.target.value)} />
+                  <input
+                    inputMode="numeric"
+                    className={input}
+                    style={inputStyle}
+                    value={lateHours}
+                    onChange={(e) => setLateHours(e.target.value)}
+                  />
                 </label>
                 <label>
                   <Label>Late %</Label>
-                  <input inputMode="numeric" className={input} style={inputStyle} value={latePct} onChange={(e) => setLatePct(e.target.value)} />
+                  <input
+                    inputMode="numeric"
+                    className={input}
+                    style={inputStyle}
+                    value={latePct}
+                    onChange={(e) => setLatePct(e.target.value)}
+                  />
                 </label>
               </div>
               <ul className="list-disc space-y-1 pl-5 text-xs text-white/70">

@@ -14,8 +14,14 @@ import {
   demoUpdate,
   isDemoSlug,
 } from "@/lib/data/detail-demo";
-import { currentPartner, keyForLogin,
-  passwordMatches, partnerQuote, detailQuoteBySlug, PARTNER_COOKIE } from "@/lib/data/detail-quotes-data";
+import {
+  currentPartner,
+  keyForLogin,
+  passwordMatches,
+  partnerQuote,
+  detailQuoteBySlug,
+  PARTNER_COOKIE,
+} from "@/lib/data/detail-quotes-data";
 import { cookies } from "next/headers";
 import { DEMO_KEY } from "@/lib/data/detail-demo";
 import {
@@ -28,6 +34,9 @@ import {
   VEHICLE_TYPES,
   type DetailAddOn,
   type DetailProduct,
+  type DetailDiscount,
+  applyDiscount,
+  shortMoney,
   type ProductUse,
   withCosts,
   type DetailExpense,
@@ -62,7 +71,9 @@ function fail(err: unknown): Failed {
 }
 
 /** A blank quote with Apex's standard service and add-on menu, ready to fill in. */
-export async function createDetailQuote(): Promise<{ ok: true; id: string } | Failed> {
+export async function createDetailQuote(): Promise<
+  { ok: true; id: string } | Failed
+> {
   try {
     const partner = await currentPartner();
     if (!partner) return { ok: false, message: "Please log in again." };
@@ -102,6 +113,8 @@ export interface DetailQuoteInput {
   vehicles: DetailVehicle[];
   expenses: DetailExpense[];
   notes: string[];
+  /** Key of the one discount from Settings, or empty for none. */
+  discountKey?: string;
 }
 
 function cents(n: unknown): number {
@@ -141,6 +154,7 @@ function clean(input: DetailQuoteInput): DetailQuoteInput {
       .map((n) => text(n, 300))
       .filter(Boolean)
       .slice(0, 10),
+    discountKey: text(input.discountKey ?? "", 40),
   };
 }
 
@@ -158,7 +172,8 @@ function quoteBlockers(q: DetailQuoteInput): string[] {
  * from the partner's Settings, with the price raised just enough to keep 50%
  * if this job's expenses call for it. With approve, the client link turns on.
  */
-export async function saveDetailQuote(id: string,
+export async function saveDetailQuote(
+  id: string,
   input: DetailQuoteInput,
   approve: boolean,
 ): Promise<{ ok: true; slug: string; status: string } | Failed> {
@@ -180,6 +195,17 @@ export async function saveDetailQuote(id: string,
     }
     const s = partner.settings;
     const price = quotePrice(s, q.vehicles, q.expenses, partner.feeBps);
+    const d = applyDiscount(
+      price.baseCents,
+      s.discounts.find((x) => x.key === q.discountKey),
+      q.expenses,
+      partner.feeBps,
+    );
+    if (approve && d.tooBig)
+      return {
+        ok: false,
+        message: `That discount takes this job under 50%. The most it can take off is ${shortMoney(d.maxOffCents)}.`,
+      };
     const addOns = s.addOns.filter(
       (a) => a.label.trim() && a.cents > 0 && addOnPnl(a, partner.feeBps).ok,
     );
@@ -193,7 +219,8 @@ export async function saveDetailQuote(id: string,
       vehicles: q.vehicles,
       expenses: q.expenses,
       notes: q.notes,
-      baseCents: price.baseCents,
+      baseCents: d.baseCents,
+      discount: d.discount,
       addOns,
       serviceTitle: s.serviceTitle,
       serviceSubtitle: s.serviceSubtitle,
@@ -218,6 +245,7 @@ export async function saveDetailQuote(id: string,
         expenses: fields.expenses,
         notes: fields.notes,
         base_cents: fields.baseCents,
+        discount: fields.discount,
         add_ons: fields.addOns,
         service_title: fields.serviceTitle,
         service_subtitle: fields.serviceSubtitle,
@@ -241,7 +269,8 @@ export async function saveDetailQuote(id: string,
 }
 
 /** The partner's Settings. Add-ons that don't keep 50% can't be saved. */
-export async function saveDetailSettings(input: DetailSettings,
+export async function saveDetailSettings(
+  input: DetailSettings,
 ): Promise<{ ok: true } | Failed> {
   try {
     const partner = await currentPartner();
@@ -281,7 +310,10 @@ export async function saveDetailSettings(input: DetailSettings,
       laborRateCents: cents(raw.laborRateCents),
       suppliesPerVehicleCents: 0,
       products,
-      materialMarkupPct: Math.min(500, Math.max(0, Number(raw.materialMarkupPct) || 0)),
+      materialMarkupPct: Math.min(
+        500,
+        Math.max(0, Number(raw.materialMarkupPct) || 0),
+      ),
       travelCents: cents(raw.travelCents),
       addOns: arr<DetailAddOn>(raw.addOns)
         .slice(0, 20)
@@ -293,11 +325,27 @@ export async function saveDetailSettings(input: DetailSettings,
           minutes: Math.min(600, Math.max(0, Number(a.minutes) || 0)),
           uses: arr<ProductUse>(a.uses)
             .filter((u) => products.some((p) => p.id === u.productId))
-            .map((u) => ({ productId: u.productId, amount: Math.min(100000, Math.max(0, Number(u.amount) || 0)) }))
+            .map((u) => ({
+              productId: u.productId,
+              amount: Math.min(100000, Math.max(0, Number(u.amount) || 0)),
+            }))
             .filter((u) => u.amount > 0)
             .slice(0, 10),
         }))
         .filter((a) => a.label && a.cents > 0),
+      discounts: arr<DetailDiscount>(raw.discounts)
+        .slice(0, 20)
+        .map((x, i) => ({
+          key: text(x.key, 40).replace(/[^a-z0-9-]/gi, "") || `disc-${i + 1}`,
+          label: text(x.label, 60),
+          kind:
+            x.kind === "dollars" ? ("dollars" as const) : ("percent" as const),
+          amount:
+            x.kind === "dollars"
+              ? cents(x.amount)
+              : Math.min(100, Math.max(0, Number(x.amount) || 0)),
+        }))
+        .filter((x) => x.label && x.amount > 0),
       cancellation: raw.cancellation,
     });
     const problems = settingsProblems(s, partner.feeBps);
@@ -318,7 +366,8 @@ export async function saveDetailSettings(input: DetailSettings,
   }
 }
 
-export async function deleteDetailQuote(id: string,
+export async function deleteDetailQuote(
+  id: string,
 ): Promise<{ ok: true } | Failed> {
   try {
     const partner = await currentPartner();
@@ -379,7 +428,7 @@ export async function startDetailCheckout(input: {
             currency: "usd",
             unit_amount: quote.baseCents,
             product_data: {
-              name: `Apex Shine: ${quote.serviceTitle}${vehicles ? ` (${vehicles})` : ""}`,
+              name: `Apex Shine: ${quote.serviceTitle}${vehicles ? ` (${vehicles})` : ""}${quote.discount ? `, ${quote.discount.label} applied` : ""}`,
               ...(quote.address ? { description: quote.address } : {}),
             },
           },
@@ -429,12 +478,23 @@ export async function startDetailCheckout(input: {
 const DEMO_PASSWORD_HASH =
   "27476dcb34e94f2c673b6d6237620951:dbd6294f45db1cc84a04e3eddb0bf35a9e9468aa40b1003eff907f0842c9c208e62de85403a61a29f30d7d1ba078fc907759a2448a0f3d92583ad15c2fe088d6";
 
-const SESSION = { path: "/detail", httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, maxAge: 60 * 60 * 24 * 30 };
+const SESSION = {
+  path: "/detail",
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  maxAge: 60 * 60 * 24 * 30,
+};
 
 /** Log the partner in. A wrong try waits a second, so guessing is slow. */
-export async function loginDetailPartner(username: string, password: string): Promise<{ ok: true } | Failed> {
+export async function loginDetailPartner(
+  username: string,
+  password: string,
+): Promise<{ ok: true } | Failed> {
   try {
-    const name = String(username ?? "").trim().toLowerCase();
+    const name = String(username ?? "")
+      .trim()
+      .toLowerCase();
     // Demo login: made-up quotes kept in a cookie, nothing touches the database.
     const key =
       name === "demo"
@@ -446,13 +506,16 @@ export async function loginDetailPartner(username: string, password: string): Pr
       await new Promise((r) => setTimeout(r, 1000));
       return { ok: false, message: "That username and password don't match." };
     }
-    (await cookies()).set(PARTNER_COOKIE, key, key === DEMO_KEY ? { ...SESSION, maxAge: 60 * 60 * 24 } : SESSION);
+    (await cookies()).set(
+      PARTNER_COOKIE,
+      key,
+      key === DEMO_KEY ? { ...SESSION, maxAge: 60 * 60 * 24 } : SESSION,
+    );
     return { ok: true };
   } catch (err) {
     return fail(err);
   }
 }
-
 
 export async function logoutDetailPartner(): Promise<{ ok: true }> {
   (await cookies()).delete({ name: PARTNER_COOKIE, path: "/detail" });
