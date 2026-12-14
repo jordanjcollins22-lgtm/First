@@ -138,7 +138,6 @@ export const DEFAULT_EXTERIOR = [
   "Bug and road grime removal",
   "Exterior window cleaning",
   "Tire dressing",
-  "Spray wax protection",
 ];
 
 export const DEFAULT_INTERIOR = [
@@ -157,7 +156,8 @@ export const DEFAULT_ADD_ONS: DetailAddOn[] = [
   { key: "carpet", label: "Carpet Extraction / Shampoo", cents: 4000, costCents: 1500, minutes: 45, uses: [] },
   { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 667, minutes: 20, uses: [] },
   { key: "headlights", label: "Headlight Restoration", cents: 4000, costCents: 1000, minutes: 30, uses: [] },
-  { key: "ceramic", label: "Ceramic Spray Topper", cents: 4000, costCents: 667, minutes: 20, uses: [] },
+  { key: "ceramic", label: "Wax Spray", cents: 4000, costCents: 667, minutes: 20, uses: [] },
+  { key: "engine-bay", label: "Engine Bay Cleaning", cents: 4000, costCents: 1000, minutes: 30, uses: [] },
   { key: "leather", label: "Leather Conditioning", cents: 2500, costCents: 667, minutes: 20, uses: [] },
 ];
 
