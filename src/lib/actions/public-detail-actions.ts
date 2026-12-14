@@ -14,7 +14,8 @@ import {
   demoUpdate,
   isDemoSlug,
 } from "@/lib/data/detail-demo";
-import { currentPartner, keyForLogin, partnerQuote, detailQuoteBySlug, PARTNER_COOKIE } from "@/lib/data/detail-quotes-data";
+import { currentPartner, keyForLogin,
+  passwordMatches, partnerQuote, detailQuoteBySlug, PARTNER_COOKIE } from "@/lib/data/detail-quotes-data";
 import { cookies } from "next/headers";
 import { DEMO_KEY } from "@/lib/data/detail-demo";
 import {
@@ -402,28 +403,33 @@ export async function startDetailCheckout(input: {
   }
 }
 
+const DEMO_PASSWORD_HASH =
+  "27476dcb34e94f2c673b6d6237620951:dbd6294f45db1cc84a04e3eddb0bf35a9e9468aa40b1003eff907f0842c9c208e62de85403a61a29f30d7d1ba078fc907759a2448a0f3d92583ad15c2fe088d6";
+
 const SESSION = { path: "/detail", httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, maxAge: 60 * 60 * 24 * 30 };
 
 /** Log the partner in. A wrong try waits a second, so guessing is slow. */
 export async function loginDetailPartner(username: string, password: string): Promise<{ ok: true } | Failed> {
   try {
-    const key = await keyForLogin(String(username ?? ""), String(password ?? ""));
+    const name = String(username ?? "").trim().toLowerCase();
+    // Demo login: made-up quotes kept in a cookie, nothing touches the database.
+    const key =
+      name === "demo"
+        ? passwordMatches(String(password ?? ""), DEMO_PASSWORD_HASH)
+          ? DEMO_KEY
+          : null
+        : await keyForLogin(name, String(password ?? ""));
     if (!key) {
       await new Promise((r) => setTimeout(r, 1000));
       return { ok: false, message: "That username and password don't match." };
     }
-    (await cookies()).set(PARTNER_COOKIE, key, SESSION);
+    (await cookies()).set(PARTNER_COOKIE, key, key === DEMO_KEY ? { ...SESSION, maxAge: 60 * 60 * 24 } : SESSION);
     return { ok: true };
   } catch (err) {
     return fail(err);
   }
 }
 
-/** The demo, with made-up quotes only. */
-export async function startDetailDemo(): Promise<{ ok: true }> {
-  (await cookies()).set(PARTNER_COOKIE, DEMO_KEY, { ...SESSION, maxAge: 60 * 60 * 24 });
-  return { ok: true };
-}
 
 export async function logoutDetailPartner(): Promise<{ ok: true }> {
   (await cookies()).delete({ name: PARTNER_COOKIE, path: "/detail" });
