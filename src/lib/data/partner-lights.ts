@@ -29,7 +29,9 @@ export type PartnerLightsResult = { ok: true } | { ok: false; error: string };
  * customer by itself: the picture and price are made by hand and approved
  * like the Facebook leads.
  */
-export async function handlePartnerLights(input: PartnerLightsInput): Promise<PartnerLightsResult> {
+export async function handlePartnerLights(
+  input: PartnerLightsInput,
+): Promise<PartnerLightsResult> {
   const db = createAdminClient() as unknown as Db;
   const label = partnerLabel(input.partner);
   const { data, error } = await db
@@ -55,7 +57,10 @@ export async function handlePartnerLights(input: PartnerLightsInput): Promise<Pa
     .single();
   if (error || !data) {
     log.error("partner-lights.save_failed", error);
-    return { ok: false, error: "Something went wrong on our end. Please try again." };
+    return {
+      ok: false,
+      error: "Something went wrong on our end. Please try again.",
+    };
   }
   const id = (data as { id: string }).id;
   if (input.isTest) return { ok: true };
@@ -73,12 +78,19 @@ export async function handlePartnerLights(input: PartnerLightsInput): Promise<Pa
       source: `Partner lights link (${label})`,
       tags: ["partner-lead", `partner-${input.partner}`, "christmas-lights"],
     });
-    await note(db, id, { ghl_contact_id: contactId }, `Signed up from ${label}'s link`);
+    await note(
+      db,
+      id,
+      { ghl_contact_id: contactId },
+      `Signed up from ${label}'s link`,
+    );
   } catch (e) {
-    log.warn("partner-lights.contact_failed", { error: e instanceof Error ? e.message : String(e) });
+    log.warn("partner-lights.contact_failed", {
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
   await alertTeam(
-    `NEW LIGHTS SIGN-UP from ${label}'s link: ${input.name}, ${input.address}, ${input.phone}, ${input.email}. Nothing has been sent to them yet; build their picture and price.`
+    `NEW LIGHTS SIGN-UP from ${label}'s link: ${input.name}, ${input.address}, ${input.phone}, ${input.email}. Nothing has been sent to them yet; build their picture and price.`,
   );
   return { ok: true };
 }

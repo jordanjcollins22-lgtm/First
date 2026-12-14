@@ -1,7 +1,11 @@
 import { agreedTotal, agreedTotalCents } from "@/lib/agreed-total";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { orderProjects, type ClientProject, type ProjectStage } from "@/lib/client-portal";
+import {
+  orderProjects,
+  type ClientProject,
+  type ProjectStage,
+} from "@/lib/client-portal";
 
 /**
  * One client's own work, read as themselves.
@@ -38,7 +42,11 @@ export async function currentClient(): Promise<ClientIdentity | null> {
   // Staff first. Somebody with a profile is a member of staff and has the
   // whole app; sending them to a client page would be confusing rather than
   // dangerous, but it is still the wrong screen.
-  const { data: profile } = await admin.from("profiles").select("id").eq("id", user.id).maybeSingle();
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("id", user.id)
+    .maybeSingle();
   if (profile) return null;
 
   const { data: customer } = await admin
@@ -62,7 +70,9 @@ export async function currentClient(): Promise<ClientIdentity | null> {
  * Their projects, their quotes and what is left to pay, and nothing about
  * anybody else. Money is summed from what is attached to their own jobs.
  */
-export async function projectsForClient(customerId: string): Promise<ClientProject[]> {
+export async function projectsForClient(
+  customerId: string,
+): Promise<ClientProject[]> {
   const admin = createAdminClient();
 
   const { data: properties } = await admin
@@ -72,25 +82,36 @@ export async function projectsForClient(customerId: string): Promise<ClientProje
 
   const propertyIds = (properties ?? []).map((p) => p.id);
   if (propertyIds.length === 0) return [];
-  const addressOf = new Map((properties ?? []).map((p) => [p.id, p.address ?? ""]));
+  const addressOf = new Map(
+    (properties ?? []).map((p) => [p.id, p.address ?? ""]),
+  );
 
   const { data: jobs } = await admin
     .from("jobs")
-    .select("id, property_id, status, evaluation_date, evaluation_status, evaluation_mode, updated_at, created_at")
+    .select(
+      "id, property_id, status, evaluation_date, evaluation_status, evaluation_mode, updated_at, created_at",
+    )
     .in("property_id", propertyIds);
 
   const rows = jobs ?? [];
   if (rows.length === 0) return [];
   const jobIds = rows.map((job) => job.id);
 
-  const [{ data: proposals }, { data: payments }, { data: observers }] = await Promise.all([
-    admin
-      .from("job_proposals")
-      .select("job_id, token, status, total_cost, discount_amount, paid_at")
-      .in("job_id", jobIds),
-    admin.from("payments").select("job_id, amount_cents, surcharge_cents").in("job_id", jobIds),
-    admin.from("job_observers").select("job_id, token, revoked_at").in("job_id", jobIds),
-  ]);
+  const [{ data: proposals }, { data: payments }, { data: observers }] =
+    await Promise.all([
+      admin
+        .from("job_proposals")
+        .select("job_id, token, status, total_cost, discount_amount, paid_at")
+        .in("job_id", jobIds),
+      admin
+        .from("payments")
+        .select("job_id, amount_cents, surcharge_cents")
+        .in("job_id", jobIds),
+      admin
+        .from("job_observers")
+        .select("job_id, token, revoked_at")
+        .in("job_id", jobIds),
+    ]);
 
   const proposalOf = new Map((proposals ?? []).map((p) => [p.job_id, p]));
   const paidOf = new Map<string, number>();
@@ -100,7 +121,9 @@ export async function projectsForClient(customerId: string): Promise<ClientProje
     paidOf.set(payment.job_id, (paidOf.get(payment.job_id) ?? 0) + cents);
   }
   const progressOf = new Map(
-    (observers ?? []).filter((o) => !o.revoked_at).map((o) => [o.job_id, o.token])
+    (observers ?? [])
+      .filter((o) => !o.revoked_at)
+      .map((o) => [o.job_id, o.token]),
   );
 
   return orderProjects(
@@ -118,21 +141,24 @@ export async function projectsForClient(customerId: string): Promise<ClientProje
         digital: job.evaluation_mode === "digital",
         // Only ever a quote they are meant to see. A draft the office is still
         // writing is not one of them.
-        proposalToken: proposal && proposal.status !== "needs_approval" ? proposal.token : null,
+        proposalToken:
+          proposal && proposal.status !== "needs_approval"
+            ? proposal.token
+            : null,
         proposalStatus: proposal?.status ?? null,
         totalCost: agreedTotal(proposal),
         outstandingCents: settled ? 0 : Math.max(0, totalCents - collected),
         progressToken: progressOf.get(job.id) ?? null,
         updatedAt: job.updated_at ?? job.created_at ?? new Date().toISOString(),
       };
-    })
+    }),
   );
 }
 
 /** Where a job has got to, in the client's terms rather than ours. */
 function stageOf(
   job: { status: string | null; evaluation_status: string | null },
-  proposalStatus: string | null
+  proposalStatus: string | null,
 ): ProjectStage {
   if (job.status === "cancelled") return "cancelled";
   if (job.status === "completed") return "finished";
@@ -140,6 +166,7 @@ function stageOf(
   if (job.status === "approved" || proposalStatus === "accepted") {
     return job.status === "approved" ? "scheduled" : "accepted";
   }
-  if (proposalStatus === "sent" || proposalStatus === "declined") return "quoted";
+  if (proposalStatus === "sent" || proposalStatus === "declined")
+    return "quoted";
   return "evaluation_booked";
 }

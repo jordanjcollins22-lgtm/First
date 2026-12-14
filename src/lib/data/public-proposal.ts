@@ -59,13 +59,15 @@ interface EmbeddedProposal {
  * world, and a proposal that will not open because an embed stopped resolving
  * is worse than a slow one. The worst case is what it did before.
  */
-export async function getProposalByToken(token: string): Promise<PublicProposal | null> {
+export async function getProposalByToken(
+  token: string,
+): Promise<PublicProposal | null> {
   const admin = createAdminClient();
 
   const { data: proposal, error } = await admin
     .from("job_proposals")
     .select(
-      "*, jobs(property_id, properties(address, customer_id, customers(name, organization_id, organizations(name))))"
+      "*, jobs(property_id, properties(address, customer_id, customers(name, organization_id, organizations(name))))",
     )
     .eq("token", token)
     .maybeSingle();
@@ -88,7 +90,7 @@ export async function getProposalByToken(token: string): Promise<PublicProposal 
     proposal: proposal as unknown as JobProposal,
     serviceNames: await serviceNamesFor(
       proposal as { scope_snapshot?: unknown },
-      customer?.organization_id
+      customer?.organization_id,
     ),
     propertyAddress: property.address,
     customerName: customer?.name ?? "",
@@ -104,7 +106,7 @@ export async function getProposalByToken(token: string): Promise<PublicProposal 
  */
 async function serviceNamesFor(
   proposal: { scope_snapshot?: unknown },
-  organizationId: string | undefined
+  organizationId: string | undefined,
 ): Promise<Record<string, string>> {
   if (!organizationId) return {};
   if (!needsServiceNames(proposal.scope_snapshot)) return {};
@@ -116,7 +118,10 @@ async function serviceNamesFor(
     .eq("organization_id", organizationId);
 
   const serviceNames: Record<string, string> = {};
-  for (const row of (data ?? []) as { service_type_id: string; name: string }[]) {
+  for (const row of (data ?? []) as {
+    service_type_id: string;
+    name: string;
+  }[]) {
     serviceNames[row.service_type_id] = row.name;
   }
   return serviceNames;
@@ -163,7 +168,11 @@ async function chainedLookup(token: string): Promise<PublicProposal | null> {
   if (customerError) throw customerError;
 
   const { data: org, error: orgError } = customer
-    ? await admin.from("organizations").select("name").eq("id", customer.organization_id).maybeSingle()
+    ? await admin
+        .from("organizations")
+        .select("name")
+        .eq("id", customer.organization_id)
+        .maybeSingle()
     : { data: null, error: null };
   if (orgError) throw orgError;
 
@@ -171,7 +180,7 @@ async function chainedLookup(token: string): Promise<PublicProposal | null> {
     proposal: proposal as unknown as JobProposal,
     serviceNames: await serviceNamesFor(
       proposal as { scope_snapshot?: unknown },
-      customer?.organization_id
+      customer?.organization_id,
     ),
     propertyAddress: property.address,
     customerName: customer?.name ?? "",
@@ -182,6 +191,9 @@ async function chainedLookup(token: string): Promise<PublicProposal | null> {
 /** The name a client sees at the top: JS Junk Removal's proposals carry their own brand (options.brand). */
 function brandName(proposal: unknown, orgName: string): string {
   const options = (proposal as { options?: unknown } | null)?.options;
-  const brand = options && typeof options === "object" ? (options as { brand?: unknown }).brand : null;
+  const brand =
+    options && typeof options === "object"
+      ? (options as { brand?: unknown }).brand
+      : null;
   return brand === "junk" ? "JS Junk Removal" : orgName;
 }

@@ -2,7 +2,11 @@ import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentOrganizationId } from "@/lib/data/organizations";
-import { overheadFrom, type OverheadBreakdown, type OverheadGroup } from "@/lib/overhead";
+import {
+  overheadFrom,
+  type OverheadBreakdown,
+  type OverheadGroup,
+} from "@/lib/overhead";
 import {
   detectRecurring,
   isLive,
@@ -109,184 +113,206 @@ export interface RecurringBoard {
 
 const LOOKBACK_DAYS = 400;
 
-export const getRecurringBoard = cache(async function getRecurringBoard(): Promise<RecurringBoard> {
-  const supabase = await createClient();
-  const organizationId = await getCurrentOrganizationId();
+export const getRecurringBoard = cache(
+  async function getRecurringBoard(): Promise<RecurringBoard> {
+    const supabase = await createClient();
+    const organizationId = await getCurrentOrganizationId();
 
-  const since = new Date();
-  since.setUTCDate(since.getUTCDate() - LOOKBACK_DAYS);
-  const sinceDay = since.toISOString().slice(0, 10);
+    const since = new Date();
+    since.setUTCDate(since.getUTCDate() - LOOKBACK_DAYS);
+    const sinceDay = since.toISOString().slice(0, 10);
 
-  const [{ data: txnRows }, { data: accounts }, { data: decisions }] = await Promise.all([
-      supabase
-        .from("bank_transactions")
-        .select("id, name, merchant, amount, posted_on, account_id, category")
-        .eq("organization_id", organizationId)
-        .gt("amount", 0)
-        .eq("pending", false)
-        .gte("posted_on", sinceDay)
-        .order("posted_on"),
-      supabase.from("bank_accounts").select("id, name, mask").eq("organization_id", organizationId),
-      supabase
-        .from("recurring_decisions")
-        .select(
-          "merchant_key, label, kind, confirmed_at, dismissed_at, cancel_wanted, note, overhead_group, included_at, amount_basis"
-        )
-        .eq("organization_id", organizationId),
-    ]);
+    const [{ data: txnRows }, { data: accounts }, { data: decisions }] =
+      await Promise.all([
+        supabase
+          .from("bank_transactions")
+          .select("id, name, merchant, amount, posted_on, account_id, category")
+          .eq("organization_id", organizationId)
+          .gt("amount", 0)
+          .eq("pending", false)
+          .gte("posted_on", sinceDay)
+          .order("posted_on"),
+        supabase
+          .from("bank_accounts")
+          .select("id, name, mask")
+          .eq("organization_id", organizationId),
+        supabase
+          .from("recurring_decisions")
+          .select(
+            "merchant_key, label, kind, confirmed_at, dismissed_at, cancel_wanted, note, overhead_group, included_at, amount_basis",
+          )
+          .eq("organization_id", organizationId),
+      ]);
 
-  const txns: Txn[] = (txnRows ?? []).map((row) => ({
-    id: row.id,
-    who: (row.merchant ?? "").trim() || row.name || "Unknown",
-    amount: Number(row.amount) || 0,
-    postedOn: row.posted_on,
-    accountId: row.account_id,
-    category: row.category,
-  }));
+    const txns: Txn[] = (txnRows ?? []).map((row) => ({
+      id: row.id,
+      who: (row.merchant ?? "").trim() || row.name || "Unknown",
+      amount: Number(row.amount) || 0,
+      postedOn: row.posted_on,
+      accountId: row.account_id,
+      category: row.category,
+    }));
 
-  // Plaid's own account id, not our row id, is what a transaction carries.
-  const nameOf = new Map(
-    (accounts ?? []).map((account) => [
-      account.id,
-      `${account.name}${account.mask ? ` ••${account.mask}` : ""}`,
-    ])
-  );
-
-  const decisionOf = new Map<string, Decision>(
-    (decisions ?? []).map((row) => [
-      row.merchant_key,
-      {
-        label: row.label,
-        kind: (row.kind as ChargeKind | null) ?? null,
-        confirmedAt: row.confirmed_at,
-        dismissedAt: row.dismissed_at,
-        cancelWanted: row.cancel_wanted ?? false,
-        note: row.note,
-        group: (row.overhead_group as OverheadGroup | null) ?? null,
-        includedAt: row.included_at ?? null,
-        amountBasis: (row.amount_basis as AmountBasis | null) ?? null,
-      },
-    ])
-  );
-
-  // The bank's own category, kept against the merchant so the overhead can be
-  // grouped without going back to the rows. The spending is kept beside it, so
-  // a row can show the charges behind its own figure.
-  const categoryOf = new Map<string, string | null>();
-  const spentBy = new Map<string, Spent[]>();
-  const spent: Spent[] = [];
-  for (const txn of txns) {
-    const key = merchantKeyOf(txn.who);
-    if (!categoryOf.has(key) && txn.category) categoryOf.set(key, txn.category);
-    const line: Spent = {
-      id: txn.id,
-      key,
-      who: txn.who,
-      amount: txn.amount,
-      postedOn: txn.postedOn,
-      category: txn.category,
-    };
-    spent.push(line);
-    const list = spentBy.get(key) ?? [];
-    list.push(line);
-    spentBy.set(key, list);
-  }
-
-  const months = monthsCovered(txns.map((txn) => txn.postedOn));
-
-  /** Newest first: the last charge is the one somebody is checking against. */
-  function historyFor(key: string): ChargeHit[] {
-    return [...(spentBy.get(key) ?? [])]
-      .sort((a, b) => b.postedOn.localeCompare(a.postedOn))
-      .map((line) => ({ id: line.id, postedOn: line.postedOn, amount: line.amount, who: line.who }));
-  }
-
-  const found = detectRecurring(txns);
-
-  // Charges nobody detected, that somebody said count anyway. A vehicle lease
-  // billed twice at two different amounts is not a rhythm and is still a
-  // lease, and there was no way to say so.
-  const detectedKeys = new Set(found.map((charge) => charge.key));
-  const forcedIn: RecurringCharge[] = [];
-  for (const [key, decision] of decisionOf) {
-    if (!decision.includedAt || detectedKeys.has(key)) continue;
-    const charge = chargeFromSpending(key, spentBy.get(key) ?? [], months);
-    if (charge) forcedIn.push(charge);
-  }
-
-  const charges: ChargeRow[] = [...found, ...forcedIn].map((charge) => {
-    const decision = decisionOf.get(charge.key) ?? null;
-    const kind = decision?.kind ?? charge.kind;
-    const history = historyFor(charge.key);
-    // Restated on the last amount when somebody has said the old one is gone.
-    // The rent stepped up and the median of before and after is a figure the
-    // business has never paid.
-    const stated =
-      decision?.amountBasis === "latest" && history.length > 0
-        ? onLatestAmount(charge, history[0].amount)
-        : charge;
-    return {
-      ...stated,
-      kind,
-      label: decision?.label?.trim() || charge.label,
-      decision,
-      live: isLive(charge),
-      nextDue: nextDueOn(charge),
-      accountName: charge.accountId ? nameOf.get(charge.accountId) ?? null : null,
-      category: categoryOf.get(charge.key) ?? null,
-      history,
-      forced: !detectedKeys.has(charge.key),
-      medianAmount: charge.typicalAmount,
-    };
-  });
-
-  // Dismissed ones are off the total but stay on the screen, so a decision
-  // somebody made can be seen and undone rather than vanishing.
-  const counted = charges.filter((charge) => !charge.decision?.dismissedAt && charge.live);
-
-  const overhead = overheadFrom(
-    charges.map((charge) => ({
-      ...charge,
-      dismissed: Boolean(charge.decision?.dismissedAt),
-      live: charge.live,
-      group: charge.decision?.group ?? null,
-      note: charge.decision?.note ?? null,
-    }))
-  );
-
-  // Which bucket each merchant's spending falls in, for the reconciliation.
-  // Anything no charge speaks for is uncounted by definition -- materials,
-  // crew, and the occasional real cost nobody has noticed yet.
-  const bucketOf = new Map<string, Bucket>();
-  for (const charge of charges) {
-    bucketOf.set(
-      charge.key,
-      charge.decision?.dismissedAt
-        ? "dismissed"
-        : charge.kind === "transfer"
-          ? "transfer"
-          : charge.live
-            ? "overhead"
-            : "uncounted"
+    // Plaid's own account id, not our row id, is what a transaction carries.
+    const nameOf = new Map(
+      (accounts ?? []).map((account) => [
+        account.id,
+        `${account.name}${account.mask ? ` ••${account.mask}` : ""}`,
+      ]),
     );
-  }
 
-  const inOverhead = charges.filter(
-    (charge) => !charge.decision?.dismissedAt && charge.live && charge.kind !== "transfer"
-  );
-  const ticked = inOverhead.filter((charge) => charge.decision?.confirmedAt);
+    const decisionOf = new Map<string, Decision>(
+      (decisions ?? []).map((row) => [
+        row.merchant_key,
+        {
+          label: row.label,
+          kind: (row.kind as ChargeKind | null) ?? null,
+          confirmedAt: row.confirmed_at,
+          dismissedAt: row.dismissed_at,
+          cancelWanted: row.cancel_wanted ?? false,
+          note: row.note,
+          group: (row.overhead_group as OverheadGroup | null) ?? null,
+          includedAt: row.included_at ?? null,
+          amountBasis: (row.amount_basis as AmountBasis | null) ?? null,
+        },
+      ]),
+    );
 
-  return {
-    charges,
-    totals: monthlyTotals(counted),
-    review: reviewSpend(spent, (key) => bucketOf.get(key) ?? "uncounted", {
-      checkedCount: ticked.length,
-      chargeCount: inOverhead.length,
-      checkedAmount: Math.round(ticked.reduce((sum, c) => sum + c.monthlyAmount, 0) * 100) / 100,
-      overheadAmount: overhead.monthly,
-    }),
-    overhead,
-    txnCount: txns.length,
-    since: txns[0]?.postedOn ?? null,
-  };
-});
+    // The bank's own category, kept against the merchant so the overhead can be
+    // grouped without going back to the rows. The spending is kept beside it, so
+    // a row can show the charges behind its own figure.
+    const categoryOf = new Map<string, string | null>();
+    const spentBy = new Map<string, Spent[]>();
+    const spent: Spent[] = [];
+    for (const txn of txns) {
+      const key = merchantKeyOf(txn.who);
+      if (!categoryOf.has(key) && txn.category)
+        categoryOf.set(key, txn.category);
+      const line: Spent = {
+        id: txn.id,
+        key,
+        who: txn.who,
+        amount: txn.amount,
+        postedOn: txn.postedOn,
+        category: txn.category,
+      };
+      spent.push(line);
+      const list = spentBy.get(key) ?? [];
+      list.push(line);
+      spentBy.set(key, list);
+    }
+
+    const months = monthsCovered(txns.map((txn) => txn.postedOn));
+
+    /** Newest first: the last charge is the one somebody is checking against. */
+    function historyFor(key: string): ChargeHit[] {
+      return [...(spentBy.get(key) ?? [])]
+        .sort((a, b) => b.postedOn.localeCompare(a.postedOn))
+        .map((line) => ({
+          id: line.id,
+          postedOn: line.postedOn,
+          amount: line.amount,
+          who: line.who,
+        }));
+    }
+
+    const found = detectRecurring(txns);
+
+    // Charges nobody detected, that somebody said count anyway. A vehicle lease
+    // billed twice at two different amounts is not a rhythm and is still a
+    // lease, and there was no way to say so.
+    const detectedKeys = new Set(found.map((charge) => charge.key));
+    const forcedIn: RecurringCharge[] = [];
+    for (const [key, decision] of decisionOf) {
+      if (!decision.includedAt || detectedKeys.has(key)) continue;
+      const charge = chargeFromSpending(key, spentBy.get(key) ?? [], months);
+      if (charge) forcedIn.push(charge);
+    }
+
+    const charges: ChargeRow[] = [...found, ...forcedIn].map((charge) => {
+      const decision = decisionOf.get(charge.key) ?? null;
+      const kind = decision?.kind ?? charge.kind;
+      const history = historyFor(charge.key);
+      // Restated on the last amount when somebody has said the old one is gone.
+      // The rent stepped up and the median of before and after is a figure the
+      // business has never paid.
+      const stated =
+        decision?.amountBasis === "latest" && history.length > 0
+          ? onLatestAmount(charge, history[0].amount)
+          : charge;
+      return {
+        ...stated,
+        kind,
+        label: decision?.label?.trim() || charge.label,
+        decision,
+        live: isLive(charge),
+        nextDue: nextDueOn(charge),
+        accountName: charge.accountId
+          ? (nameOf.get(charge.accountId) ?? null)
+          : null,
+        category: categoryOf.get(charge.key) ?? null,
+        history,
+        forced: !detectedKeys.has(charge.key),
+        medianAmount: charge.typicalAmount,
+      };
+    });
+
+    // Dismissed ones are off the total but stay on the screen, so a decision
+    // somebody made can be seen and undone rather than vanishing.
+    const counted = charges.filter(
+      (charge) => !charge.decision?.dismissedAt && charge.live,
+    );
+
+    const overhead = overheadFrom(
+      charges.map((charge) => ({
+        ...charge,
+        dismissed: Boolean(charge.decision?.dismissedAt),
+        live: charge.live,
+        group: charge.decision?.group ?? null,
+        note: charge.decision?.note ?? null,
+      })),
+    );
+
+    // Which bucket each merchant's spending falls in, for the reconciliation.
+    // Anything no charge speaks for is uncounted by definition -- materials,
+    // crew, and the occasional real cost nobody has noticed yet.
+    const bucketOf = new Map<string, Bucket>();
+    for (const charge of charges) {
+      bucketOf.set(
+        charge.key,
+        charge.decision?.dismissedAt
+          ? "dismissed"
+          : charge.kind === "transfer"
+            ? "transfer"
+            : charge.live
+              ? "overhead"
+              : "uncounted",
+      );
+    }
+
+    const inOverhead = charges.filter(
+      (charge) =>
+        !charge.decision?.dismissedAt &&
+        charge.live &&
+        charge.kind !== "transfer",
+    );
+    const ticked = inOverhead.filter((charge) => charge.decision?.confirmedAt);
+
+    return {
+      charges,
+      totals: monthlyTotals(counted),
+      review: reviewSpend(spent, (key) => bucketOf.get(key) ?? "uncounted", {
+        checkedCount: ticked.length,
+        chargeCount: inOverhead.length,
+        checkedAmount:
+          Math.round(
+            ticked.reduce((sum, c) => sum + c.monthlyAmount, 0) * 100,
+          ) / 100,
+        overheadAmount: overhead.monthly,
+      }),
+      overhead,
+      txnCount: txns.length,
+      since: txns[0]?.postedOn ?? null,
+    };
+  },
+);

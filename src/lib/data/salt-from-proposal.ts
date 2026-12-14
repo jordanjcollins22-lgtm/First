@@ -18,41 +18,100 @@ type Admin = ReturnType<typeof createAdminClient>;
  * Never throws: a payment is recorded whether or not this works, and a
  * failure is logged for somebody to put right by hand.
  */
-export async function saltOrdersForPaidProposal(admin: Admin, proposalId: string): Promise<void> {
+export async function saltOrdersForPaidProposal(
+  admin: Admin,
+  proposalId: string,
+): Promise<void> {
   try {
-    const { data: proposal } = await admin.from("job_proposals").select("job_id, organization_id, scope_snapshot, options").eq("id", proposalId).maybeSingle();
+    const { data: proposal } = await admin
+      .from("job_proposals")
+      .select("job_id, organization_id, scope_snapshot, options")
+      .eq("id", proposalId)
+      .maybeSingle();
     if (!proposal?.job_id) return;
 
     const [{ data: design }, { data: existing }] = await Promise.all([
-      admin.from("canvas_designs").select("zones").eq("job_id", proposal.job_id).maybeSingle(),
-      admin.from("salt_orders").select("id").eq("job_id", proposal.job_id).limit(1),
+      admin
+        .from("canvas_designs")
+        .select("zones")
+        .eq("job_id", proposal.job_id)
+        .maybeSingle(),
+      admin
+        .from("salt_orders")
+        .select("id")
+        .eq("job_id", proposal.job_id)
+        .limit(1),
     ]);
     if ((existing ?? []).length > 0) return;
-    const zones = ((design?.zones ?? []) as unknown as { name?: string; service?: { typeId?: string; values?: Record<string, string> } | null }[]).filter((z) =>
-      isSalting(z.service?.typeId)
-    );
+    const zones = (
+      (design?.zones ?? []) as unknown as {
+        name?: string;
+        service?: { typeId?: string; values?: Record<string, string> } | null;
+      }[]
+    ).filter((z) => isSalting(z.service?.typeId));
     if (zones.length === 0) return;
-    const snapshot = ((proposal as { scope_snapshot?: unknown }).scope_snapshot ?? []) as { zoneName?: string; priceCents?: number | null }[];
+    const snapshot = ((proposal as { scope_snapshot?: unknown })
+      .scope_snapshot ?? []) as {
+      zoneName?: string;
+      priceCents?: number | null;
+    }[];
     // A package the client picked on the proposal: that many applications, not the site map's.
-    const offered = readOptions((proposal as { options?: unknown }).options, snapshot.length);
-    const picked = offered?.options.find((o) => o.key === offered.chosen)?.treatments ?? null;
+    const offered = readOptions(
+      (proposal as { options?: unknown }).options,
+      snapshot.length,
+    );
+    const picked =
+      offered?.options.find((o) => o.key === offered.chosen)?.treatments ??
+      null;
 
     const [{ data: org }, { data: job }] = await Promise.all([
-      admin.from("organizations").select("*").eq("id", proposal.organization_id).maybeSingle(),
-      admin.from("jobs").select("property_id, property:properties(id, address, lat, lng, customer:customers(id, name, email, phone))").eq("id", proposal.job_id).maybeSingle(),
+      admin
+        .from("organizations")
+        .select("*")
+        .eq("id", proposal.organization_id)
+        .maybeSingle(),
+      admin
+        .from("jobs")
+        .select(
+          "property_id, property:properties(id, address, lat, lng, customer:customers(id, name, email, phone))",
+        )
+        .eq("id", proposal.job_id)
+        .maybeSingle(),
     ]);
     const settings = saltSettingsFrom(org as Record<string, unknown> | null);
-    const property = (job as unknown as {
-      property: { id: string; address: string | null; lat: number | null; lng: number | null; customer: { id: string; name: string | null; email: string | null; phone: string | null } | null } | null;
-    } | null)?.property;
+    const property = (
+      job as unknown as {
+        property: {
+          id: string;
+          address: string | null;
+          lat: number | null;
+          lng: number | null;
+          customer: {
+            id: string;
+            name: string | null;
+            email: string | null;
+            phone: string | null;
+          } | null;
+        } | null;
+      } | null
+    )?.property;
     const now = new Date().toISOString();
 
     // Every salting area sold as one line is one order: the line's area, its
     // price, and the surface and treatments of all of them together.
-    const onProposal = zones.filter((z) => snapshot.some((s) => s.zoneName === z.name));
+    const onProposal = zones.filter((z) =>
+      snapshot.some((s) => s.zoneName === z.name),
+    );
     const orders =
       onProposal.length === 1 && zones.length > 1
-        ? [{ zone: onProposal[0], values: combinedSaltingValues(zones.map((z) => z.service?.values ?? {})) }]
+        ? [
+            {
+              zone: onProposal[0],
+              values: combinedSaltingValues(
+                zones.map((z) => z.service?.values ?? {}),
+              ),
+            },
+          ]
         : zones.map((zone) => ({ zone, values: zone.service?.values }));
 
     const { error } = await admin.from("salt_orders").insert(
@@ -75,7 +134,9 @@ export async function saltOrdersForPaidProposal(admin: Admin, proposalId: string
           pet_friendly: quote.petFriendly,
           treatments: picked ?? quote.treatments,
           treatments_used: 0,
-          per_treatment_cents: Math.round(amount / Math.max(1, picked ?? quote.treatments)),
+          per_treatment_cents: Math.round(
+            amount / Math.max(1, picked ?? quote.treatments),
+          ),
           amount_cents: amount,
           status: "paid",
           paid_at: now,
@@ -84,9 +145,14 @@ export async function saltOrdersForPaidProposal(admin: Admin, proposalId: string
           job_id: proposal.job_id,
           note: `From the proposal${zone.name ? `, ${zone.name}` : ""}`,
         };
-      })
+      }),
     );
-    if (error) console.error("[salt] order from proposal failed:", proposalId, error.message);
+    if (error)
+      console.error(
+        "[salt] order from proposal failed:",
+        proposalId,
+        error.message,
+      );
   } catch (err) {
     console.error("[salt] order from proposal failed:", proposalId, err);
   }

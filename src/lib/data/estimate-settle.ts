@@ -10,8 +10,14 @@ import { stripeClient } from "@/lib/stripe-customer";
  */
 export async function settleEstimateIfPaid(jobId: string): Promise<void> {
   if (!isStripeConfigured) return;
-  const { data } = await createAdminClient().from("job_estimates").select("checkout_session_id, paid_at").eq("job_id", jobId).maybeSingle();
+  const { data } = await createAdminClient()
+    .from("job_estimates")
+    .select("checkout_session_id, paid_at")
+    .eq("job_id", jobId)
+    .maybeSingle();
   if (!data?.checkout_session_id || data.paid_at) return;
-  const session = await stripeClient().checkout.sessions.retrieve(data.checkout_session_id);
+  const session = await stripeClient().checkout.sessions.retrieve(
+    data.checkout_session_id,
+  );
   if (session.payment_status === "paid") await recordCheckoutSession(session);
 }

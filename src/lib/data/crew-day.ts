@@ -3,7 +3,11 @@ import { dateKeyIn } from "@/lib/time-zone";
 import { getCurrentProfile } from "@/lib/data/team";
 import type { CrewEvent, CrewEventKind, Stop } from "@/lib/crew-day";
 import { routeByNearest, workOnly } from "@/lib/crew-route";
-import { nextUp, type EarlyStartRequest, type UpcomingVisit } from "@/lib/early-start";
+import {
+  nextUp,
+  type EarlyStartRequest,
+  type UpcomingVisit,
+} from "@/lib/early-start";
 
 export interface CrewDayData {
   profileId: string;
@@ -34,7 +38,9 @@ export function localDayKey(now: Date = new Date()): string {
  * job id, so the first house never changes on a refresh). After that each
  * next job is the closest one left to the job just finished.
  */
-export async function getCrewDay(day = localDayKey()): Promise<CrewDayData | null> {
+export async function getCrewDay(
+  day = localDayKey(),
+): Promise<CrewDayData | null> {
   const profile = await getCurrentProfile();
   if (!profile) return null;
 
@@ -47,13 +53,15 @@ export async function getCrewDay(day = localDayKey()): Promise<CrewDayData | nul
     .from("job_crew")
     .select("job_id")
     .eq("profile_id", profile.id);
-  const myJobs = new Set(((rosterRows ?? []) as { job_id: string }[]).map((r) => r.job_id));
+  const myJobs = new Set(
+    ((rosterRows ?? []) as { job_id: string }[]).map((r) => r.job_id),
+  );
 
   const [{ data: sessions }, { data: events }] = await Promise.all([
     supabase
       .from("job_work_sessions")
       .select(
-        "id, job_id, starts_on, ends_on, status, purpose, stop_order, meet_on_site, crew_lead_id, route_locked, jobs(id, assigned_to, status, properties(address, lat, lng, customers(name)))"
+        "id, job_id, starts_on, ends_on, status, purpose, stop_order, meet_on_site, crew_lead_id, route_locked, jobs(id, assigned_to, status, properties(address, lat, lng, customers(name)))",
       )
       .lte("starts_on", day)
       .gte("ends_on", day)
@@ -81,27 +89,41 @@ export async function getCrewDay(day = localDayKey()): Promise<CrewDayData | nul
       id: string;
       assigned_to: string | null;
       status: string;
-      properties: { address: string; lat: number; lng: number; customers: { name: string } | null } | null;
+      properties: {
+        address: string;
+        lat: number;
+        lng: number;
+        customers: { name: string } | null;
+      } | null;
     } | null;
   };
 
   const crewEvents = readEvents(events);
-  const finishedJobIds = crewEvents.filter((e) => e.kind === "finished_job" && e.jobId).map((e) => e.jobId!);
+  const finishedJobIds = crewEvents
+    .filter((e) => e.kind === "finished_job" && e.jobId)
+    .map((e) => e.jobId!);
 
   const sorted: Stop[] = ((sessions ?? []) as unknown as Row[])
     // Roster first, with assignment as the fallback so a job that predates the
     // crew table — or an org that has not run 0083 — still reaches somebody.
     // A visit the office gave to one crew (the Schedule map) is that crew's;
     // otherwise roster first, with assignment as the fallback.
-    .filter((r) => (r.crew_lead_id ? r.crew_lead_id === profile.id : myJobs.has(r.job_id) || r.jobs?.assigned_to === profile.id))
-    .filter((r) => r.jobs?.status !== "cancelled" && r.jobs?.status !== "completed")
+    .filter((r) =>
+      r.crew_lead_id
+        ? r.crew_lead_id === profile.id
+        : myJobs.has(r.job_id) || r.jobs?.assigned_to === profile.id,
+    )
+    .filter(
+      (r) => r.jobs?.status !== "cancelled" && r.jobs?.status !== "completed",
+    )
     .sort((a, b) => {
       // Unordered stops sort after ordered ones rather than jumping to the
       // front, which is what a null would do numerically.
       const ao = a.stop_order ?? Number.MAX_SAFE_INTEGER;
       const bo = b.stop_order ?? Number.MAX_SAFE_INTEGER;
       if (ao !== bo) return ao - bo;
-      if (a.starts_on !== b.starts_on) return a.starts_on < b.starts_on ? -1 : 1;
+      if (a.starts_on !== b.starts_on)
+        return a.starts_on < b.starts_on ? -1 : 1;
       return a.job_id < b.job_id ? -1 : 1;
     })
     .map((r) => ({
@@ -148,7 +170,7 @@ export async function getCrewDay(day = localDayKey()): Promise<CrewDayData | nul
 async function upcomingVisits(
   profileId: string,
   day: string,
-  myJobs: Set<string>
+  myJobs: Set<string>,
 ): Promise<UpcomingVisit[]> {
   const supabase = await createClient();
   const horizon = new Date(`${day}T00:00:00Z`);
@@ -157,7 +179,7 @@ async function upcomingVisits(
   const { data } = await supabase
     .from("job_work_sessions")
     .select(
-      "id, job_id, starts_on, purpose, jobs(id, assigned_to, status, properties(address, customers(name)))"
+      "id, job_id, starts_on, purpose, jobs(id, assigned_to, status, properties(address, customers(name)))",
     )
     .gt("starts_on", day)
     .lte("starts_on", horizon.toISOString().slice(0, 10))
@@ -173,13 +195,18 @@ async function upcomingVisits(
     jobs: {
       assigned_to: string | null;
       status: string;
-      properties: { address: string; customers: { name: string } | null } | null;
+      properties: {
+        address: string;
+        customers: { name: string } | null;
+      } | null;
     } | null;
   };
 
   return ((data ?? []) as unknown as Row[])
     .filter((r) => myJobs.has(r.job_id) || r.jobs?.assigned_to === profileId)
-    .filter((r) => r.jobs?.status !== "cancelled" && r.jobs?.status !== "completed")
+    .filter(
+      (r) => r.jobs?.status !== "cancelled" && r.jobs?.status !== "completed",
+    )
     .map((r) => ({
       jobId: r.job_id,
       sessionId: r.id,
@@ -191,7 +218,9 @@ async function upcomingVisits(
 }
 
 /** The most recent ask against a visit — pending, approved or turned down. */
-async function latestRequest(sessionId: string): Promise<EarlyStartRequest | null> {
+async function latestRequest(
+  sessionId: string,
+): Promise<EarlyStartRequest | null> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("early_start_requests")
@@ -212,7 +241,9 @@ async function latestRequest(sessionId: string): Promise<EarlyStartRequest | nul
 }
 
 function readEvents(rows: unknown): CrewEvent[] {
-  return ((rows ?? []) as { kind: string; job_id: string | null; at: string }[]).map((e) => ({
+  return (
+    (rows ?? []) as { kind: string; job_id: string | null; at: string }[]
+  ).map((e) => ({
     kind: e.kind as CrewEventKind,
     jobId: e.job_id,
     at: e.at,
@@ -231,7 +262,9 @@ export interface CrewToday {
  * job_crew, else the job's assigned person). Each crew's list is in the order
  * it works: its first stop, then the closest one left.
  */
-export async function getAllCrewsToday(day = localDayKey()): Promise<CrewToday[] | null> {
+export async function getAllCrewsToday(
+  day = localDayKey(),
+): Promise<CrewToday[] | null> {
   const profile = await getCurrentProfile();
   if (!profile) return null;
   const supabase = await createClient();
@@ -239,7 +272,7 @@ export async function getAllCrewsToday(day = localDayKey()): Promise<CrewToday[]
   const { data: sessions, error } = await supabase
     .from("job_work_sessions")
     .select(
-      "id, job_id, starts_on, purpose, stop_order, meet_on_site, crew_lead_id, route_locked, jobs(id, assigned_to, status, properties(address, lat, lng, customers(name)))"
+      "id, job_id, starts_on, purpose, stop_order, meet_on_site, crew_lead_id, route_locked, jobs(id, assigned_to, status, properties(address, lat, lng, customers(name)))",
     )
     .lte("starts_on", day)
     .gte("ends_on", day)
@@ -259,26 +292,56 @@ export async function getAllCrewsToday(day = localDayKey()): Promise<CrewToday[]
     jobs: {
       assigned_to: string | null;
       status: string;
-      properties: { address: string; lat: number; lng: number; customers: { name: string } | null } | null;
+      properties: {
+        address: string;
+        lat: number;
+        lng: number;
+        customers: { name: string } | null;
+      } | null;
     } | null;
   };
-  const rows = ((sessions ?? []) as unknown as Row[]).filter((r) => r.jobs?.status !== "cancelled" && r.jobs?.status !== "completed");
+  const rows = ((sessions ?? []) as unknown as Row[]).filter(
+    (r) => r.jobs?.status !== "cancelled" && r.jobs?.status !== "completed",
+  );
   if (rows.length === 0) return [];
 
   const jobIds = [...new Set(rows.map((r) => r.job_id))];
-  const { data: leads } = await supabase.from("job_crew").select("job_id, profile_id").eq("is_lead", true).in("job_id", jobIds);
-  const leadOf = new Map(((leads ?? []) as { job_id: string; profile_id: string }[]).map((l) => [l.job_id, l.profile_id]));
-  const who = (r: Row) => r.crew_lead_id ?? leadOf.get(r.job_id) ?? r.jobs?.assigned_to ?? null;
+  const { data: leads } = await supabase
+    .from("job_crew")
+    .select("job_id, profile_id")
+    .eq("is_lead", true)
+    .in("job_id", jobIds);
+  const leadOf = new Map(
+    ((leads ?? []) as { job_id: string; profile_id: string }[]).map((l) => [
+      l.job_id,
+      l.profile_id,
+    ]),
+  );
+  const who = (r: Row) =>
+    r.crew_lead_id ?? leadOf.get(r.job_id) ?? r.jobs?.assigned_to ?? null;
 
   const people = [...new Set(rows.map(who).filter((x): x is string => !!x))];
   const { data: profiles } = people.length
-    ? await supabase.from("profiles").select("id, first_name, full_name").in("id", people)
+    ? await supabase
+        .from("profiles")
+        .select("id, first_name, full_name")
+        .in("id", people)
     : { data: [] };
   const nameOf = new Map(
-    ((profiles ?? []) as { id: string; first_name: string | null; full_name: string | null }[]).map((p) => {
-      const n = (p.first_name || (p.full_name ?? "").split(/\s+/)[0] || "").trim();
+    (
+      (profiles ?? []) as {
+        id: string;
+        first_name: string | null;
+        full_name: string | null;
+      }[]
+    ).map((p) => {
+      const n = (
+        p.first_name ||
+        (p.full_name ?? "").split(/\s+/)[0] ||
+        ""
+      ).trim();
       return [p.id, n ? n.charAt(0).toUpperCase() + n.slice(1) : "Unnamed"];
-    })
+    }),
   );
 
   const groups = new Map<string, Row[]>();
@@ -308,9 +371,16 @@ export async function getAllCrewsToday(day = localDayKey()): Promise<CrewToday[]
       }));
       return {
         leadId: lead === "none" ? null : lead,
-        leadName: lead === "none" ? "No crew yet" : nameOf.get(lead) ?? "Unnamed",
+        leadName:
+          lead === "none" ? "No crew yet" : (nameOf.get(lead) ?? "Unnamed"),
         stops: routeByNearest(stops),
       };
     })
-    .sort((a, b) => (a.leadId === null ? 1 : b.leadId === null ? -1 : a.leadName.localeCompare(b.leadName)));
+    .sort((a, b) =>
+      a.leadId === null
+        ? 1
+        : b.leadId === null
+          ? -1
+          : a.leadName.localeCompare(b.leadName),
+    );
 }

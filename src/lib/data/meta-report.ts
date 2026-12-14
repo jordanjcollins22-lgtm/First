@@ -1,7 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { log } from "@/lib/log";
-import { fbcFromClickId, metaEndpoint, metaEvent, type MetaEventInput } from "@/lib/meta-capi";
+import {
+  fbcFromClickId,
+  metaEndpoint,
+  metaEvent,
+  type MetaEventInput,
+} from "@/lib/meta-capi";
 import type { AdClick } from "@/lib/ad-click";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -12,20 +17,30 @@ type Admin = ReturnType<typeof createAdminClient>;
  * Meta or fail with it.
  */
 export async function reportToMeta(input: MetaEventInput): Promise<boolean> {
-  const endpoint = metaEndpoint(process.env.META_PIXEL_ID, process.env.META_CAPI_TOKEN);
+  const endpoint = metaEndpoint(
+    process.env.META_PIXEL_ID,
+    process.env.META_CAPI_TOKEN,
+  );
   if (!endpoint) return false;
   try {
     const testCode = process.env.META_TEST_EVENT_CODE;
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ data: [metaEvent(input)], ...(testCode ? { test_event_code: testCode } : {}) }),
+      body: JSON.stringify({
+        data: [metaEvent(input)],
+        ...(testCode ? { test_event_code: testCode } : {}),
+      }),
       signal: AbortSignal.timeout(6000),
     });
-    if (!response.ok) log.warn("meta.rejected", { status: response.status, event: input.name });
+    if (!response.ok)
+      log.warn("meta.rejected", { status: response.status, event: input.name });
     return response.ok;
   } catch (err) {
-    log.warn("meta.failed", { event: input.name, error: err instanceof Error ? err.message : String(err) });
+    log.warn("meta.failed", {
+      event: input.name,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return false;
   }
 }
@@ -40,7 +55,15 @@ function absolute(base: string, path: string): string {
  */
 export async function recordBookingAdClick(
   admin: Admin,
-  input: { jobId: string; organizationId: string; click: AdClick | null; email: string; phone: string; ip: string | null; userAgent: string | null }
+  input: {
+    jobId: string;
+    organizationId: string;
+    click: AdClick | null;
+    email: string;
+    phone: string;
+    ip: string | null;
+    userAgent: string | null;
+  },
 ): Promise<void> {
   const click = input.click;
   const fbc = fbcFromClickId(click?.fbclid, new Date());
@@ -59,7 +82,11 @@ export async function recordBookingAdClick(
       client_ip: input.ip,
       client_user_agent: input.userAgent,
     });
-    if (error) log.warn("booking.ad_click_failed", { jobId: input.jobId, error: error.message });
+    if (error)
+      log.warn("booking.ad_click_failed", {
+        jobId: input.jobId,
+        error: error.message,
+      });
   }
 
   const base = (await outboundBaseUrl()) || "";
@@ -75,22 +102,51 @@ export async function recordBookingAdClick(
     ip: input.ip,
     userAgent: input.userAgent,
   });
-  if (sent && click) await admin.from("job_ad_clicks").update({ meta_lead_reported_at: new Date().toISOString() }).eq("job_id", input.jobId);
+  if (sent && click)
+    await admin
+      .from("job_ad_clicks")
+      .update({ meta_lead_reported_at: new Date().toISOString() })
+      .eq("job_id", input.jobId);
 }
 
 /**
  * A signed proposal, told to Meta as a Purchase with its price, once. This is
  * the event the ads should learn from: not who fills in a form, who buys.
  */
-export async function reportSaleToMeta(admin: Admin, jobId: string, valueCents: number): Promise<void> {
-  if (!metaEndpoint(process.env.META_PIXEL_ID, process.env.META_CAPI_TOKEN)) return;
+export async function reportSaleToMeta(
+  admin: Admin,
+  jobId: string,
+  valueCents: number,
+): Promise<void> {
+  if (!metaEndpoint(process.env.META_PIXEL_ID, process.env.META_CAPI_TOKEN))
+    return;
 
   const [{ data: job }, { data: click }] = await Promise.all([
-    admin.from("jobs").select("id, properties(customers(organization_id, email, phone))").eq("id", jobId).maybeSingle(),
-    admin.from("job_ad_clicks").select("fbc, fbp, client_ip, client_user_agent, meta_purchase_reported_at").eq("job_id", jobId).maybeSingle(),
+    admin
+      .from("jobs")
+      .select("id, properties(customers(organization_id, email, phone))")
+      .eq("id", jobId)
+      .maybeSingle(),
+    admin
+      .from("job_ad_clicks")
+      .select(
+        "fbc, fbp, client_ip, client_user_agent, meta_purchase_reported_at",
+      )
+      .eq("job_id", jobId)
+      .maybeSingle(),
   ]);
   if (click?.meta_purchase_reported_at) return;
-  const customer = (job as unknown as { properties: { customers: { organization_id: string; email: string | null; phone: string | null } | null } | null } | null)?.properties?.customers;
+  const customer = (
+    job as unknown as {
+      properties: {
+        customers: {
+          organization_id: string;
+          email: string | null;
+          phone: string | null;
+        } | null;
+      } | null;
+    } | null
+  )?.properties?.customers;
   if (!customer || (!customer.email && !customer.phone)) return;
 
   const base = (await outboundBaseUrl()) || "";
@@ -110,5 +166,9 @@ export async function reportSaleToMeta(admin: Admin, jobId: string, valueCents: 
   if (!sent) return;
   await admin
     .from("job_ad_clicks")
-    .upsert({ job_id: jobId, organization_id: customer.organization_id, meta_purchase_reported_at: new Date().toISOString() });
+    .upsert({
+      job_id: jobId,
+      organization_id: customer.organization_id,
+      meta_purchase_reported_at: new Date().toISOString(),
+    });
 }
