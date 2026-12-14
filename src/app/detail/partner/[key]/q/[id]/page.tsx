@@ -15,5 +15,12 @@ export default async function PartnerQuotePage({
   if (!partner) notFound();
   const quote = await partnerQuote(partner, id);
   if (!quote) notFound();
-  return <QuoteEditor partnerKey={partner.key} quote={quote} />;
+  return (
+    <QuoteEditor
+      partnerKey={partner.key}
+      quote={quote}
+      settings={partner.settings}
+      feeBps={partner.feeBps}
+    />
+  );
 }

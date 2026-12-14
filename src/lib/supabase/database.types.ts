@@ -3116,6 +3116,8 @@ export interface Database {
           name: string;
           /** Jordan's commission, basis points (500 = 5%). */
           fee_bps: number;
+          /** The partner's price list (DetailSettings). */
+          settings: Json;
           created_at: string;
         };
         Insert: Partial<Database["public"]["Tables"]["detail_partners"]["Row"]> & { key: string; name: string };

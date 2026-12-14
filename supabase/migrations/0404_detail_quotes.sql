@@ -9,8 +9,12 @@ create table if not exists public.detail_partners (
   name text not null,
   -- Jordan's commission on every sale, in basis points (500 = 5%).
   fee_bps integer not null default 500,
+  -- The partner's price list: per-vehicle prices/hours, add-ons, labor rate, supplies, gas.
+  settings jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+
+alter table public.detail_partners add column if not exists settings jsonb not null default '{}'::jsonb;
 
 create table if not exists public.detail_quotes (
   id uuid primary key default gen_random_uuid(),

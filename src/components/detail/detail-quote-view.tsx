@@ -27,9 +27,12 @@ import {
 export function DetailQuoteView({
   quote,
   preview,
+  embedded = false,
 }: {
   quote: DetailQuote;
   preview: boolean;
+  /** Inside the partner's preview screen, which has its own buttons. */
+  embedded?: boolean;
 }) {
   const paidCents =
     quote.status === "paid" ? (quote.amountPaidCents ?? 0) : null;
@@ -71,7 +74,7 @@ export function DetailQuoteView({
       >
         <ApexHeader right="QUOTE" />
 
-        {preview && (
+        {preview && !embedded && (
           <div
             className="mt-3 rounded-lg border border-dashed px-3 py-2 text-center text-sm"
             style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
@@ -360,7 +363,7 @@ export function DetailQuoteView({
         </Panel>
 
         {/* Pinned pay bar */}
-        {paidCents == null && (
+        {paidCents == null && !embedded && (
           <div
             className="fixed inset-x-0 bottom-0 z-10 border-t bg-black/95 px-3 py-3 backdrop-blur"
             style={{ borderColor: GOLD_TEXT }}

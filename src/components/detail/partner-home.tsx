@@ -59,6 +59,14 @@ export function PartnerHome({
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
         <ApexHeader right="QUOTES" sub={partnerName} />
+        <div className="mt-3 text-right text-sm">
+          <Link
+            href={`/detail/partner/${partnerKey}/settings`}
+            style={{ color: GOLD_TEXT }}
+          >
+            ⚙ Settings: prices, add-ons, costs
+          </Link>
+        </div>
 
         <button
           type="button"

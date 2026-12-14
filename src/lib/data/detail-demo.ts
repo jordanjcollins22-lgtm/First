@@ -4,7 +4,10 @@ import {
   DEFAULT_ADD_ONS,
   DEFAULT_EXTERIOR,
   DEFAULT_INTERIOR,
+  DEFAULT_SETTINGS,
+  mergeSettings,
   type DetailQuote,
+  type DetailSettings,
 } from "@/lib/detail-quotes";
 
 /**
@@ -15,13 +18,41 @@ import {
  */
 
 export const DEMO_KEY = "demo";
-export const DEMO_PARTNER = {
-  id: "demo",
-  key: DEMO_KEY,
-  name: "Demo · nothing saved",
-  feeBps: 500,
+export const DEMO_PARTNER_ID = "demo";
+const DEMO_FEE_BPS = 500;
+const COOKIE = "apex_demo_v2";
+const SETTINGS_COOKIE = "apex_demo_settings_v1";
+
+const cookieOpts = {
+  path: "/detail",
+  httpOnly: true,
+  sameSite: "lax" as const,
+  maxAge: 60 * 60 * 24 * 7,
 };
-const COOKIE = "apex_demo_v1";
+
+export async function demoSettings(): Promise<DetailSettings> {
+  const raw = (await cookies()).get(SETTINGS_COOKIE)?.value;
+  if (!raw) return DEFAULT_SETTINGS;
+  try {
+    return mergeSettings(JSON.parse(raw));
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function demoSaveSettings(s: DetailSettings): Promise<void> {
+  (await cookies()).set(SETTINGS_COOKIE, JSON.stringify(s), cookieOpts);
+}
+
+export async function demoPartner() {
+  return {
+    id: DEMO_PARTNER_ID,
+    key: DEMO_KEY,
+    name: "Demo · nothing saved",
+    feeBps: DEMO_FEE_BPS,
+    settings: await demoSettings(),
+  };
+}
 const MAX = 4;
 
 /** Demo client links start with this, so they can never collide with real ones. */
@@ -68,9 +99,9 @@ function seed(): Stored[] {
       completionTime: "6 – 8 Hours",
       addOns: DEFAULT_ADD_ONS.filter((a) => a.key !== "headlights"),
       expenses: [
-        { label: "Labor (7 hrs × $20/hr)", cents: 14000 },
-        { label: "Supplies & chemicals (2 × $20)", cents: 4000 },
-        { label: "Gas / travel", cents: 1500 },
+        { label: "Labor (6 hrs × $20/hr)", cents: 12000, auto: true },
+        { label: "Supplies (2 × $20)", cents: 4000, auto: true },
+        { label: "Gas / travel", cents: 1500, auto: true },
       ],
       notes: [
         "Complete detail for two vehicles: Chevy Truck and Dodge Durango.",
@@ -97,12 +128,7 @@ async function read(): Promise<Stored[]> {
 
 /** Only from a server action: cookies can't be set while rendering a page. */
 async function write(list: Stored[]): Promise<void> {
-  (await cookies()).set(COOKIE, JSON.stringify(list.slice(0, MAX)), {
-    path: "/detail",
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7,
-  });
+  (await cookies()).set(COOKIE, JSON.stringify(list.slice(0, MAX)), cookieOpts);
 }
 
 function full(s: Stored): DetailQuote {
@@ -110,7 +136,7 @@ function full(s: Stored): DetailQuote {
     ...s,
     exterior: DEFAULT_EXTERIOR,
     interior: DEFAULT_INTERIOR,
-    feeBps: DEMO_PARTNER.feeBps,
+    feeBps: DEMO_FEE_BPS,
   };
 }
 

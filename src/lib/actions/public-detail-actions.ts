@@ -7,9 +7,10 @@ import { stripeClient } from "@/lib/stripe-customer";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
 import {
-  DEMO_PARTNER,
+  DEMO_PARTNER_ID,
   demoCreate,
   demoDelete,
+  demoSaveSettings,
   demoUpdate,
   isDemoSlug,
 } from "@/lib/data/detail-demo";
@@ -19,15 +20,17 @@ import {
   detailQuoteBySlug,
 } from "@/lib/data/detail-quotes-data";
 import {
-  blockers,
-  DEFAULT_ADD_ONS,
-  DEFAULT_EXTERIOR,
-  DEFAULT_INTERIOR,
+  addOnPnl,
+  completionTime,
+  mergeSettings,
   pricePicks,
+  quotePrice,
+  settingsProblems,
   VEHICLE_TYPES,
   type DetailAddOn,
   type DetailExpense,
   type DetailPick,
+  type DetailSettings,
   type DetailVehicle,
 } from "@/lib/detail-quotes";
 
@@ -63,20 +66,21 @@ export async function createDetailQuote(
   try {
     const partner = await partnerByKey(key);
     if (!partner) return { ok: false, message: "This link isn't active." };
-    if (partner.id === DEMO_PARTNER.id)
+    if (partner.id === DEMO_PARTNER_ID)
       return { ok: true, id: await demoCreate() };
+    const s = partner.settings;
     const { data, error } = await createAdminClient()
       .from("detail_quotes")
       .insert({
         partner_id: partner.id,
         slug: randomBytes(6).toString("hex"),
         status: "draft",
-        service_blurb:
-          "A deep clean inside and out to restore, refresh, and protect your vehicle.",
-        exterior: DEFAULT_EXTERIOR,
-        interior: DEFAULT_INTERIOR,
-        completion_time: "3 – 4 Hours",
-        add_ons: DEFAULT_ADD_ONS,
+        service_title: s.serviceTitle,
+        service_subtitle: s.serviceSubtitle,
+        service_blurb: s.serviceBlurb,
+        exterior: s.exterior,
+        interior: s.interior,
+        add_ons: s.addOns,
         expenses: [],
         vehicles: [],
       })
@@ -89,18 +93,13 @@ export async function createDetailQuote(
   }
 }
 
+/** Everything the partner types on a quote. Price and add-ons come from Settings. */
 export interface DetailQuoteInput {
   clientName: string;
   address: string;
   serviceDate: string;
   request: string;
   vehicles: DetailVehicle[];
-  serviceTitle: string;
-  serviceSubtitle: string;
-  serviceBlurb: string;
-  completionTime: string;
-  baseCents: number;
-  addOns: DetailAddOn[];
   expenses: DetailExpense[];
   notes: string[];
 }
@@ -131,25 +130,12 @@ function clean(input: DetailQuoteInput): DetailQuoteInput {
             ? v.photo
             : null,
       })),
-    serviceTitle: text(input.serviceTitle, 80) || "Complete Detail",
-    serviceSubtitle: text(input.serviceSubtitle, 80),
-    serviceBlurb: text(input.serviceBlurb, 400),
-    completionTime: text(input.completionTime, 40),
-    baseCents: cents(input.baseCents),
-    addOns: arr<DetailAddOn>(input.addOns)
-      .slice(0, 20)
-      .map((a, i) => ({
-        key: text(a.key, 40).replace(/[^a-z0-9-]/gi, "") || `addon-${i + 1}`,
-        label: text(a.label, 80),
-        cents: cents(a.cents),
-        costCents: cents(a.costCents),
-      }))
-      .filter((a) => a.label && a.cents > 0),
     expenses: arr<DetailExpense>(input.expenses)
       .slice(0, 30)
       .map((e) => ({
         label: text(e.label, 80) || "Expense",
         cents: cents(e.cents),
+        ...(e.auto ? { auto: true } : {}),
       })),
     notes: arr<string>(input.notes)
       .map((n) => text(n, 300))
@@ -158,10 +144,19 @@ function clean(input: DetailQuoteInput): DetailQuoteInput {
   };
 }
 
+/** Why a quote can't be approved yet. Price always keeps 50% (raised if needed). */
+function quoteBlockers(q: DetailQuoteInput): string[] {
+  const out: string[] = [];
+  if (!q.clientName) out.push("Add who the detail is for.");
+  if (!q.address) out.push("Add the address of the detail.");
+  if (q.vehicles.length === 0) out.push("Add at least one vehicle.");
+  return out;
+}
+
 /**
- * Save the partner's quote. With approve, it also checks every price keeps
- * 50% after fees and expenses, and turns the client link on.
- * A paid quote can't be changed.
+ * Save the partner's quote. Price, add-ons, service text and time all come
+ * from the partner's Settings, with the price raised just enough to keep 50%
+ * if this job's expenses call for it. With approve, the client link turns on.
  */
 export async function saveDetailQuote(
   key: string,
@@ -182,41 +177,56 @@ export async function saveDetailQuote(
 
     const q = clean(input);
     if (approve) {
-      const why = blockers({ ...q, feeBps: partner.feeBps });
+      const why = quoteBlockers(q);
       if (why.length) return { ok: false, message: why[0] };
     }
-    // Once the link is live it stays live; saving again keeps it current.
+    const s = partner.settings;
+    const price = quotePrice(s, q.vehicles, q.expenses, partner.feeBps);
+    const addOns = s.addOns.filter(
+      (a) => a.label.trim() && a.cents > 0 && addOnPnl(a, partner.feeBps).ok,
+    );
     const status = approve || current.status === "sent" ? "sent" : "draft";
-    if (status === "sent") {
-      const why = blockers({ ...q, feeBps: partner.feeBps });
-      if (why.length)
-        return {
-          ok: false,
-          message: `The client link is live, so it has to keep 50%: ${why[0]}`,
-        };
-    }
 
-    if (partner.id === DEMO_PARTNER.id) {
-      await demoUpdate(id, { ...q, status });
+    const fields = {
+      clientName: q.clientName,
+      address: q.address,
+      serviceDate: q.serviceDate,
+      request: q.request,
+      vehicles: q.vehicles,
+      expenses: q.expenses,
+      notes: q.notes,
+      baseCents: price.baseCents,
+      addOns,
+      serviceTitle: s.serviceTitle,
+      serviceSubtitle: s.serviceSubtitle,
+      serviceBlurb: s.serviceBlurb,
+      completionTime: completionTime(s, q.vehicles),
+      status: status as "draft" | "sent",
+    };
+
+    if (partner.id === DEMO_PARTNER_ID) {
+      await demoUpdate(id, fields);
       return { ok: true, slug: current.slug, status };
     }
 
     const { error } = await createAdminClient()
       .from("detail_quotes")
       .update({
-        client_name: q.clientName || null,
-        address: q.address || null,
-        service_date: q.serviceDate || null,
-        request: q.request || null,
-        vehicles: q.vehicles,
-        service_title: q.serviceTitle,
-        service_subtitle: q.serviceSubtitle,
-        service_blurb: q.serviceBlurb || null,
-        completion_time: q.completionTime || null,
-        base_cents: q.baseCents,
-        add_ons: q.addOns,
-        expenses: q.expenses,
-        notes: q.notes,
+        client_name: fields.clientName || null,
+        address: fields.address || null,
+        service_date: fields.serviceDate || null,
+        request: fields.request || null,
+        vehicles: fields.vehicles,
+        expenses: fields.expenses,
+        notes: fields.notes,
+        base_cents: fields.baseCents,
+        add_ons: fields.addOns,
+        service_title: fields.serviceTitle,
+        service_subtitle: fields.serviceSubtitle,
+        service_blurb: fields.serviceBlurb || null,
+        exterior: s.exterior,
+        interior: s.interior,
+        completion_time: fields.completionTime || null,
         status,
         ...(approve && current.status === "draft"
           ? { approved_at: new Date().toISOString() }
@@ -227,6 +237,65 @@ export async function saveDetailQuote(
       .eq("partner_id", partner.id);
     if (error) return fail(error);
     return { ok: true, slug: current.slug, status };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The partner's Settings. Add-ons that don't keep 50% can't be saved. */
+export async function saveDetailSettings(
+  key: string,
+  input: DetailSettings,
+): Promise<{ ok: true } | Failed> {
+  try {
+    const partner = await partnerByKey(key);
+    if (!partner) return { ok: false, message: "This link isn't active." };
+    const raw = mergeSettings(input);
+    const vehicles = { ...raw.vehicles };
+    for (const t of VEHICLE_TYPES)
+      vehicles[t] = {
+        priceCents: cents(raw.vehicles[t].priceCents),
+        hours: Math.min(24, Math.max(0, Number(raw.vehicles[t].hours) || 0)),
+      };
+    const s: DetailSettings = {
+      serviceTitle: text(raw.serviceTitle, 80) || "Complete Detail",
+      serviceSubtitle: text(raw.serviceSubtitle, 80),
+      serviceBlurb: text(raw.serviceBlurb, 400),
+      exterior: arr<string>(raw.exterior)
+        .map((x) => text(x, 80))
+        .filter(Boolean)
+        .slice(0, 15),
+      interior: arr<string>(raw.interior)
+        .map((x) => text(x, 80))
+        .filter(Boolean)
+        .slice(0, 15),
+      vehicles,
+      laborRateCents: cents(raw.laborRateCents),
+      suppliesPerVehicleCents: cents(raw.suppliesPerVehicleCents),
+      travelCents: cents(raw.travelCents),
+      addOns: arr<DetailAddOn>(raw.addOns)
+        .slice(0, 20)
+        .map((a, i) => ({
+          key: text(a.key, 40).replace(/[^a-z0-9-]/gi, "") || `addon-${i + 1}`,
+          label: text(a.label, 80),
+          cents: cents(a.cents),
+          costCents: cents(a.costCents),
+        }))
+        .filter((a) => a.label && a.cents > 0),
+    };
+    const problems = settingsProblems(s, partner.feeBps);
+    if (problems.length) return { ok: false, message: problems[0] };
+
+    if (partner.id === DEMO_PARTNER_ID) {
+      await demoSaveSettings(s);
+      return { ok: true };
+    }
+    const { error } = await createAdminClient()
+      .from("detail_partners")
+      .update({ settings: s })
+      .eq("id", partner.id);
+    if (error) return fail(error);
+    return { ok: true };
   } catch (err) {
     return fail(err);
   }
@@ -243,7 +312,7 @@ export async function deleteDetailQuote(
     if (!current) return { ok: false, message: "That quote wasn't found." };
     if (current.status === "paid")
       return { ok: false, message: "A paid quote can't be deleted." };
-    if (partner.id === DEMO_PARTNER.id) {
+    if (partner.id === DEMO_PARTNER_ID) {
       await demoDelete(id);
       return { ok: true };
     }

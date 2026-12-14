@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   DEMO_KEY,
-  DEMO_PARTNER,
+  DEMO_PARTNER_ID,
+  demoPartner,
   demoQuotes,
   isDemoSlug,
 } from "@/lib/data/detail-demo";
@@ -9,6 +10,8 @@ import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import {
   commission,
+  mergeSettings,
+  type DetailSettings,
   type DetailAddOn,
   type DetailExpense,
   type DetailQuote,
@@ -25,6 +28,7 @@ export interface DetailPartner {
   key: string;
   name: string;
   feeBps: number;
+  settings: DetailSettings;
 }
 
 function arr<T>(v: unknown): T[] {
@@ -61,22 +65,28 @@ function toQuote(row: any, feeBps: number): DetailQuote {
 }
 
 export async function partnerByKey(key: string): Promise<DetailPartner | null> {
-  if (key === DEMO_KEY) return DEMO_PARTNER;
+  if (key === DEMO_KEY) return demoPartner();
   if (!key || key.length < 8) return null;
   const { data } = await createAdminClient()
     .from("detail_partners")
-    .select("id, key, name, fee_bps")
+    .select("id, key, name, fee_bps, settings")
     .eq("key", key)
     .maybeSingle();
   return data
-    ? { id: data.id, key: data.key, name: data.name, feeBps: data.fee_bps }
+    ? {
+        id: data.id,
+        key: data.key,
+        name: data.name,
+        feeBps: data.fee_bps,
+        settings: mergeSettings(data.settings),
+      }
     : null;
 }
 
 export async function partnerQuotes(
   partner: DetailPartner,
 ): Promise<DetailQuote[]> {
-  if (partner.id === DEMO_PARTNER.id) return demoQuotes();
+  if (partner.id === DEMO_PARTNER_ID) return demoQuotes();
   const { data } = await createAdminClient()
     .from("detail_quotes")
     .select("*")
@@ -90,7 +100,7 @@ export async function partnerQuote(
   partner: DetailPartner,
   id: string,
 ): Promise<DetailQuote | null> {
-  if (partner.id === DEMO_PARTNER.id)
+  if (partner.id === DEMO_PARTNER_ID)
     return (await demoQuotes()).find((q) => q.id === id) ?? null;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const { data } = await createAdminClient()

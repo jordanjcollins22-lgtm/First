@@ -9,17 +9,16 @@ import {
 } from "@/lib/actions/public-detail-actions";
 import {
   addOnPnl,
-  blockers,
-  DEFAULT_ADD_ONS,
-  DEFAULT_VEHICLE_PRICE,
-  defaultExpenses,
   money,
   parseDollars,
+  predictExpenses,
+  quotePrice,
   servicePnl,
+  shortMoney,
   VEHICLE_TYPES,
-  type DetailAddOn,
   type DetailExpense,
   type DetailQuote,
+  type DetailSettings,
   type DetailVehicle,
   type VehicleType,
 } from "@/lib/detail-quotes";
@@ -33,17 +32,19 @@ import {
 } from "@/components/detail/apex-ui";
 
 /**
- * Apex writes a quote here: the job, the vehicles, the price, add-ons and
- * their own expenses, with a live P&L. The card fee and the platform fee are
- * locked on every quote. The client link only turns on once every price keeps
- * Apex 50% or more.
+ * Apex writes a quote here. Jordan 2026-12-14: only who it's for, the
+ * address, an optional date, what they asked for, the vehicles, expenses and
+ * notes. Price and add-ons come from Settings. Expenses start as the Settings
+ * prediction and can be changed or added to. The card fee and platform fee
+ * are locked. One big button at the bottom: preview, then approve and send.
  */
 
-type Row = { label: string; amount: string };
-type AddOnRow = { key: string; label: string; price: string; cost: string };
+type Row = { label: string; amount: string; auto?: boolean };
 
 const dollars = (c: number) => (c / 100).toFixed(2).replace(/\.00$/, "");
 const toCents = (s: string) => parseDollars(s) ?? 0;
+const toRows = (list: DetailExpense[]): Row[] =>
+  list.map((e) => ({ label: e.label, amount: dollars(e.cents), auto: e.auto }));
 
 const input =
   "w-full rounded-lg border bg-black px-3 py-2.5 text-[15px] text-white placeholder:text-white/40 focus:outline-none";
@@ -51,9 +52,11 @@ const inputStyle = { borderColor: "rgba(233,191,79,0.55)" };
 
 function Field({
   label,
+  hint,
   children,
 }: {
   label: string;
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -62,7 +65,10 @@ function Field({
         className="mb-1 block text-xs font-bold uppercase"
         style={{ color: GOLD_TEXT }}
       >
-        {label}
+        {label}{" "}
+        {hint && (
+          <span className="font-normal normal-case text-white/50">{hint}</span>
+        )}
       </span>
       {children}
     </label>
@@ -72,11 +78,9 @@ function Field({
 function MoneyInput({
   value,
   onChange,
-  placeholder,
 }: {
   value: string;
   onChange: (v: string) => void;
-  placeholder?: string;
 }) {
   return (
     <div className="relative">
@@ -86,7 +90,6 @@ function MoneyInput({
       <input
         inputMode="decimal"
         value={value}
-        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         className={`${input} pl-6`}
         style={inputStyle}
@@ -95,51 +98,38 @@ function MoneyInput({
   );
 }
 
-function Pct({ margin, ok }: { margin: number; ok: boolean }) {
-  return (
-    <span className={`font-bold ${ok ? "text-green-400" : "text-red-400"}`}>
-      {Math.round(margin * 100)}%
-    </span>
-  );
-}
+type Step = "edit" | "preview" | "sent";
 
 export function QuoteEditor({
   partnerKey,
   quote,
+  settings,
+  feeBps,
 }: {
   partnerKey: string;
   quote: DetailQuote;
+  settings: DetailSettings;
+  feeBps: number;
 }) {
   const router = useRouter();
   const locked = quote.status === "paid";
-  const feePct = quote.feeBps / 100;
+  const feePct = feeBps / 100;
 
   const [clientName, setClientName] = useState(quote.clientName);
   const [address, setAddress] = useState(quote.address);
   const [serviceDate, setServiceDate] = useState(quote.serviceDate);
   const [request, setRequest] = useState(quote.request);
   const [vehicles, setVehicles] = useState<DetailVehicle[]>(quote.vehicles);
-  const [serviceTitle, setServiceTitle] = useState(quote.serviceTitle);
-  const [serviceSubtitle, setServiceSubtitle] = useState(quote.serviceSubtitle);
-  const [serviceBlurb, setServiceBlurb] = useState(quote.serviceBlurb);
-  const [completionTime, setCompletionTime] = useState(quote.completionTime);
-  const [price, setPrice] = useState(
-    quote.baseCents ? dollars(quote.baseCents) : "",
-  );
-  const [addOns, setAddOns] = useState<AddOnRow[]>(
-    quote.addOns.map((a) => ({
-      key: a.key,
-      label: a.label,
-      price: dollars(a.cents),
-      cost: dollars(a.costCents),
-    })),
-  );
-  const [expenses, setExpenses] = useState<Row[]>(
-    quote.expenses.map((e) => ({ label: e.label, amount: dollars(e.cents) })),
+  const [expenses, setExpenses] = useState<Row[]>(() =>
+    quote.expenses.length > 0
+      ? toRows(quote.expenses)
+      : toRows(predictExpenses(settings, quote.vehicles)),
   );
   const [notes, setNotes] = useState(quote.notes.join("\n"));
 
   const [status, setStatus] = useState(quote.status);
+  const [step, setStep] = useState<Step>("edit");
+  const [previewKey, setPreviewKey] = useState(0);
   const [message, setMessage] = useState<{
     text: string;
     bad?: boolean;
@@ -147,80 +137,109 @@ export function QuoteEditor({
   const [copied, setCopied] = useState(false);
   const [pending, start] = useTransition();
 
-  const parsed = useMemo(() => {
-    const ao: DetailAddOn[] = addOns
-      .map((a) => ({
-        key: a.key,
-        label: a.label.trim(),
-        cents: toCents(a.price),
-        costCents: toCents(a.cost),
-      }))
-      .filter((a) => a.label && a.cents > 0);
-    const ex: DetailExpense[] = expenses.map((e) => ({
-      label: e.label.trim() || "Expense",
-      cents: toCents(e.amount),
-    }));
-    return { baseCents: toCents(price), addOns: ao, expenses: ex };
-  }, [addOns, expenses, price]);
-
-  const pnl = servicePnl(parsed.baseCents, parsed.expenses, quote.feeBps);
-  const why = blockers({ ...parsed, feeBps: quote.feeBps, vehicles, address });
-  const standardPrice = vehicles.reduce(
-    (s, v) => s + DEFAULT_VEHICLE_PRICE[v.type],
-    0,
+  const parsedExpenses: DetailExpense[] = useMemo(
+    () =>
+      expenses.map((e) => ({
+        label: e.label.trim() || "Expense",
+        cents: toCents(e.amount),
+        ...(e.auto ? { auto: true } : {}),
+      })),
+    [expenses],
   );
+  const price = quotePrice(settings, vehicles, parsedExpenses, feeBps);
+  const pnl = servicePnl(price.baseCents, parsedExpenses, feeBps);
+  const addOns = settings.addOns.filter(
+    (a) => a.label.trim() && a.cents > 0 && addOnPnl(a, feeBps).ok,
+  );
+
+  const missing = [
+    !clientName.trim() && "who it's for",
+    !address.trim() && "the address",
+    vehicles.length === 0 && "a vehicle",
+  ].filter(Boolean) as string[];
   const clientUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/detail/${quote.slug}`
       : `/detail/${quote.slug}`;
 
+  /** Vehicles changed: swap the predicted lines for fresh ones, keep anything the partner typed. */
+  function setVehiclesAndPredict(next: DetailVehicle[]) {
+    setVehicles(next);
+    setExpenses((cur) => [
+      ...toRows(predictExpenses(settings, next)),
+      ...cur.filter((e) => !e.auto),
+    ]);
+  }
+
   function addVehicle() {
-    const n = vehicles.length + 1;
-    setVehicles([
+    setVehiclesAndPredict([
       ...vehicles,
       { key: `v${Date.now().toString(36)}`, name: "", type: "SUV" },
     ]);
-    if (!price && n === 1) setPrice(dollars(DEFAULT_VEHICLE_PRICE.SUV));
   }
 
   function updateVehicle(i: number, patch: Partial<DetailVehicle>) {
-    setVehicles(vehicles.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+    const next = vehicles.map((v, j) => (j === i ? { ...v, ...patch } : v));
+    // Only the type changes the prediction; renaming leaves edited numbers alone.
+    if (patch.type) setVehiclesAndPredict(next);
+    else setVehicles(next);
   }
 
-  function save(approve: boolean) {
+  function editExpense(i: number, patch: Partial<Row>) {
+    setExpenses(
+      expenses.map((x, j) => (j === i ? { ...x, ...patch, auto: false } : x)),
+    );
+  }
+
+  function payload() {
+    return {
+      clientName,
+      address,
+      serviceDate,
+      request,
+      vehicles,
+      expenses: parsedExpenses,
+      notes: notes.split("\n"),
+    };
+  }
+
+  function preview() {
+    setMessage(null);
+    if (missing.length) {
+      setMessage({ text: `Add ${missing.join(", ")} first.`, bad: true });
+      return;
+    }
+    start(async () => {
+      const res = await saveDetailQuote(partnerKey, quote.id, payload(), false);
+      if (!res.ok) return setMessage({ text: res.message, bad: true });
+      setPreviewKey(Date.now());
+      setStep("preview");
+      window.scrollTo(0, 0);
+    });
+  }
+
+  function approve() {
     setMessage(null);
     start(async () => {
-      const res = await saveDetailQuote(
-        partnerKey,
-        quote.id,
-        {
-          clientName,
-          address,
-          serviceDate,
-          request,
-          vehicles,
-          serviceTitle,
-          serviceSubtitle,
-          serviceBlurb,
-          completionTime,
-          baseCents: parsed.baseCents,
-          addOns: parsed.addOns,
-          expenses: parsed.expenses,
-          notes: notes.split("\n"),
-        },
-        approve,
-      );
+      const res = await saveDetailQuote(partnerKey, quote.id, payload(), true);
       if (!res.ok) {
-        setMessage({ text: res.message, bad: true });
-        return;
+        setStep("edit");
+        return setMessage({ text: res.message, bad: true });
       }
-      setStatus(res.status === "sent" ? "sent" : "draft");
-      setMessage({
-        text: approve
-          ? "Pricing approved. Your client link is ready below."
-          : "Saved.",
-      });
+      setStatus("sent");
+      setStep("sent");
       router.refresh();
+    });
+  }
+
+  function saveOnly() {
+    setMessage(null);
+    start(async () => {
+      const res = await saveDetailQuote(partnerKey, quote.id, payload(), false);
+      setMessage(
+        res.ok ? { text: "Saved." } : { text: res.message, bad: true },
+      );
+      if (res.ok) router.refresh();
     });
   }
 
@@ -233,8 +252,13 @@ export function QuoteEditor({
     });
   }
 
+  function messageText() {
+    const first = clientName.trim().split(" ")[0];
+    return `Hi${first ? ` ${first}` : ""}, thank you for requesting a quote from Apex Shine Mobile Detailing! Here's your quote. Tap the link below to see it, add any extras you'd like, and approve it:\n\n${clientUrl}\n\nIf you have any questions, feel free to reach out. We look forward to working with you!`;
+  }
+
   async function copy() {
-    const text = `Hi${clientName ? ` ${clientName.split(" ")[0]}` : ""}! Here's your Apex Shine detailing quote. Tap any extras you'd like and approve it right from the link: ${clientUrl}`;
+    const text = messageText();
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -244,32 +268,145 @@ export function QuoteEditor({
     }
   }
 
-  const missingDefaults = DEFAULT_ADD_ONS.filter(
-    (d) => !addOns.some((a) => a.key === d.key),
-  );
+  // ------------------------------------------------------------ preview step
+  if (step === "preview") {
+    return (
+      <div
+        className="fixed inset-0 flex flex-col"
+        style={{ background: "#000" }}
+      >
+        <div
+          className="border-b px-3 py-2 text-center text-sm font-bold uppercase"
+          style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+        >
+          This is what {clientName.trim().split(" ")[0] || "the client"} will
+          see
+        </div>
+        <iframe
+          key={previewKey}
+          src={`/detail/${quote.slug}?preview=1&embed=1&t=${previewKey}`}
+          className="w-full flex-1 border-0"
+          title="Client preview"
+        />
+        <div
+          className="border-t bg-black px-3 py-3"
+          style={{ borderColor: GOLD_TEXT }}
+        >
+          <div className="mx-auto flex max-w-xl gap-2">
+            <button
+              type="button"
+              onClick={() => setStep("edit")}
+              disabled={pending}
+              className="rounded-xl border px-4 py-4 font-bold uppercase"
+              style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+            >
+              ← Edit
+            </button>
+            <button
+              type="button"
+              onClick={approve}
+              disabled={pending}
+              className="flex-1 rounded-xl py-4 text-base font-black uppercase text-black disabled:opacity-60"
+              style={{ background: GOLD }}
+            >
+              {pending
+                ? "Working…"
+                : status === "sent"
+                  ? "Update client link"
+                  : "Approve & send to client"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
+  // ------------------------------------------------------------ sent step
+  if (step === "sent") {
+    return (
+      <div className="min-h-screen w-full" style={{ background: "#000" }}>
+        <main
+          className="mx-auto w-full max-w-xl px-3 pb-16 pt-4 text-white"
+          style={{
+            fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
+          }}
+        >
+          <ApexHeader right="SENT" />
+          <Panel className="mt-6 text-center">
+            <div className="text-2xl font-black" style={{ color: GOLD_TEXT }}>
+              Approved. Send it to{" "}
+              {clientName.trim().split(" ")[0] || "your client"}.
+            </div>
+            <p className="mt-2 text-sm text-white/80">
+              One tap copies this whole message with the link. Paste it in a
+              text to them.
+            </p>
+            <div
+              className="mt-4 whitespace-pre-line break-words rounded-lg border px-3 py-2 text-left text-sm"
+              style={inputStyle}
+            >
+              {messageText()}
+            </div>
+            <button
+              type="button"
+              onClick={copy}
+              className="mt-3 w-full rounded-xl py-4 text-lg font-black uppercase text-black"
+              style={{ background: GOLD }}
+            >
+              {copied ? "Copied! Paste it in a text" : "Copy text + link"}
+            </button>
+            <div className="mt-4 flex justify-center gap-6 text-sm">
+              <button
+                type="button"
+                onClick={() => setStep("edit")}
+                className="underline"
+                style={{ color: GOLD_TEXT }}
+              >
+                Back to the quote
+              </button>
+              <Link
+                href={`/detail/partner/${partnerKey}`}
+                className="underline"
+                style={{ color: GOLD_TEXT }}
+              >
+                All quotes
+              </Link>
+            </div>
+          </Panel>
+        </main>
+      </div>
+    );
+  }
+
+  // ------------------------------------------------------------ edit step
   return (
     <div className="min-h-screen w-full" style={{ background: "#000" }}>
       <main
         className="mx-auto w-full max-w-xl px-3 pb-40 pt-4 text-white"
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
-        <Link
-          href={`/detail/partner/${partnerKey}`}
-          className="mb-3 inline-block text-sm"
-          style={{ color: GOLD_TEXT }}
-        >
-          ← All quotes
-        </Link>
+        <div className="mb-3 flex justify-between text-sm">
+          <Link
+            href={`/detail/partner/${partnerKey}`}
+            style={{ color: GOLD_TEXT }}
+          >
+            ← All quotes
+          </Link>
+          <Link
+            href={`/detail/partner/${partnerKey}/settings`}
+            style={{ color: GOLD_TEXT }}
+          >
+            ⚙ Settings
+          </Link>
+        </div>
         <ApexHeader right={status === "draft" ? "NEW QUOTE" : "QUOTE"} />
 
-        {status === "draft" && (
+        {status === "sent" && (
           <div
             className="mt-3 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: "#f59e0b", color: "#fbbf24" }}
+            style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
           >
-            In progress. Check the job and your costs, then approve the pricing
-            to get the client link.
+            The client link is live. Changes you save show up on it right away.
           </div>
         )}
         {locked && (
@@ -283,11 +420,10 @@ export function QuoteEditor({
         )}
 
         <fieldset disabled={locked || pending} className="contents">
-          {/* Job */}
           <div className="mt-5">
-            <GoldTab>The job</GoldTab>
+            <GoldTab>Who it&apos;s for</GoldTab>
             <Panel className="space-y-3 rounded-tl-none">
-              <Field label="Client name">
+              <Field label="Name">
                 <input
                   className={input}
                   style={inputStyle}
@@ -296,7 +432,7 @@ export function QuoteEditor({
                   placeholder="First and last name"
                 />
               </Field>
-              <Field label="Address of the detail">
+              <Field label="Address">
                 <input
                   className={input}
                   style={inputStyle}
@@ -306,13 +442,16 @@ export function QuoteEditor({
                   autoComplete="street-address"
                 />
               </Field>
-              <Field label="Service date">
+              <Field
+                label="Service date"
+                hint="(optional, set it once they accept)"
+              >
                 <input
                   className={input}
                   style={inputStyle}
                   value={serviceDate}
                   onChange={(e) => setServiceDate(e.target.value)}
-                  placeholder="e.g. Saturday, December 19 (or leave blank for TBD)"
+                  placeholder="Leave blank for TBD"
                 />
               </Field>
               <Field label="What they asked for">
@@ -328,14 +467,16 @@ export function QuoteEditor({
             </Panel>
           </div>
 
-          {/* Vehicles */}
           <div className="mt-5">
             <GoldTab>Vehicles</GoldTab>
             <Panel className="space-y-3 rounded-tl-none">
+              {vehicles.length === 0 && (
+                <p className="text-sm text-white/60">No vehicles yet.</p>
+              )}
               {vehicles.map((v, i) => (
                 <div key={v.key} className="flex items-center gap-2">
                   <VehiclePhoto vehicle={v} small />
-                  <div className="grid flex-1 grid-cols-[1fr_auto] gap-2">
+                  <div className="grid flex-1 grid-cols-1 gap-2">
                     <input
                       className={input}
                       style={inputStyle}
@@ -356,14 +497,16 @@ export function QuoteEditor({
                       }
                     >
                       {VEHICLE_TYPES.map((t) => (
-                        <option key={t}>{t}</option>
+                        <option key={t} value={t}>
+                          {t} · {shortMoney(settings.vehicles[t].priceCents)}
+                        </option>
                       ))}
                     </select>
                   </div>
                   <button
                     type="button"
                     onClick={() =>
-                      setVehicles(vehicles.filter((_, j) => j !== i))
+                      setVehiclesAndPredict(vehicles.filter((_, j) => j !== i))
                     }
                     className="px-2 text-xl text-white/60"
                     aria-label="Remove vehicle"
@@ -383,109 +526,37 @@ export function QuoteEditor({
             </Panel>
           </div>
 
-          {/* Service + price */}
           <div className="mt-5">
-            <GoldTab>Service & price</GoldTab>
-            <Panel className="space-y-3 rounded-tl-none">
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Service">
-                  <input
-                    className={input}
-                    style={inputStyle}
-                    value={serviceTitle}
-                    onChange={(e) => setServiceTitle(e.target.value)}
-                  />
-                </Field>
-                <Field label="Subtitle">
-                  <input
-                    className={input}
-                    style={inputStyle}
-                    value={serviceSubtitle}
-                    onChange={(e) => setServiceSubtitle(e.target.value)}
-                  />
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Field
-                  label={
-                    vehicles.length > 1
-                      ? `Price (all ${vehicles.length})`
-                      : "Price"
-                  }
-                >
-                  <MoneyInput
-                    value={price}
-                    onChange={setPrice}
-                    placeholder="0"
-                  />
-                </Field>
-                <Field label="Time to finish">
-                  <input
-                    className={input}
-                    style={inputStyle}
-                    value={completionTime}
-                    onChange={(e) => setCompletionTime(e.target.value)}
-                    placeholder="e.g. 6 – 8 Hours"
-                  />
-                </Field>
-              </div>
-              {vehicles.length > 0 && standardPrice !== parsed.baseCents && (
-                <button
-                  type="button"
-                  onClick={() => setPrice(dollars(standardPrice))}
-                  className="text-sm underline"
-                  style={{ color: GOLD_TEXT }}
-                >
-                  Use the standard price for these vehicles:{" "}
-                  {money(standardPrice)}
-                </button>
-              )}
-              <Field label="Description the client sees">
-                <textarea
-                  className={input}
-                  style={inputStyle}
-                  rows={2}
-                  value={serviceBlurb}
-                  onChange={(e) => setServiceBlurb(e.target.value)}
-                />
-              </Field>
-            </Panel>
-          </div>
-
-          {/* Expenses */}
-          <div className="mt-5">
-            <GoldTab>Your expenses</GoldTab>
+            <GoldTab>Expenses</GoldTab>
             <Panel className="space-y-2 rounded-tl-none">
-              <p className="text-sm text-white/75">
-                Everything this job costs you: labor, supplies, gas, anything
-                else. Change these to your real numbers.
+              <p className="text-sm text-white/70">
+                Filled in from your Settings. Change any number, or add an
+                expense this job has.
               </p>
               {expenses.map((e, i) => (
                 <div
                   key={i}
-                  className="grid grid-cols-[1fr_7rem_auto] items-center gap-2"
+                  className="grid grid-cols-[1fr_6.5rem_auto] items-center gap-2"
                 >
-                  <input
-                    className={input}
-                    style={inputStyle}
-                    value={e.label}
-                    onChange={(ev) =>
-                      setExpenses(
-                        expenses.map((x, j) =>
-                          j === i ? { ...x, label: ev.target.value } : x,
-                        ),
-                      )
-                    }
-                  />
+                  <div className="relative">
+                    <input
+                      className={input}
+                      style={inputStyle}
+                      value={e.label}
+                      placeholder="What is it?"
+                      onChange={(ev) =>
+                        editExpense(i, { label: ev.target.value })
+                      }
+                    />
+                    {e.auto && (
+                      <span className="pointer-events-none absolute -top-2 right-2 rounded bg-black px-1 text-[10px] uppercase text-white/50">
+                        predicted
+                      </span>
+                    )}
+                  </div>
                   <MoneyInput
                     value={e.amount}
-                    onChange={(v) =>
-                      setExpenses(
-                        expenses.map((x, j) =>
-                          j === i ? { ...x, amount: v } : x,
-                        ),
-                      )
-                    }
+                    onChange={(v) => editExpense(i, { amount: v })}
                   />
                   <button
                     type="button"
@@ -499,46 +570,36 @@ export function QuoteEditor({
                   </button>
                 </div>
               ))}
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpenses([...expenses, { label: "", amount: "" }])
-                  }
-                  className="rounded-lg border border-dashed px-3 py-2 text-sm font-bold uppercase"
-                  style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
-                >
-                  + Add expense
-                </button>
-                {expenses.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpenses(
-                        defaultExpenses(vehicles.length).map((e) => ({
-                          label: e.label,
-                          amount: dollars(e.cents),
-                        })),
-                      )
-                    }
-                    className="rounded-lg border px-3 py-2 text-sm font-bold uppercase"
-                    style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
-                  >
-                    Fill in labor, supplies, gas
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setExpenses([...expenses, { label: "", amount: "" }])
+                }
+                className="w-full rounded-lg border border-dashed py-2.5 text-sm font-bold uppercase"
+                style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+              >
+                + Add expense
+              </button>
             </Panel>
           </div>
 
-          {/* P&L */}
           <div className="mt-5">
             <GoldTab>Profit & loss</GoldTab>
             <Panel className="rounded-tl-none text-[15px]">
               <div className="flex justify-between py-1">
-                <span>Price</span>
-                <span className="font-bold">{money(pnl.priceCents)}</span>
+                <span>
+                  Price{" "}
+                  {vehicles.length > 1 ? `(${vehicles.length} vehicles)` : ""}
+                </span>
+                <span className="font-bold">{money(price.baseCents)}</span>
               </div>
+              {price.raised && (
+                <p className="mb-1 rounded border border-amber-400/60 px-2 py-1 text-xs text-amber-300">
+                  Your Settings price is {money(price.listCents)}, but this
+                  job&apos;s expenses would drop you under 50%, so it&apos;s
+                  raised to {money(price.baseCents)}.
+                </p>
+              )}
               <div className="flex justify-between py-1 text-white/80">
                 <span>🔒 Card fee (2.9% + 30¢)</span>
                 <span>−{money(pnl.stripeCents)}</span>
@@ -547,7 +608,7 @@ export function QuoteEditor({
                 <span>🔒 Platform fee ({feePct}%)</span>
                 <span>−{money(pnl.feeCents)}</span>
               </div>
-              {parsed.expenses.map((e, i) => (
+              {parsedExpenses.map((e, i) => (
                 <div
                   key={i}
                   className="flex justify-between py-1 text-white/80"
@@ -561,162 +622,52 @@ export function QuoteEditor({
                 <span className="text-right">
                   <span
                     className="text-2xl font-black"
-                    style={{ color: pnl.ok ? GOLD_TEXT : "#f87171" }}
+                    style={{ color: GOLD_TEXT }}
                   >
                     {money(pnl.grossCents)}
                   </span>{" "}
-                  <Pct margin={pnl.margin} ok={pnl.ok} />
+                  <span className="font-bold text-green-400">
+                    {price.baseCents > 0
+                      ? `${Math.round(pnl.margin * 100)}%`
+                      : ""}
+                  </span>
                 </span>
               </div>
-              {!pnl.ok && pnl.priceCents > 0 && (
-                <div className="mt-2 rounded-lg border border-red-400/60 p-2 text-sm text-red-300">
-                  Under 50%. Raise the price to {money(pnl.priceFor50Cents)} or
-                  lower your expenses.{" "}
-                  <button
-                    type="button"
-                    onClick={() => setPrice(dollars(pnl.priceFor50Cents))}
-                    className="font-bold underline"
+              {addOns.length > 0 && (
+                <div className="mt-3 border-t border-white/20 pt-2 text-sm text-white/70">
+                  <div
+                    className="mb-1 text-xs font-bold uppercase"
+                    style={{ color: GOLD_TEXT }}
                   >
-                    Use {money(pnl.priceFor50Cents)}
-                  </button>
+                    Add-ons the client can pick
+                  </div>
+                  {addOns.map((a) => (
+                    <div key={a.key} className="flex justify-between">
+                      <span>{a.label}</span>
+                      <span>
+                        {shortMoney(a.cents)} · keep{" "}
+                        {Math.round(addOnPnl(a, feeBps).margin * 100)}%
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
-              <p className="mt-2 text-xs text-white/55">
-                The card fee and platform fee come out of every sale and
-                can&apos;t be changed. Add-ons are figured the same way, below.
+              <p className="mt-2 text-xs text-white/50">
+                Prices and add-ons come from{" "}
+                <Link
+                  href={`/detail/partner/${partnerKey}/settings`}
+                  className="underline"
+                >
+                  Settings
+                </Link>
+                . The card fee and platform fee are on every sale and can&apos;t
+                be changed.
               </p>
             </Panel>
           </div>
 
-          {/* Add-ons */}
           <div className="mt-5">
-            <GoldTab>Add-ons (per vehicle)</GoldTab>
-            <Panel className="space-y-3 rounded-tl-none">
-              {addOns.map((a, i) => {
-                const p = addOnPnl(
-                  {
-                    key: a.key,
-                    label: a.label,
-                    cents: toCents(a.price),
-                    costCents: toCents(a.cost),
-                  },
-                  quote.feeBps,
-                );
-                return (
-                  <div
-                    key={a.key}
-                    className="space-y-2 border-b border-white/10 pb-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <input
-                        className={input}
-                        style={inputStyle}
-                        value={a.label}
-                        placeholder="Add-on name"
-                        onChange={(e) =>
-                          setAddOns(
-                            addOns.map((x, j) =>
-                              j === i ? { ...x, label: e.target.value } : x,
-                            ),
-                          )
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddOns(addOns.filter((_, j) => j !== i))
-                        }
-                        className="px-1 text-xl text-white/60"
-                        aria-label="Remove add-on"
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-[1fr_1fr_4.5rem] items-end gap-2">
-                      <Field label="Client pays">
-                        <MoneyInput
-                          value={a.price}
-                          onChange={(v) =>
-                            setAddOns(
-                              addOns.map((x, j) =>
-                                j === i ? { ...x, price: v } : x,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field label="Your cost">
-                        <MoneyInput
-                          value={a.cost}
-                          onChange={(v) =>
-                            setAddOns(
-                              addOns.map((x, j) =>
-                                j === i ? { ...x, cost: v } : x,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <div className="pb-2.5 text-center text-sm">
-                        <div className="text-[10px] uppercase text-white/60">
-                          You keep
-                        </div>
-                        <Pct margin={p.margin} ok={p.ok} />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAddOns([
-                      ...addOns,
-                      {
-                        key: `addon-${Date.now().toString(36)}`,
-                        label: "",
-                        price: "",
-                        cost: "",
-                      },
-                    ])
-                  }
-                  className="rounded-lg border border-dashed px-3 py-2 text-sm font-bold uppercase"
-                  style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
-                >
-                  + Add-on
-                </button>
-                {missingDefaults.map((d) => (
-                  <button
-                    key={d.key}
-                    type="button"
-                    onClick={() =>
-                      setAddOns([
-                        ...addOns,
-                        {
-                          key: d.key,
-                          label: d.label,
-                          price: dollars(d.cents),
-                          cost: dollars(d.costCents),
-                        },
-                      ])
-                    }
-                    className="rounded-lg border px-3 py-2 text-xs"
-                    style={{
-                      borderColor: "rgba(233,191,79,0.4)",
-                      color: GOLD_TEXT,
-                    }}
-                  >
-                    + {d.label}
-                  </button>
-                ))}
-              </div>
-            </Panel>
-          </div>
-
-          {/* Notes */}
-          <div className="mt-5">
-            <GoldTab>Notes for the client</GoldTab>
+            <GoldTab>Notes</GoldTab>
             <Panel className="rounded-tl-none">
               <textarea
                 className={input}
@@ -724,48 +675,11 @@ export function QuoteEditor({
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="One note per line"
+                placeholder="Anything the client should know, one per line"
               />
             </Panel>
           </div>
         </fieldset>
-
-        {/* Client link */}
-        {status !== "draft" && (
-          <Panel className="mt-5">
-            <div
-              className="text-lg font-black uppercase"
-              style={{ color: GOLD_TEXT }}
-            >
-              Client link
-            </div>
-            <div
-              className="mt-2 break-all rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            >
-              {clientUrl}
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={copy}
-                className="rounded-lg py-3 font-black uppercase text-black"
-                style={{ background: GOLD }}
-              >
-                {copied ? "Copied!" : "Copy text + link"}
-              </button>
-              <a
-                href={`/detail/${quote.slug}`}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-lg border py-3 text-center font-bold uppercase"
-                style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
-              >
-                Open it
-              </a>
-            </div>
-          </Panel>
-        )}
 
         {message && (
           <p
@@ -777,67 +691,57 @@ export function QuoteEditor({
 
         {!locked && (
           <div className="mt-6 flex justify-center gap-6 text-sm">
-            <a
-              href={`/detail/${quote.slug}?preview=1`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={saveOnly}
+              disabled={pending}
               className="underline"
               style={{ color: GOLD_TEXT }}
             >
-              Preview what the client sees
-            </a>
-            <button
-              type="button"
-              onClick={remove}
-              className="text-white/50 underline"
-            >
-              Delete quote
+              Save for later
             </button>
+            {status === "draft" && (
+              <button
+                type="button"
+                onClick={remove}
+                className="text-white/50 underline"
+              >
+                Delete quote
+              </button>
+            )}
           </div>
         )}
 
-        {/* Bottom bar */}
         {!locked && (
           <div
             className="fixed inset-x-0 bottom-0 z-10 border-t bg-black/95 px-3 py-3 backdrop-blur"
             style={{ borderColor: GOLD_TEXT }}
           >
             <div className="mx-auto max-w-xl">
-              {status === "draft" && why.length > 0 && (
-                <p className="mb-2 text-center text-xs text-red-300">
-                  {why[0]}
-                </p>
-              )}
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => save(false)}
-                  disabled={pending}
-                  className="rounded-xl border px-4 py-3 font-bold uppercase disabled:opacity-60"
-                  style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
-                >
-                  Save
-                </button>
-                {status === "draft" ? (
-                  <button
-                    type="button"
-                    onClick={() => save(true)}
-                    disabled={pending || why.length > 0}
-                    className="flex-1 rounded-xl py-3 font-black uppercase text-black disabled:opacity-40"
-                    style={{ background: GOLD }}
-                  >
-                    {pending ? "Working…" : "Approve pricing & make link"}
-                  </button>
-                ) : (
+                {status === "sent" && (
                   <button
                     type="button"
                     onClick={copy}
-                    className="flex-1 rounded-xl py-3 font-black uppercase text-black"
-                    style={{ background: GOLD }}
+                    className="rounded-xl border px-4 py-4 text-sm font-bold uppercase"
+                    style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
                   >
-                    {copied ? "Copied!" : "Copy client link"}
+                    {copied ? "Copied!" : "Copy link"}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={preview}
+                  disabled={pending}
+                  className="flex-1 rounded-xl py-4 text-lg font-black uppercase text-black disabled:opacity-60"
+                  style={{ background: GOLD }}
+                >
+                  {pending
+                    ? "Working…"
+                    : status === "sent"
+                      ? "Preview changes →"
+                      : "Preview & send →"}
+                </button>
               </div>
             </div>
           </div>

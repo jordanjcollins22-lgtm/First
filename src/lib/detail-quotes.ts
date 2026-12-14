@@ -53,6 +53,8 @@ export interface DetailAddOn {
 export interface DetailExpense {
   label: string;
   cents: number;
+  /** Predicted from Settings; replaced when the vehicles change, until the partner edits it. */
+  auto?: boolean;
 }
 
 export interface DetailQuote {
@@ -300,4 +302,159 @@ export function totalCents(
 
 export function vehicleSummary(vehicles: DetailVehicle[]): string {
   return vehicles.map((v) => v.name || v.type).join(" + ") || "No vehicles yet";
+}
+
+// ---------------------------------------------------------------- settings
+
+/**
+ * The partner's own price list, set once on their Settings page. A quote only
+ * picks the vehicles; its price, add-ons and predicted expenses all come from
+ * here. Jordan 2026-12-14: "service pricing and add-ons are done through
+ * settings; expenses are the only thing added on the quote".
+ */
+export interface DetailSettings {
+  serviceTitle: string;
+  serviceSubtitle: string;
+  serviceBlurb: string;
+  exterior: string[];
+  interior: string[];
+  /** Price and hours of work for each kind of vehicle. */
+  vehicles: Record<VehicleType, { priceCents: number; hours: number }>;
+  laborRateCents: number;
+  suppliesPerVehicleCents: number;
+  travelCents: number;
+  addOns: DetailAddOn[];
+}
+
+export const DEFAULT_SETTINGS: DetailSettings = {
+  serviceTitle: "Complete Detail",
+  serviceSubtitle: "Interior & Exterior",
+  serviceBlurb:
+    "A deep clean inside and out to restore, refresh, and protect your vehicle.",
+  exterior: DEFAULT_EXTERIOR,
+  interior: DEFAULT_INTERIOR,
+  vehicles: {
+    Sedan: { priceCents: 17500, hours: 2.5 },
+    SUV: { priceCents: 20000, hours: 3 },
+    Truck: { priceCents: 22500, hours: 3 },
+    Van: { priceCents: 22500, hours: 3.5 },
+    Other: { priceCents: 20000, hours: 3 },
+  },
+  laborRateCents: 2000,
+  suppliesPerVehicleCents: 2000,
+  travelCents: 1500,
+  addOns: DEFAULT_ADD_ONS,
+};
+
+/** Saved settings over the defaults, so a missing field never breaks a quote. */
+export function mergeSettings(raw: unknown): DetailSettings {
+  const r = (
+    raw && typeof raw === "object" ? raw : {}
+  ) as Partial<DetailSettings>;
+  const vehicles = { ...DEFAULT_SETTINGS.vehicles };
+  for (const t of VEHICLE_TYPES) {
+    const v = r.vehicles?.[t];
+    if (v && Number.isFinite(v.priceCents) && Number.isFinite(v.hours))
+      vehicles[t] = { priceCents: v.priceCents, hours: v.hours };
+  }
+  const num = (v: unknown, d: number) =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d;
+  return {
+    serviceTitle: r.serviceTitle || DEFAULT_SETTINGS.serviceTitle,
+    serviceSubtitle: r.serviceSubtitle ?? DEFAULT_SETTINGS.serviceSubtitle,
+    serviceBlurb: r.serviceBlurb ?? DEFAULT_SETTINGS.serviceBlurb,
+    exterior: Array.isArray(r.exterior)
+      ? r.exterior
+      : DEFAULT_SETTINGS.exterior,
+    interior: Array.isArray(r.interior)
+      ? r.interior
+      : DEFAULT_SETTINGS.interior,
+    vehicles,
+    laborRateCents: num(r.laborRateCents, DEFAULT_SETTINGS.laborRateCents),
+    suppliesPerVehicleCents: num(
+      r.suppliesPerVehicleCents,
+      DEFAULT_SETTINGS.suppliesPerVehicleCents,
+    ),
+    travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
+    addOns: Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns,
+  };
+}
+
+function hoursLabel(h: number): string {
+  return Number.isInteger(h) ? String(h) : h.toFixed(1);
+}
+
+/** What the settings predict this job costs: labor, supplies, gas. */
+export function predictExpenses(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+): DetailExpense[] {
+  if (vehicles.length === 0) return [];
+  const hours = vehicles.reduce((sum, v) => sum + s.vehicles[v.type].hours, 0);
+  const n = vehicles.length;
+  return [
+    {
+      label: `Labor (${hoursLabel(hours)} hrs × ${shortMoney(s.laborRateCents)}/hr)`,
+      cents: Math.round(hours * s.laborRateCents),
+      auto: true,
+    },
+    {
+      label: `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)})`,
+      cents: n * s.suppliesPerVehicleCents,
+      auto: true,
+    },
+    { label: "Gas / travel", cents: s.travelCents, auto: true },
+  ];
+}
+
+export function completionTime(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+): string {
+  const h = Math.round(
+    vehicles.reduce((sum, v) => sum + s.vehicles[v.type].hours, 0),
+  );
+  if (h <= 0) return "";
+  return h <= 2 ? `${h} – ${h + 1} Hours` : `${h - 1} – ${h + 1} Hours`;
+}
+
+export interface QuotePrice {
+  /** What the settings list these vehicles at. */
+  listCents: number;
+  /** What the client is charged: the list price, or more if that's what keeps 50%. */
+  baseCents: number;
+  raised: boolean;
+}
+
+/** The job's price: the settings price, raised just enough to keep 50% when the expenses call for it. */
+export function quotePrice(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+  expenses: DetailExpense[],
+  feeBps: number,
+): QuotePrice {
+  const listCents = vehicles.reduce(
+    (sum, v) => sum + s.vehicles[v.type].priceCents,
+    0,
+  );
+  if (listCents <= 0) return { listCents, baseCents: 0, raised: false };
+  const pnl = servicePnl(listCents, expenses, feeBps);
+  if (pnl.ok) return { listCents, baseCents: listCents, raised: false };
+  return {
+    listCents,
+    baseCents: Math.max(listCents, pnl.priceFor50Cents),
+    raised: true,
+  };
+}
+
+/** Add-ons that don't keep 50%, so Settings can't be saved with them. */
+export function settingsProblems(s: DetailSettings, feeBps: number): string[] {
+  return s.addOns
+    .filter((a) => a.label.trim() && a.cents > 0)
+    .map((a) => ({ a, p: addOnPnl(a, feeBps) }))
+    .filter(({ p }) => !p.ok)
+    .map(
+      ({ a, p }) =>
+        `${a.label} keeps ${Math.round(p.margin * 100)}%. Raise it to ${shortMoney(p.priceFor50Cents)} or lower its cost.`,
+    );
 }
