@@ -136,6 +136,7 @@ export function QuoteEditor({
     bad?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
 
   const parsedExpenses: DetailExpense[] = useMemo(
@@ -248,11 +249,19 @@ export function QuoteEditor({
   }
 
   function remove() {
-    if (!window.confirm("Delete this quote?")) return;
+    // No window.confirm: in-app browsers (Facebook, Messenger, some home-screen
+    // apps) silently return false, so the button did nothing. Tap twice instead.
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setConfirmDelete(false);
     start(async () => {
       const res = await deleteDetailQuote(quote.id);
-      if (res.ok) router.push("/detail/partner");
-      else setMessage({ text: res.message, bad: true });
+      if (res.ok) {
+        router.push("/detail/partner");
+        router.refresh();
+      } else setMessage({ text: res.message, bad: true });
     });
   }
 
@@ -735,13 +744,22 @@ export function QuoteEditor({
             >
               Save for later
             </button>
-            {status === "draft" && (
+            {status !== "paid" && (
               <button
                 type="button"
                 onClick={remove}
-                className="text-white/50 underline"
+                disabled={pending}
+                className={
+                  confirmDelete
+                    ? "rounded border border-red-400 px-2 py-1 font-bold text-red-300"
+                    : "text-white/50 underline"
+                }
               >
-                Delete quote
+                {confirmDelete
+                  ? status === "sent"
+                    ? "Tap again: the client's link stops working"
+                    : "Tap again to delete"
+                  : "Delete quote"}
               </button>
             )}
           </div>
