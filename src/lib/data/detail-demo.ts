@@ -99,7 +99,7 @@ function seed(): Stored[] {
       completionTime: "6 – 8 Hours",
       addOns: DEFAULT_ADD_ONS.filter((a) => a.key !== "headlights"),
       expenses: [
-        { label: "Labor (6 hrs × $20/hr)", cents: 12000, auto: true },
+        { label: "Technician pay (6 hrs × $20/hr)", cents: 12000, auto: true },
         { label: "Supplies (2 × $20)", cents: 4000, auto: true },
         { label: "Gas / travel", cents: 1500, auto: true },
       ],

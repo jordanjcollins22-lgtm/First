@@ -137,7 +137,7 @@ export function defaultExpenses(vehicleCount: number): DetailExpense[] {
   const n = Math.max(1, vehicleCount);
   const hours = Math.max(3, Math.round(n * 3.5));
   return [
-    { label: `Labor (${hours} hrs × $20/hr)`, cents: hours * 2000 },
+    { label: `Technician pay (${hours} hrs × $20/hr)`, cents: hours * 2000 },
     { label: `Supplies & chemicals (${n} × $20)`, cents: n * 2000 },
     { label: "Gas / travel", cents: 1500 },
   ];
@@ -427,7 +427,7 @@ export function predictExpenses(
   const n = vehicles.length;
   return [
     {
-      label: `Labor (${hoursLabel(hours)} hrs × ${shortMoney(s.laborRateCents)}/hr)`,
+      label: `Technician pay (${hoursLabel(hours)} hrs × ${shortMoney(s.laborRateCents)}/hr)`,
       cents: Math.round(hours * s.laborRateCents),
       auto: true,
     },

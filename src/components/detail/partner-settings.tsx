@@ -208,7 +208,7 @@ export function PartnerSettings({
               <div className="grid grid-cols-[4rem_1fr_4.5rem_3.5rem] gap-2 text-[10px] font-bold uppercase text-white/60">
                 <span />
                 <span>Price</span>
-                <span>Hours</span>
+                <span>Tech hours</span>
                 <span className="text-center">You keep</span>
               </div>
               {VEHICLE_TYPES.map((t) => {
@@ -270,7 +270,7 @@ export function PartnerSettings({
               </p>
               <div className="grid grid-cols-3 gap-2">
                 <label>
-                  <Label>Labor $/hr</Label>
+                  <Label>Technician pay /hr</Label>
                   <MoneyInput value={rate} onChange={setRate} />
                 </label>
                 <label>
