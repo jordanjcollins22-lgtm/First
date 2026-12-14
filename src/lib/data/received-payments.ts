@@ -1,6 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentOrganizationId } from "@/lib/data/organizations";
-import { suggestForPayer, type RankedContact, type SearchableContact } from "@/lib/payer-match";
+import {
+  suggestForPayer,
+  type RankedContact,
+  type SearchableContact,
+} from "@/lib/payer-match";
 import {
   contactsWithNoProject,
   groupPayments,
@@ -62,7 +66,11 @@ export interface ReceivedPaymentsData {
   groups: ReceivedGroup[];
   summary: GroupSummary;
   /** Contacts who have paid us and have no project at all. The headline gap. */
-  undocumented: { customerId: string; customerName: string; totalCents: number }[];
+  undocumented: {
+    customerId: string;
+    customerName: string;
+    totalCents: number;
+  }[];
   /** Every project, by contact, so a group can be filed against one. */
   projectsByCustomer: Record<string, ProjectOption[]>;
   /** Contacts with no property on file — a project cannot be made for them
@@ -104,7 +112,7 @@ export async function getReceivedPayments(): Promise<ReceivedPaymentsData> {
   const { data: paymentRows } = await supabase
     .from("payments")
     .select(
-      "id, customer_id, job_id, amount_cents, method, received_at, note, stripe_invoice_id, source_invoice_ref, payer_name, payer_email, payer_phone, receipt_number, receipt_token, receipt_sent_at, customers(name), jobs(name)"
+      "id, customer_id, job_id, amount_cents, method, received_at, note, stripe_invoice_id, source_invoice_ref, payer_name, payer_email, payer_phone, receipt_number, receipt_token, receipt_sent_at, customers(name), jobs(name)",
     )
     .eq("organization_id", organizationId)
     .order("received_at", { ascending: false });
@@ -178,7 +186,11 @@ export async function getReceivedPayments(): Promise<ReceivedPaymentsData> {
       payerPhone,
       suggestions: group.customerId
         ? []
-        : suggestForPayer(candidates, { name: payerName, email: payerEmail, phone: payerPhone }),
+        : suggestForPayer(candidates, {
+            name: payerName,
+            email: payerEmail,
+            phone: payerPhone,
+          }),
     };
   });
 
@@ -191,19 +203,28 @@ export async function getReceivedPayments(): Promise<ReceivedPaymentsData> {
       const theirs = groups.filter((g) => g.customerId === customerId);
       return {
         customerId,
-        customerName: theirs.find((g) => g.customerName)?.customerName ?? "Unnamed contact",
+        customerName:
+          theirs.find((g) => g.customerName)?.customerName ?? "Unnamed contact",
         totalCents: theirs.reduce((sum, g) => sum + g.totalCents, 0),
       };
     })
     .sort((a, b) => b.totalCents - a.totalCents);
 
-  const customerIds = [...new Set(payments.map((p) => p.customerId).filter(Boolean))] as string[];
+  const customerIds = [
+    ...new Set(payments.map((p) => p.customerId).filter(Boolean)),
+  ] as string[];
   const [projectsByCustomer, needAddress] = await Promise.all([
     projectsFor(customerIds),
     customersWithoutProperty(customerIds),
   ]);
 
-  return { groups, summary: summarise(groups), undocumented, projectsByCustomer, needAddress };
+  return {
+    groups,
+    summary: summarise(groups),
+    undocumented,
+    projectsByCustomer,
+    needAddress,
+  };
 }
 
 /**
@@ -217,12 +238,16 @@ export async function getReceivedPayments(): Promise<ReceivedPaymentsData> {
  * better answer when the email is missing.
  */
 async function contactsMatchingPayers(
-  payers: { name: string | null; email: string | null; phone: string | null }[]
+  payers: { name: string | null; email: string | null; phone: string | null }[],
 ): Promise<SearchableContact[]> {
   const emails = [
-    ...new Set(payers.map((p) => p.email?.trim().toLowerCase()).filter(Boolean)),
+    ...new Set(
+      payers.map((p) => p.email?.trim().toLowerCase()).filter(Boolean),
+    ),
   ] as string[];
-  const phones = [...new Set(payers.map((p) => p.phone?.trim()).filter(Boolean))] as string[];
+  const phones = [
+    ...new Set(payers.map((p) => p.phone?.trim()).filter(Boolean)),
+  ] as string[];
   if (emails.length === 0 && phones.length === 0) return [];
 
   const supabase = await createClient();
@@ -243,7 +268,8 @@ async function contactsMatchingPayers(
         console.error(`Looking contacts up by ${column} failed:`, error);
         return;
       }
-      for (const row of (data ?? []) as SearchableContact[]) found.set(row.id, row);
+      for (const row of (data ?? []) as SearchableContact[])
+        found.set(row.id, row);
     }
   };
 
@@ -252,7 +278,9 @@ async function contactsMatchingPayers(
 }
 
 /** Every project belonging to these contacts, so money can be filed on one. */
-async function projectsFor(customerIds: string[]): Promise<Record<string, ProjectOption[]>> {
+async function projectsFor(
+  customerIds: string[],
+): Promise<Record<string, ProjectOption[]>> {
   if (customerIds.length === 0) return {};
   const supabase = await createClient();
 
@@ -288,7 +316,9 @@ async function projectsFor(customerIds: string[]): Promise<Record<string, Projec
  * for these contacts "make a project" cannot be a one-tap action. Naming them
  * lets the screen ask for the address instead of failing at the last step.
  */
-async function customersWithoutProperty(customerIds: string[]): Promise<string[]> {
+async function customersWithoutProperty(
+  customerIds: string[],
+): Promise<string[]> {
   if (customerIds.length === 0) return [];
   const supabase = await createClient();
 
@@ -297,6 +327,8 @@ async function customersWithoutProperty(customerIds: string[]): Promise<string[]
     .select("customer_id")
     .in("customer_id", customerIds);
 
-  const have = new Set(((data ?? []) as { customer_id: string }[]).map((r) => r.customer_id));
+  const have = new Set(
+    ((data ?? []) as { customer_id: string }[]).map((r) => r.customer_id),
+  );
   return customerIds.filter((id) => !have.has(id));
 }

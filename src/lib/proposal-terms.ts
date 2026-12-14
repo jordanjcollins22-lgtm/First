@@ -68,8 +68,7 @@ export const PROPOSAL_TERMS: ProposalTerm[] = [
       "Plants, seed and sod need time to root and grow, and the day we finish is the start of " +
       "that rather than the end of it. What we plant is spaced for the size it will reach, so a " +
       "new bed looks sparser on the day than it will in a couple of years, and a new lawn is " +
-      "thin before it is thick. Everything specific to your work is written out below, with how " +
-      "long each part takes and what you can do to help it along.",
+      "thin before it is thick.",
   },
   {
     heading: "If a storm changes the job, we will price it before we touch it",

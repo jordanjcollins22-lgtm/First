@@ -9,7 +9,13 @@ import type { FunnelStep } from "@/lib/funnel";
  */
 export async function recordFunnelStep(
   admin: ReturnType<typeof createAdminClient>,
-  input: { organizationId: string; step: FunnelStep; jobId?: string | null; visitId?: string | null; detail?: string | null }
+  input: {
+    organizationId: string;
+    step: FunnelStep;
+    jobId?: string | null;
+    visitId?: string | null;
+    detail?: string | null;
+  },
 ): Promise<void> {
   if (input.step === "book_opened" || (!input.jobId && !input.visitId)) return;
   try {
@@ -20,7 +26,8 @@ export async function recordFunnelStep(
       visit_id: input.visitId ?? null,
       detail: input.detail?.slice(0, 40) ?? null,
     });
-    if (error) console.error("[funnel] step not recorded:", input.step, error.message);
+    if (error)
+      console.error("[funnel] step not recorded:", input.step, error.message);
   } catch (err) {
     console.error("[funnel] step not recorded:", input.step, err);
   }

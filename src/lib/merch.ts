@@ -23,56 +23,175 @@ export interface MerchPrint {
   position?: { area_width: number; area_height: number; width: number; height: number; top: number; left: number };
 }
 
+/**
+ * An all-over print: every panel Printful sews (front, back, sleeves, hood,
+ * pocket) is covered. Front and back carry the composed art; every other
+ * panel gets the plain pattern. All three files are 4500 x 5400 (15 x 18 in
+ * at 300 DPI) and are scaled to cover each panel, so the safe area for words
+ * is the middle two thirds.
+ */
+export interface AllOverPrint {
+  front: string;
+  back: string;
+  pattern: string;
+  width: number;
+  height: number;
+}
+
 export interface MerchItem {
-  id: "hoodie" | "tee" | "hat";
+  id: string;
   name: string;
-  /** Printful catalog product. */
-  productId: number;
+  /** Printful catalog product, when we know its id. */
+  productId?: number;
+  /** Otherwise the start of its catalog title, looked up at run time. */
+  productSearch?: string;
   productName: string;
-  /** Printful's color name for the variant we sell. */
+  /** Printful's color name for the variant we sell; empty for all-over prints. */
   color: string;
   sizes: string[];
   prints: MerchPrint[];
+  allOver?: AllOverPrint;
   /** Our own mockup, shown until Printful's arrives. */
   mockup: string;
   blurb: string;
+  /** The design idea this item belongs to (MERCH_DESIGNS key). */
+  design?: string;
 }
 
-/** DTG print area for a tee or hoodie front/back: 12 x 16 in at 150 DPI. */
-const AREA = { area_width: 1800, area_height: 2400 };
-/** 4 in logo on the left chest (the wearer's left, the viewer's right). */
-const CHEST = { ...AREA, width: 600, height: 603, top: 300, left: 1050 };
-/** 12 in back print, near the top of the back. */
-const BACK = { ...AREA, width: 1800, height: 1681, top: 150, left: 0 };
+/**
+ * Printful caches print files by URL, so a redrawn design needs a new URL.
+ * Bump this (and MOCKUP_VERSION in the mockup route) whenever the art changes.
+ */
+export const ART_VERSION = 9;
 
-const SHIRT_PRINTS: MerchPrint[] = [
-  { placement: "front", file: "/merch/01-chest-logo-4in-white.png", position: CHEST },
-  { placement: "back", file: "/merch/02-back-print-12in-white.png", position: BACK },
+const aop = (design: string): AllOverPrint => ({
+  front: `/merch/aop/${design}-front.jpg?v=${ART_VERSION}`,
+  back: `/merch/aop/${design}-back.jpg?v=${ART_VERSION}`,
+  pattern: `/merch/aop/${design}-pattern-panel.jpg?v=${ART_VERSION}`,
+  width: 4500,
+  height: 5400,
+});
+
+const AOP_SIZES = ["XS", "S", "M", "L", "XL", "2XL"];
+const AOP_HOODIE = { productSearch: "All-Over Print Recycled Unisex Hoodie", productName: "All-Over Print Recycled Unisex Hoodie" };
+const AOP_TEE = { productSearch: "All-Over Print Men's Crew Neck T-Shirt", productName: "All-Over Print Men's Crew Neck T-Shirt" };
+
+/**
+ * The all-over design ideas. Each one is offered as a tee and a hoodie, and
+ * only shows up for ordering once the owner approves it on the merch page.
+ * `why` is the research behind it, shown next to the Approve button.
+ */
+export interface MerchDesign {
+  key: string;
+  file: string;
+  name: string;
+  blurb: string;
+  why: string;
+}
+
+export const MERCH_DESIGNS: MerchDesign[] = [
+  {
+    key: "topo",
+    file: "topo-turf",
+    name: "Topo Turf",
+    blurb: "Teal topographic map lines with lime logo marks.",
+    why: "Nature themes and a clear brand mark are what keep selling in print-on-demand; this one is the most 'brand' of the ten.",
+  },
+  {
+    key: "lights",
+    file: "holiday-lights",
+    name: "Holiday Lights",
+    blurb: "Rows of glowing C9 Christmas light strings, built from a real photo of a C9 bulb.",
+    why: "Seasonal designs sell on timing. Good for the lights crew and for gifting in December.",
+  },
+  {
+    key: "leaves",
+    file: "fall-leaf-camo",
+    name: "Fall Leaves",
+    blurb: "A real photo of fallen maple leaves, edge to edge.",
+    why: "Camo-style prints are big with outdoor and trade crowds; this ties it to our leaf season.",
+  },
+  {
+    key: "snow",
+    file: "snow-salt",
+    name: "Snow & Salt",
+    blurb: "A real close-up photo of snowflakes.",
+    why: "Winter crew look that advertises snow and salting while we're out in storms.",
+  },
+  {
+    key: "stripes",
+    file: "mowing-stripes",
+    name: "Mowing Stripes",
+    blurb: "A real photo of thick lawn with fresh-cut mowing stripes.",
+    why: "Simple and instantly reads 'lawn care'. Minimal designs are one of the steadiest sellers.",
+  },
+  {
+    key: "camo",
+    file: "woodland-camo",
+    name: "Woodland Camo",
+    blurb: "Classic woodland camo with faint logo marks hidden in it.",
+    why: "Hunting-style camo is one of the most worn looks in rural Harford County; people wear it off the clock too.",
+  },
+  {
+    key: "hivis",
+    file: "hi-vis",
+    name: "Hi-Vis Safety",
+    blurb: "Safety yellow-green with silver bands (look only, not rated safety gear).",
+    why: "Workwear suppliers push high-visibility color for crews; it's seen from the road and reads 'professional crew'.",
+  },
+  {
+    key: "botanical",
+    file: "botanical-night",
+    name: "Botanical Night",
+    blurb: "A real photo of dark green leaves.",
+    why: "Printful's own trend list calls out florals on black for all-over prints; the plantings side of the business.",
+  },
+  {
+    key: "wordmark",
+    file: "wordmark-repeat",
+    name: "Wordmark Repeat",
+    blurb: "JS LANDSCAPING repeated in rows, every few in lime.",
+    why: "Repeating-text prints are on Bonfire's 2026 trend list and say the name hundreds of times.",
+  },
+  {
+    key: "plaid",
+    file: "buffalo-plaid",
+    name: "Buffalo Plaid",
+    blurb: "Green and black buffalo-check flannel look.",
+    why: "Heritage workwear plaid; a cold-weather favorite that looks like a flannel, not a uniform.",
+  },
 ];
 
+const designItems = (d: MerchDesign): MerchItem[] => [
+  {
+    id: `aop-tee-${d.key}`,
+    name: `All-over tee: ${d.name}`,
+    ...AOP_TEE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop(d.file),
+    mockup: `/merch/aop/${d.file}-front.jpg`,
+    design: d.key,
+    blurb: `${d.blurb} Chest logo up front; logo, name and phone across the back. Printed edge to edge, sleeves included.`,
+  },
+  {
+    id: `aop-hoodie-${d.key}`,
+    name: `All-over hoodie: ${d.name}`,
+    ...AOP_HOODIE,
+    color: "",
+    sizes: AOP_SIZES,
+    prints: [],
+    allOver: aop(d.file),
+    mockup: `/merch/aop/${d.file}-front.jpg`,
+    design: d.key,
+    blurb: `${d.blurb} Chest logo up front; logo, name and phone across the back. Sleeves and hood carry the pattern.`,
+  },
+];
+
+/** What we order from Printful: things we can't make in-house. */
 export const MERCH_ITEMS: MerchItem[] = [
-  {
-    id: "hoodie",
-    name: "Crew hoodie",
-    productId: 146,
-    productName: "Unisex Heavy Blend Hoodie (Gildan 18500)",
-    color: "Black",
-    sizes: ["S", "M", "L", "XL", "2XL", "3XL"],
-    prints: SHIRT_PRINTS,
-    mockup: "/merch/hoodie-back.jpg",
-    blurb: "Black hoodie, white logo on the left chest, logo, name and phone on the back.",
-  },
-  {
-    id: "tee",
-    name: "Crew T-shirt",
-    productId: 71,
-    productName: "Unisex Staple T-Shirt (Bella+Canvas 3001)",
-    color: "Black",
-    sizes: ["S", "M", "L", "XL", "2XL", "3XL"],
-    prints: SHIRT_PRINTS,
-    mockup: "/merch/tee-back.jpg",
-    blurb: "Black tee, same chest logo and back print as the hoodie.",
-  },
+  ...MERCH_DESIGNS.flatMap(designItems),
   {
     id: "hat",
     name: "Crew hat",
@@ -91,7 +210,7 @@ export function merchItem(id: string): MerchItem | null {
 }
 
 export interface MerchLine {
-  item: MerchItem["id"];
+  item: string;
   size: string;
   quantity: number;
 }
@@ -177,7 +296,7 @@ export function decodeLines(encoded: string): MerchLine[] {
     .filter(Boolean)
     .map((part) => {
       const [item, size, quantity] = part.split(":");
-      return { item: item as MerchLine["item"], size, quantity: Number(quantity) };
+      return { item, size, quantity: Number(quantity) };
     });
 }
 
@@ -256,3 +375,17 @@ export const VENDOR_MERCH: VendorMerch[] = [
     starter: "200 minimum, about $333",
   },
 ];
+
+/**
+ * Simple one-logo shirts: made in-house with iron-on transfer paper, not
+ * ordered. Sheets are US letter at 300 DPI. Plain versions are for
+ * dark-fabric paper (opaque, print as is); mirrored versions are for
+ * light-fabric paper, which is ironed face down.
+ */
+export const IRON_ON = {
+  mockups: ["/merch/hoodie-back.jpg", "/merch/tee-back.jpg"],
+  sheets: [
+    { label: "Chest logo, 4 in", file: "/merch/iron-on/chest-logo-4in-letter.png", mirrored: "/merch/iron-on/chest-logo-4in-letter-mirrored.png" },
+    { label: "Back print, 10 in", file: "/merch/iron-on/back-print-10in-letter-landscape.png", mirrored: "/merch/iron-on/back-print-10in-letter-landscape-mirrored.png" },
+  ],
+};

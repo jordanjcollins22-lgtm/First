@@ -2,10 +2,27 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { isSmsConfigured } from "@/lib/env";
 import { log } from "@/lib/log";
-import { dedupeKeyFor, mergeRules, type ReminderKind, type ReminderRule } from "@/lib/client-reminders";
-import { composeReminder, fitSms, sayWhen } from "@/lib/client-message-templates";
-import { alreadySent, contactsFor, quietWindowFor, sendClientMessage } from "@/lib/data/client-messaging";
-import { bookedSequenceKey, sendDueEvaluationEmails } from "@/lib/data/evaluation-sequence-send";
+import {
+  dedupeKeyFor,
+  mergeRules,
+  type ReminderKind,
+  type ReminderRule,
+} from "@/lib/client-reminders";
+import {
+  composeReminder,
+  fitSms,
+  sayWhen,
+} from "@/lib/client-message-templates";
+import {
+  alreadySent,
+  contactsFor,
+  quietWindowFor,
+  sendClientMessage,
+} from "@/lib/data/client-messaging";
+import {
+  bookedSequenceKey,
+  sendDueEvaluationEmails,
+} from "@/lib/data/evaluation-sequence-send";
 import { notifyApprovers } from "@/lib/data/outbound-approvals";
 
 /**
@@ -20,7 +37,9 @@ import { notifyApprovers } from "@/lib/data/outbound-approvals";
  * Never throws, never fails the booking. A confirmation that could not go is
  * logged and left for the cron.
  */
-export async function sendEvaluationConfirmationNow(jobId: string): Promise<void> {
+export async function sendEvaluationConfirmationNow(
+  jobId: string,
+): Promise<void> {
   try {
     const admin = createAdminClient();
 
@@ -29,21 +48,34 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
     // booking lands, and the reminder rule below only fills in when the
     // sequence sent nothing.
     await sendDueEvaluationEmails(admin, { jobId }).catch((err) => {
-      log.warn("booking.sequence.failed", { jobId, error: err instanceof Error ? err.message : String(err) });
+      log.warn("booking.sequence.failed", {
+        jobId,
+        error: err instanceof Error ? err.message : String(err),
+      });
     });
 
     const { data } = await admin
       .from("jobs")
-      .select("id, evaluation_date, evaluation_status, property:properties(address, customer:customers(id, organization_id))")
+      .select(
+        "id, evaluation_date, evaluation_status, property:properties(address, customer:customers(id, organization_id))",
+      )
       .eq("id", jobId)
       .maybeSingle();
     const job = data as unknown as {
       id: string;
       evaluation_date: string | null;
       evaluation_status: string;
-      property: { address: string; customer: { id: string; organization_id: string } | null } | null;
+      property: {
+        address: string;
+        customer: { id: string; organization_id: string } | null;
+      } | null;
     } | null;
-    if (!job?.evaluation_date || job.evaluation_status === "cancelled" || !job.property?.customer) return;
+    if (
+      !job?.evaluation_date ||
+      job.evaluation_status === "cancelled" ||
+      !job.property?.customer
+    )
+      return;
     // Nothing to confirm about a visit that has already happened.
     if (new Date(job.evaluation_date).getTime() <= Date.now()) return;
     const customerId = job.property.customer.id;
@@ -52,10 +84,15 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
     const [{ data: org }, { data: storedRules }] = await Promise.all([
       admin
         .from("organizations")
-        .select("id, name, client_reminders_enabled, reminder_time_zone, reminder_quiet_start, reminder_quiet_end")
+        .select(
+          "id, name, client_reminders_enabled, reminder_time_zone, reminder_quiet_start, reminder_quiet_end",
+        )
         .eq("id", organizationId)
         .maybeSingle(),
-      admin.from("reminder_rules").select("kind, enabled, channels, offsets_hours").eq("organization_id", organizationId),
+      admin
+        .from("reminder_rules")
+        .select("kind, enabled, channels, offsets_hours")
+        .eq("organization_id", organizationId),
     ]);
     if (!org?.client_reminders_enabled) return;
 
@@ -65,7 +102,7 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
         enabled: row.enabled,
         channels: (row.channels ?? []) as ReminderRule["channels"],
         offsetsHours: row.offsets_hours ?? [],
-      }))
+      })),
     );
     const rule = rules.find((r) => r.kind === "evaluation_confirmed");
     if (!rule?.enabled || !rule.offsetsHours.includes(0)) return;
@@ -77,7 +114,10 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
     const origin = await outboundBaseUrl();
 
     // Whatever the sequence already said, on whichever channel, is said.
-    const said = await alreadySent(organizationId, rule.channels.map((channel) => bookedSequenceKey(job.id, channel)));
+    const said = await alreadySent(
+      organizationId,
+      rule.channels.map((channel) => bookedSequenceKey(job.id, channel)),
+    );
 
     for (const channel of rule.channels) {
       // A text with no text provider is a skipped row in the log for nothing.
@@ -96,8 +136,10 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
         },
         {
           includeOptOut: channel === "sms" && !contact.textedBefore,
-          unsubscribeUrl: contact.unsubscribeToken ? `${origin}/u/${contact.unsubscribeToken}` : null,
-        }
+          unsubscribeUrl: contact.unsubscribeToken
+            ? `${origin}/u/${contact.unsubscribeToken}`
+            : null,
+        },
       );
       const outcome = await sendClientMessage(
         {
@@ -114,15 +156,23 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
         },
         contact,
         window,
-        now
+        now,
       );
-      log.info("booking.confirmation", { jobId, channel, sent: outcome.sent, reason: outcome.sent ? null : outcome.reason });
+      log.info("booking.confirmation", {
+        jobId,
+        channel,
+        sent: outcome.sent,
+        reason: outcome.sent ? null : outcome.reason,
+      });
       if (!outcome.sent && outcome.reason === "awaiting_approval") {
         await notifyApprovers(admin, organizationId).catch(() => undefined);
       }
     }
   } catch (err) {
-    log.warn("booking.confirmation.failed", { jobId, error: err instanceof Error ? err.message : String(err) });
+    log.warn("booking.confirmation.failed", {
+      jobId,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 
@@ -134,17 +184,33 @@ export async function sendEvaluationConfirmationNow(jobId: string): Promise<void
  * screen. So the link goes to their inbox too. It answers what they just
  * did, so quiet hours don't hold it. Never throws, never fails the booking.
  */
-export async function sendPhotoQuoteLinkNow(jobId: string, token: string): Promise<void> {
+export async function sendPhotoQuoteLinkNow(
+  jobId: string,
+  token: string,
+): Promise<void> {
   try {
     const admin = createAdminClient();
     const { data } = await admin
       .from("jobs")
-      .select("id, property:properties(customer:customers(id, organization_id, organization:organizations(name, business_phone)))")
+      .select(
+        "id, property:properties(customer:customers(id, organization_id, organization:organizations(name, business_phone)))",
+      )
       .eq("id", jobId)
       .maybeSingle();
-    const customer = (data as unknown as {
-      property: { customer: { id: string; organization_id: string; organization: { name: string; business_phone: string | null } | null } | null } | null;
-    } | null)?.property?.customer;
+    const customer = (
+      data as unknown as {
+        property: {
+          customer: {
+            id: string;
+            organization_id: string;
+            organization: {
+              name: string;
+              business_phone: string | null;
+            } | null;
+          } | null;
+        } | null;
+      } | null
+    )?.property?.customer;
     if (!customer) return;
     const contact = (await contactsFor([customer.id])).get(customer.id);
     if (!contact?.email) return;
@@ -180,10 +246,17 @@ export async function sendPhotoQuoteLinkNow(jobId: string, token: string): Promi
         automatic: true,
       },
       contact,
-      { startHour: 0, endHour: 24, timeZone: "UTC" }
+      { startHour: 0, endHour: 24, timeZone: "UTC" },
     );
-    log.info("booking.photo_quote_link", { jobId, sent: outcome.sent, reason: outcome.sent ? null : outcome.reason });
+    log.info("booking.photo_quote_link", {
+      jobId,
+      sent: outcome.sent,
+      reason: outcome.sent ? null : outcome.reason,
+    });
   } catch (err) {
-    log.warn("booking.photo_quote_link.failed", { jobId, error: err instanceof Error ? err.message : String(err) });
+    log.warn("booking.photo_quote_link.failed", {
+      jobId,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }

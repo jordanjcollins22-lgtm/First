@@ -8,6 +8,7 @@ import {
   endOfBusinessDay,
   freeSaltingOwed,
   isOverdue,
+  noFreeSalting,
   offerEndsAt,
   offerLive,
   readSameDay,
@@ -116,5 +117,23 @@ describe("standard light prices after a bump", () => {
       new Date()
     )!;
     expect(standardAreas([out.options])?.[0].priceCents).toBe(45000);
+  });
+});
+
+describe("free salting switched off", () => {
+  it("reads the switch from the proposal's options", () => {
+    expect(noFreeSalting({ noFreeSalting: true })).toBe(true);
+    expect(noFreeSalting({})).toBe(false);
+    expect(noFreeSalting(null)).toBe(false);
+  });
+
+  it("takes the 10% with no salting, and keeps the 0 when read back", () => {
+    const now = new Date("2026-12-12T15:00:00Z");
+    const record = takeOffer({ owedCents: 1200000, previousReason: null, endsAt: new Date("2026-12-13T05:00:00Z"), now, noSalting: true });
+    expect(record.discountCents).toBe(120000);
+    expect(record.freeSaltings).toBe(0);
+    const back = readSameDay({ sameDay: record });
+    expect(back?.freeSaltings).toBe(0);
+    expect(freeSaltingOwed(back, true)).toBe(false);
   });
 });

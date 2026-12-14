@@ -64,8 +64,14 @@ interface Row {
   targets: Record<string, number> | null;
 }
 
-export async function getFinanceSettings(organizationId: string): Promise<FinanceSettings> {
-  const { data, error } = await financeDb().from("finance_settings").select("*").eq("organization_id", organizationId).maybeSingle();
+export async function getFinanceSettings(
+  organizationId: string,
+): Promise<FinanceSettings> {
+  const { data, error } = await financeDb()
+    .from("finance_settings")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
   if (error) return FINANCE_DEFAULTS;
   const r = data as Row | null;
   if (!r) return { ...FINANCE_DEFAULTS, ready: true };
@@ -96,16 +102,24 @@ export async function getFinanceSettings(organizationId: string): Promise<Financ
 export async function saveFinanceSettings(
   organizationId: string,
   patch: Partial<Record<keyof Row, unknown>>,
-  updatedBy: string | null
+  updatedBy: string | null,
 ): Promise<void> {
   const current = await getFinanceSettings(organizationId);
   const now = new Date().toISOString();
-  const row: Record<string, unknown> = { ...patch, organization_id: organizationId, updated_at: now, updated_by: updatedBy };
-  if (patch.autopay_enabled === true && !current.autopayStartedAt) row.autopay_started_at = now;
-  if (patch.late_fee_enabled === true && !current.lateFeeStartedAt) row.late_fee_started_at = now;
+  const row: Record<string, unknown> = {
+    ...patch,
+    organization_id: organizationId,
+    updated_at: now,
+    updated_by: updatedBy,
+  };
+  if (patch.autopay_enabled === true && !current.autopayStartedAt)
+    row.autopay_started_at = now;
+  if (patch.late_fee_enabled === true && !current.lateFeeStartedAt)
+    row.late_fee_started_at = now;
   if (patch.qbo_sync_enabled === true && !current.qboSyncStartedAt) {
     row.qbo_sync_started_at = now;
-    if (!current.qboSyncFrom && patch.qbo_sync_from === undefined) row.qbo_sync_from = now;
+    if (!current.qboSyncFrom && patch.qbo_sync_from === undefined)
+      row.qbo_sync_from = now;
   }
   const { error } = await financeDb().from("finance_settings").upsert(row);
   if (error) throw error;
