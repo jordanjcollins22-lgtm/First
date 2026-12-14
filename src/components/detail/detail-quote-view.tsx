@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { startDetailCheckout } from "@/lib/actions/public-detail-actions";
 import {
+  cancellationLines,
   money,
   pricePicks,
   shortMoney,
@@ -335,6 +336,16 @@ export function DetailQuoteView({
           </Panel>
         )}
         <Panel className="mt-5">
+          <div className="text-lg font-black uppercase" style={{ color: GOLD_TEXT }}>
+            Cancellation policy
+          </div>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
+            {cancellationLines(quote.cancellation).map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </Panel>
+        <Panel className="mt-5">
           <div
             className="text-lg font-black uppercase"
             style={{ color: GOLD_TEXT }}
@@ -368,6 +379,9 @@ export function DetailQuoteView({
             className="fixed inset-x-0 bottom-0 z-10 border-t bg-black/95 px-3 py-3 backdrop-blur"
             style={{ borderColor: GOLD_TEXT }}
           >
+            <p className="mx-auto mb-2 max-w-xl text-center text-[11px] text-white/60">
+              By paying you agree to our cancellation policy above.
+            </p>
             <div className="mx-auto flex max-w-xl items-center gap-3">
               <div className="leading-tight">
                 <div className="text-xs uppercase text-white/70">Total due</div>

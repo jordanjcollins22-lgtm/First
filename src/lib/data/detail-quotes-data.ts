@@ -10,6 +10,8 @@ import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import {
   commission,
+  DEFAULT_CANCELLATION,
+  type CancellationPolicy,
   mergeSettings,
   type DetailSettings,
   type DetailAddOn,
@@ -36,7 +38,7 @@ function arr<T>(v: unknown): T[] {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toQuote(row: any, feeBps: number): DetailQuote {
+function toQuote(row: any, feeBps: number, cancellation: CancellationPolicy = DEFAULT_CANCELLATION): DetailQuote {
   return {
     id: row.id,
     slug: row.slug,
@@ -58,6 +60,7 @@ function toQuote(row: any, feeBps: number): DetailQuote {
     expenses: arr<DetailExpense>(row.expenses),
     notes: arr<string>(row.notes),
     feeBps,
+    cancellation,
     amountPaidCents: row.amount_paid_cents ?? null,
     paidAt: row.paid_at ?? null,
     createdAt: row.created_at,
@@ -93,7 +96,7 @@ export async function partnerQuotes(
     .eq("partner_id", partner.id)
     .order("created_at", { ascending: false })
     .limit(200);
-  return (data ?? []).map((r) => toQuote(r, partner.feeBps));
+  return (data ?? []).map((r) => toQuote(r, partner.feeBps, partner.settings.cancellation));
 }
 
 export async function partnerQuote(
@@ -109,7 +112,7 @@ export async function partnerQuote(
     .eq("id", id)
     .eq("partner_id", partner.id)
     .maybeSingle();
-  return data ? toQuote(data, partner.feeBps) : null;
+  return data ? toQuote(data, partner.feeBps, partner.settings.cancellation) : null;
 }
 
 /** What a client sees at /detail/<slug>. Drafts only with preview. */
@@ -133,10 +136,10 @@ export async function detailQuoteBySlug(
     if (data.status === "draft" && !preview) return null;
     const { data: partner } = await admin
       .from("detail_partners")
-      .select("fee_bps")
+      .select("fee_bps, settings")
       .eq("id", data.partner_id)
       .maybeSingle();
-    return toQuote(data, partner?.fee_bps ?? 500);
+    return toQuote(data, partner?.fee_bps ?? 500, mergeSettings(partner?.settings).cancellation);
   } catch (err) {
     console.error("couldn't read a detail quote:", err);
     return null;

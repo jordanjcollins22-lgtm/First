@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { saveDetailSettings } from "@/lib/actions/public-detail-actions";
 import {
   addOnPnl,
+  cancellationLines,
   parseDollars,
   predictExpenses,
   servicePnl,
@@ -122,6 +123,10 @@ export function PartnerSettings({
     })),
   );
 
+  const [sameDayPct, setSameDayPct] = useState(String(settings.cancellation.sameDayPct));
+  const [lateHours, setLateHours] = useState(String(settings.cancellation.lateHours));
+  const [latePct, setLatePct] = useState(String(settings.cancellation.latePct));
+
   const current: DetailSettings = {
     serviceTitle,
     serviceSubtitle,
@@ -154,6 +159,11 @@ export function PartnerSettings({
         costCents: toCents(a.cost),
       }))
       .filter((a) => a.label && a.cents > 0),
+    cancellation: {
+      sameDayPct: Math.min(100, Math.max(0, Number(sameDayPct) || 0)),
+      lateHours: Math.min(168, Math.max(0, Number(lateHours) || 0)),
+      latePct: Math.min(100, Math.max(0, Number(latePct) || 0)),
+    },
   };
   const problems = settingsProblems(current, feeBps);
 
@@ -395,6 +405,33 @@ export function PartnerSettings({
               >
                 + Add-on
               </button>
+            </Panel>
+          </div>
+
+          {/* Cancellations */}
+          <div className="mt-5">
+            <GoldTab>Cancellations</GoldTab>
+            <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">Shown on every quote above the pay button. Charged as a percent of what they paid.</p>
+              <div className="grid grid-cols-3 gap-2">
+                <label>
+                  <Label>Same day %</Label>
+                  <input inputMode="numeric" className={input} style={inputStyle} value={sameDayPct} onChange={(e) => setSameDayPct(e.target.value)} />
+                </label>
+                <label>
+                  <Label>Notice (hrs)</Label>
+                  <input inputMode="numeric" className={input} style={inputStyle} value={lateHours} onChange={(e) => setLateHours(e.target.value)} />
+                </label>
+                <label>
+                  <Label>Late %</Label>
+                  <input inputMode="numeric" className={input} style={inputStyle} value={latePct} onChange={(e) => setLatePct(e.target.value)} />
+                </label>
+              </div>
+              <ul className="list-disc space-y-1 pl-5 text-xs text-white/70">
+                {cancellationLines(current.cancellation).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
             </Panel>
           </div>
 

@@ -282,6 +282,7 @@ export async function saveDetailSettings(
           costCents: cents(a.costCents),
         }))
         .filter((a) => a.label && a.cents > 0),
+      cancellation: raw.cancellation,
     };
     const problems = settingsProblems(s, partner.feeBps);
     if (problems.length) return { ok: false, message: problems[0] };

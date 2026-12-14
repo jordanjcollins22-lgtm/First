@@ -64,7 +64,7 @@ export function newDemoSlug(): string {
   return `dddd${randomBytes(4).toString("hex")}`;
 }
 
-type Stored = Omit<DetailQuote, "exterior" | "interior" | "feeBps">;
+type Stored = Omit<DetailQuote, "exterior" | "interior" | "feeBps" | "cancellation">;
 
 function seed(): Stored[] {
   return [
@@ -131,17 +131,18 @@ async function write(list: Stored[]): Promise<void> {
   (await cookies()).set(COOKIE, JSON.stringify(list.slice(0, MAX)), cookieOpts);
 }
 
-function full(s: Stored): DetailQuote {
+function full(s: Stored, settings: DetailSettings): DetailQuote {
   return {
     ...s,
     exterior: DEFAULT_EXTERIOR,
     interior: DEFAULT_INTERIOR,
-    feeBps: DEMO_FEE_BPS,
+    feeBps: DEMO_FEE_BPS, cancellation: settings.cancellation,
   };
 }
 
 export async function demoQuotes(): Promise<DetailQuote[]> {
-  return (await read()).map(full);
+  const settings = await demoSettings();
+  return (await read()).map((q) => full(q, settings));
 }
 
 export async function demoCreate(): Promise<string> {

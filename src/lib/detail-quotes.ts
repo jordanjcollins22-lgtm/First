@@ -77,6 +77,8 @@ export interface DetailQuote {
   expenses: DetailExpense[];
   notes: string[];
   feeBps: number;
+  /** The partner's cancellation policy, from Settings. */
+  cancellation: CancellationPolicy;
   amountPaidCents: number | null;
   paidAt: string | null;
   createdAt: string;
@@ -312,6 +314,30 @@ export function vehicleSummary(vehicles: DetailVehicle[]): string {
  * here. Jordan 2026-12-14: "service pricing and add-ons are done through
  * settings; expenses are the only thing added on the quote".
  */
+/**
+ * Jordan 2026-12-14: cancellations go on every quote, set in Settings.
+ * Same day (or no-show) is charged in full; inside lateHours is latePct;
+ * earlier than that is free.
+ */
+export interface CancellationPolicy {
+  sameDayPct: number;
+  lateHours: number;
+  latePct: number;
+}
+
+export const DEFAULT_CANCELLATION: CancellationPolicy = { sameDayPct: 100, lateHours: 24, latePct: 50 };
+
+export function cancellationLines(c: CancellationPolicy): string[] {
+  const out = [`More than ${c.lateHours} hours' notice: free. Full refund or move to another day.`];
+  if (c.latePct > 0) out.push(`Less than ${c.lateHours} hours' notice: ${c.latePct}% of the price is charged.`);
+  out.push(
+    c.sameDayPct > 0
+      ? `Same-day cancellation or no-show (vehicle not there or not reachable): ${c.sameDayPct === 100 ? "the full price" : `${c.sameDayPct}% of the price`} is charged.`
+      : "Same-day cancellation or no-show: free.",
+  );
+  return out;
+}
+
 export interface DetailSettings {
   serviceTitle: string;
   serviceSubtitle: string;
@@ -324,6 +350,7 @@ export interface DetailSettings {
   suppliesPerVehicleCents: number;
   travelCents: number;
   addOns: DetailAddOn[];
+  cancellation: CancellationPolicy;
 }
 
 export const DEFAULT_SETTINGS: DetailSettings = {
@@ -344,6 +371,7 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   suppliesPerVehicleCents: 2000,
   travelCents: 1500,
   addOns: DEFAULT_ADD_ONS,
+  cancellation: DEFAULT_CANCELLATION,
 };
 
 /** Saved settings over the defaults, so a missing field never breaks a quote. */
@@ -377,6 +405,11 @@ export function mergeSettings(raw: unknown): DetailSettings {
     ),
     travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
     addOns: Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns,
+    cancellation: {
+      sameDayPct: Math.min(100, num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct)),
+      lateHours: Math.min(168, num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours)),
+      latePct: Math.min(100, num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct)),
+    },
   };
 }
 
