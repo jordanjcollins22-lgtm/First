@@ -28,6 +28,11 @@ export const env = {
    * Public by design: it can only start a payment we have already priced. */
   stripePublishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "",
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? "",
+  /** Printful private token (developers.printful.com > Your tokens). Lets the
+   * merch page price an order and place it once the card is paid. */
+  printfulApiToken: process.env.PRINTFUL_API_TOKEN ?? "",
+  /** Only needed when the Printful account has more than one store. */
+  printfulStoreId: process.env.PRINTFUL_STORE_ID ?? "",
   cronSecret: process.env.CRON_SECRET ?? "",
   // Plaid, which reads the business's bank (FNB and most others): balances
   // and transactions, so the cash on hand is never typed. Sandbox for
@@ -114,6 +119,8 @@ export const isTwilioConfigured = Boolean(env.twilioAccountSid && env.twilioAuth
  */
 export const isSmsConfigured = isTwilioConfigured || Boolean(env.ghlApiKey && env.ghlLocationId && env.ghlTextsEnabled);
 export const isStripeConfigured = Boolean(env.stripeSecretKey);
+/** Whether merch can be priced and drop-shipped through Printful. */
+export const isPrintfulConfigured = Boolean(env.printfulApiToken);
 /** Reading the bank. Without it the cash on hand is typed in by hand. */
 export const isPlaidConfigured = Boolean(env.plaidClientId && env.plaidSecret);
 /**

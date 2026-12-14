@@ -80,7 +80,8 @@ export function readSameDay(rawOptions: unknown): SameDayRecord | null {
   return {
     percent: Number(s.percent) || SAME_DAY_PERCENT,
     discountCents: Math.round(cents),
-    freeSaltings: Number(s.freeSaltings) || SAME_DAY_FREE_SALTINGS,
+    // 0 is kept: an offer taken on a proposal with the salting switched off.
+    freeSaltings: s.freeSaltings === 0 ? 0 : Number(s.freeSaltings) || SAME_DAY_FREE_SALTINGS,
     acceptedAt: typeof s.acceptedAt === "string" ? s.acceptedAt : "",
     endsAt: typeof s.endsAt === "string" ? s.endsAt : "",
     previousReason: typeof s.previousReason === "string" ? s.previousReason : null,
@@ -111,6 +112,15 @@ export function offerLive(
   return { endsAt };
 }
 
+/**
+ * Whether the free salting is switched off on this proposal
+ * (options.noFreeSalting), for work outside the salting area such as a
+ * subcontracted job in Elkton. The 10% still stands; only the salting goes.
+ */
+export function noFreeSalting(rawOptions: unknown): boolean {
+  return Boolean(rawOptions && typeof rawOptions === "object" && (rawOptions as { noFreeSalting?: unknown }).noFreeSalting === true);
+}
+
 /** 10% of what they would pay, in cents. */
 export function sameDayDiscountCents(owedCents: number): number {
   return Math.max(0, Math.round((owedCents * SAME_DAY_PERCENT) / 100));
@@ -123,11 +133,11 @@ export function sameDayReason(previous: string | null): string {
 }
 
 /** The record written when they accept while the offer is live. */
-export function takeOffer(input: { owedCents: number; previousReason: string | null; endsAt: Date; now: Date }): SameDayRecord {
+export function takeOffer(input: { owedCents: number; previousReason: string | null; endsAt: Date; now: Date; noSalting?: boolean }): SameDayRecord {
   return {
     percent: SAME_DAY_PERCENT,
     discountCents: sameDayDiscountCents(input.owedCents),
-    freeSaltings: SAME_DAY_FREE_SALTINGS,
+    freeSaltings: input.noSalting ? 0 : SAME_DAY_FREE_SALTINGS,
     acceptedAt: input.now.toISOString(),
     endsAt: input.endsAt.toISOString(),
     previousReason: input.previousReason,

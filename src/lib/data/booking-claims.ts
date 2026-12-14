@@ -31,7 +31,11 @@ export async function claimBooking(admin: Admin, key: string): Promise<Claim> {
 
   const started = Date.now();
   for (;;) {
-    const { data } = await admin.from("booking_claims").select("job_id, created_at").eq("key", key).maybeSingle();
+    const { data } = await admin
+      .from("booking_claims")
+      .select("job_id, created_at")
+      .eq("key", key)
+      .maybeSingle();
     if (!data) {
       // Let go while we waited: try for it again.
       const retry = await admin.from("booking_claims").insert({ key });
@@ -55,7 +59,11 @@ export async function claimBooking(admin: Admin, key: string): Promise<Claim> {
 }
 
 /** The job the claim made, for any copy still waiting on it. */
-export async function settleClaim(admin: Admin, key: string, jobId: string): Promise<void> {
+export async function settleClaim(
+  admin: Admin,
+  key: string,
+  jobId: string,
+): Promise<void> {
   await admin.from("booking_claims").update({ job_id: jobId }).eq("key", key);
 }
 
@@ -65,7 +73,11 @@ export async function releaseClaim(admin: Admin, key: string): Promise<void> {
 }
 
 /** The key for a booking made on our own booking page: who, for which visit. */
-export function bookingPageKey(organizationId: string, email: string, startsAtIso: string): string {
+export function bookingPageKey(
+  organizationId: string,
+  email: string,
+  startsAtIso: string,
+): string {
   return `book:${organizationId}:${email.trim().toLowerCase()}:${startsAtIso}`;
 }
 

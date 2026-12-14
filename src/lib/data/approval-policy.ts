@@ -9,7 +9,12 @@ import {
   type ApprovalMode,
   type HoldDecision,
 } from "@/lib/approvals/policy";
-import { duplicateBookings, mootReason, type MootJob, type MootReason } from "@/lib/approvals/moot";
+import {
+  duplicateBookings,
+  mootReason,
+  type MootJob,
+  type MootReason,
+} from "@/lib/approvals/moot";
 
 /**
  * The approval policy and the "is this still worth sending" check, read
@@ -34,24 +39,46 @@ export interface PolicyState {
   digestLastSentAt: string | null;
 }
 
-export async function loadPolicy(client: unknown, organizationId: string): Promise<PolicyState> {
+export async function loadPolicy(
+  client: unknown,
+  organizationId: string,
+): Promise<PolicyState> {
   const db = loose(client);
-  const [{ data: org }, { data: rows }, { data: settings }] = await Promise.all([
-    db.from("organizations").select("require_email_approval").eq("id", organizationId).maybeSingle(),
-    db.from("email_approval_policy").select("kind, mode").eq("organization_id", organizationId),
-    db
-      .from("approval_settings")
-      .select("policy_started_at, digest_enabled, digest_started_at, digest_last_sent_at")
-      .eq("organization_id", organizationId)
-      .maybeSingle(),
-  ]);
+  const [{ data: org }, { data: rows }, { data: settings }] = await Promise.all(
+    [
+      db
+        .from("organizations")
+        .select("require_email_approval")
+        .eq("id", organizationId)
+        .maybeSingle(),
+      db
+        .from("email_approval_policy")
+        .select("kind, mode")
+        .eq("organization_id", organizationId),
+      db
+        .from("approval_settings")
+        .select(
+          "policy_started_at, digest_enabled, digest_started_at, digest_last_sent_at",
+        )
+        .eq("organization_id", organizationId)
+        .maybeSingle(),
+    ],
+  );
   const modes = new Map<string, ApprovalMode>();
   for (const row of (rows ?? []) as { kind: string; mode: string }[]) {
     if (isApprovalMode(row.mode)) modes.set(row.kind, row.mode);
   }
-  const s = settings as { policy_started_at: string | null; digest_enabled: boolean | null; digest_started_at: string | null; digest_last_sent_at: string | null } | null;
+  const s = settings as {
+    policy_started_at: string | null;
+    digest_enabled: boolean | null;
+    digest_started_at: string | null;
+    digest_last_sent_at: string | null;
+  } | null;
   return {
-    masterHold: Boolean((org as { require_email_approval?: boolean } | null)?.require_email_approval),
+    masterHold: Boolean(
+      (org as { require_email_approval?: boolean } | null)
+        ?.require_email_approval,
+    ),
     modes,
     policyStartedAt: s?.policy_started_at ?? null,
     digestEnabled: s?.digest_enabled ?? true,
@@ -61,9 +88,15 @@ export async function loadPolicy(client: unknown, organizationId: string): Promi
 }
 
 /** Every kind worth listing on the settings screen, with what it does now. */
-export function policyRows(state: PolicyState): { kind: string; mode: ApprovalMode; isDefault: boolean }[] {
+export function policyRows(
+  state: PolicyState,
+): { kind: string; mode: ApprovalMode; isDefault: boolean }[] {
   const kinds = [...new Set([...KNOWN_KINDS, ...state.modes.keys()])];
-  return kinds.map((kind) => ({ kind, mode: state.modes.get(kind) ?? defaultModeFor(kind), isDefault: !state.modes.has(kind) }));
+  return kinds.map((kind) => ({
+    kind,
+    mode: state.modes.get(kind) ?? defaultModeFor(kind),
+    isDefault: !state.modes.has(kind),
+  }));
 }
 
 /**
@@ -72,7 +105,11 @@ export function policyRows(state: PolicyState): { kind: string; mode: ApprovalMo
  * An evaluation step whose wording was edited after it last went is new
  * again. Null when the history could not be read.
  */
-export async function isFirstSend(client: unknown, organizationId: string, kind: string): Promise<boolean | null> {
+export async function isFirstSend(
+  client: unknown,
+  organizationId: string,
+  kind: string,
+): Promise<boolean | null> {
   const db = loose(client);
   try {
     const [{ data: approved }, { data: logged }] = await Promise.all([
@@ -117,7 +154,11 @@ export async function isFirstSend(client: unknown, organizationId: string, kind:
     }
     return false;
   } catch (err) {
-    log.warn("approvals.first_send_unreadable", { organizationId, kind, error: err instanceof Error ? err.message : String(err) });
+    log.warn("approvals.first_send_unreadable", {
+      organizationId,
+      kind,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   }
 }
@@ -128,7 +169,13 @@ export async function isFirstSend(client: unknown, organizationId: string, kind:
  */
 export async function holdDecisionFor(
   client: unknown,
-  input: { organizationId: string; kind: string; aiWritten?: boolean; teamRequest?: boolean; state?: PolicyState }
+  input: {
+    organizationId: string;
+    kind: string;
+    aiWritten?: boolean;
+    teamRequest?: boolean;
+    state?: PolicyState;
+  },
 ): Promise<HoldDecision> {
   const state = input.state ?? (await loadPolicy(client, input.organizationId));
   const base = {
@@ -168,7 +215,7 @@ export async function mootFor(
     proposalId?: string | null;
     writtenForEvaluationAt?: string | null;
     now?: Date;
-  }
+  },
 ): Promise<MootReason | null> {
   const db = loose(client);
   const now = input.now ?? new Date();
@@ -177,14 +224,23 @@ export async function mootFor(
       if (!input.proposalId) return null;
       const { data: p } = await db
         .from("job_proposals")
-        .select("id, status, sent_at, job_id, job:jobs(id, status, evaluation_status, cancelled_at, evaluation_date, completed_at)")
+        .select(
+          "id, status, sent_at, job_id, job:jobs(id, status, evaluation_status, cancelled_at, evaluation_date, completed_at)",
+        )
         .eq("id", input.proposalId)
         .maybeSingle();
       const proposal = p as {
         status: string;
         sent_at: string | null;
         job_id: string;
-        job: { id: string; status: string | null; evaluation_status: string | null; cancelled_at: string | null; evaluation_date: string | null; completed_at: string | null } | null;
+        job: {
+          id: string;
+          status: string | null;
+          evaluation_status: string | null;
+          cancelled_at: string | null;
+          evaluation_date: string | null;
+          completed_at: string | null;
+        } | null;
       } | null;
       if (!proposal) return null;
       let calls = 0;
@@ -203,22 +259,32 @@ export async function mootFor(
           proposal: { status: proposal.status, sentAt: proposal.sent_at },
           callsSinceSent: calls,
         },
-        now
+        now,
       );
     }
 
     if (!needsJob(input.kind) || !input.jobId) return null;
     const { data: j } = await db
       .from("jobs")
-      .select("id, status, evaluation_status, cancelled_at, evaluation_date, completed_at, created_at, duplicate_cleared_at, property:properties(customer:customers(email))")
+      .select(
+        "id, status, evaluation_status, cancelled_at, evaluation_date, completed_at, created_at, duplicate_cleared_at, property:properties(customer:customers(email))",
+      )
       .eq("id", input.jobId)
       .maybeSingle();
-    const job = j as (JobRow & { property: { customer: { email: string | null } | null } | null }) | null;
+    const job = j as
+      | (JobRow & {
+          property: { customer: { email: string | null } | null } | null;
+        })
+      | null;
     if (!job) return null;
 
     let proposal: { status: string; sentAt: string | null } | null = null;
     if (input.kind === "evaluation_after") {
-      const { data: p } = await db.from("job_proposals").select("status, sent_at").eq("job_id", job.id).maybeSingle();
+      const { data: p } = await db
+        .from("job_proposals")
+        .select("status, sent_at")
+        .eq("job_id", job.id)
+        .maybeSingle();
       const row = p as { status: string; sent_at: string | null } | null;
       proposal = row ? { status: row.status, sentAt: row.sent_at } : null;
     }
@@ -230,13 +296,22 @@ export async function mootFor(
     }
 
     return mootReason(
-      { kind: input.kind, job: toMootJob(job), writtenForEvaluationAt: input.writtenForEvaluationAt ?? null, proposal, duplicateOf },
-      now
+      {
+        kind: input.kind,
+        job: toMootJob(job),
+        writtenForEvaluationAt: input.writtenForEvaluationAt ?? null,
+        proposal,
+        duplicateOf,
+      },
+      now,
     );
   } catch (err) {
     // A check that cannot be made does not stop the email: the old path
     // sent it, and the consent rules still apply downstream.
-    log.warn("approvals.moot_unreadable", { kind: input.kind, error: err instanceof Error ? err.message : String(err) });
+    log.warn("approvals.moot_unreadable", {
+      kind: input.kind,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   }
 }
@@ -264,26 +339,38 @@ function toMootJob(row: JobRow): MootJob {
 }
 
 /** The earlier booking of the same visit by the same person, if this is a copy. */
-async function duplicateOfJob(db: Loose, organizationId: string, job: JobRow, email: string): Promise<string | null> {
+async function duplicateOfJob(
+  db: Loose,
+  organizationId: string,
+  job: JobRow,
+  email: string,
+): Promise<string | null> {
   const at = new Date(job.evaluation_date!).getTime();
   const { data } = await db
     .from("jobs")
-    .select("id, status, evaluation_status, cancelled_at, evaluation_date, created_at, duplicate_cleared_at, property:properties!inner(customer:customers!inner(email, organization_id))")
+    .select(
+      "id, status, evaluation_status, cancelled_at, evaluation_date, created_at, duplicate_cleared_at, property:properties!inner(customer:customers!inner(email, organization_id))",
+    )
     .eq("property.customer.organization_id", organizationId)
     .ilike("property.customer.email", email)
     .gte("evaluation_date", new Date(at - 3 * 60 * 60 * 1000).toISOString())
     .lte("evaluation_date", new Date(at + 3 * 60 * 60 * 1000).toISOString())
     .limit(10);
-  const rows = (data ?? []) as unknown as (JobRow & { property: { customer: { email: string | null } } })[];
+  const rows = (data ?? []) as unknown as (JobRow & {
+    property: { customer: { email: string | null } };
+  })[];
   const copies = duplicateBookings(
     rows.map((r) => ({
       id: r.id,
       email: r.property.customer.email,
       evaluationDate: r.evaluation_date,
       createdAt: r.created_at ?? "",
-      cancelled: Boolean(r.cancelled_at) || r.status === "cancelled" || r.evaluation_status === "cancelled",
+      cancelled:
+        Boolean(r.cancelled_at) ||
+        r.status === "cancelled" ||
+        r.evaluation_status === "cancelled",
       duplicateClearedAt: r.duplicate_cleared_at ?? null,
-    }))
+    })),
   );
   return copies.get(job.id) ?? null;
 }

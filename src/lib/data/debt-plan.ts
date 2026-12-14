@@ -39,7 +39,7 @@ export async function getDebtInputs(): Promise<DebtInputs> {
   const { data: accounts } = await supabase
     .from("bank_accounts")
     .select(
-      "id, name, mask, type, current_balance, available_balance, balance_at, credit_limit, apr, minimum_payment, payment_due_day"
+      "id, name, mask, type, current_balance, available_balance, balance_at, credit_limit, apr, minimum_payment, payment_due_day",
     )
     .eq("organization_id", organizationId);
 
@@ -58,10 +58,11 @@ export async function getDebtInputs(): Promise<DebtInputs> {
       creditLimit: creditLimitFrom(
         row.credit_limit == null ? null : Number(row.credit_limit),
         Number(row.current_balance) || 0,
-        row.available_balance == null ? null : Number(row.available_balance)
+        row.available_balance == null ? null : Number(row.available_balance),
       ),
       apr: row.apr == null ? null : Number(row.apr),
-      minimumPayment: row.minimum_payment == null ? null : Number(row.minimum_payment),
+      minimumPayment:
+        row.minimum_payment == null ? null : Number(row.minimum_payment),
       dueDay: row.payment_due_day == null ? null : Number(row.payment_due_day),
     }));
 
@@ -71,15 +72,17 @@ export async function getDebtInputs(): Promise<DebtInputs> {
   const inBank = rows
     .filter((row) => countsAsCash(row.type))
     .reduce((total, row) => {
-      const available = row.available_balance == null ? null : Number(row.available_balance);
+      const available =
+        row.available_balance == null ? null : Number(row.available_balance);
       return total + (available ?? (Number(row.current_balance) || 0));
     }, 0);
 
-  const balancesAt = rows
-    .map((row) => row.balance_at)
-    .filter((at): at is string => Boolean(at))
-    .sort()
-    .at(-1) ?? null;
+  const balancesAt =
+    rows
+      .map((row) => row.balance_at)
+      .filter((at): at is string => Boolean(at))
+      .sort()
+      .at(-1) ?? null;
 
   const [stripeIncoming, receivable, owedToCrew] = await Promise.all([
     stripeInTransit().catch(() => {
@@ -140,7 +143,10 @@ async function owedByClients(organizationId: string): Promise<number> {
   const { data: payments } = await supabase
     .from("payments")
     .select("job_id, amount_cents, surcharge_cents")
-    .in("job_id", proposals.map((p) => p.job_id));
+    .in(
+      "job_id",
+      proposals.map((p) => p.job_id),
+    );
 
   const paidByJob = new Map<string, number>();
   for (const payment of payments ?? []) {
@@ -168,7 +174,9 @@ async function owedToTheCrew(organizationId: string): Promise<number> {
     .select("amount, status")
     .eq("organization_id", organizationId)
     .eq("status", "pending");
-  return round((data ?? []).reduce((total, row) => total + (Number(row.amount) || 0), 0));
+  return round(
+    (data ?? []).reduce((total, row) => total + (Number(row.amount) || 0), 0),
+  );
 }
 
 function round(amount: number): number {

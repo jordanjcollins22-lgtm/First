@@ -10,18 +10,27 @@ import type { RolePermission } from "@/types/domain";
  * own; a round trip a time when the nav, the page and three panels each check
  * what somebody is allowed.
  */
-export const listRolePermissions = cache(async function listRolePermissions(): Promise<RolePermission[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("role_permissions").select("*");
-  if (error) throw error;
-  return (data ?? []) as unknown as RolePermission[];
-});
+export const listRolePermissions = cache(
+  async function listRolePermissions(): Promise<RolePermission[]> {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("role_permissions").select("*");
+    if (error) throw error;
+    return (data ?? []) as unknown as RolePermission[];
+  },
+);
 
 export interface RoleEdit {
   id: number;
   at: string;
   role: string;
-  action: "created" | "renamed" | "deleted" | "permission_granted" | "permission_removed" | "person_added" | "person_removed";
+  action:
+    | "created"
+    | "renamed"
+    | "deleted"
+    | "permission_granted"
+    | "permission_removed"
+    | "person_added"
+    | "person_removed";
   /** The page, the person, or the old name. */
   subject: string | null;
   /** Who made the change; null when the database itself did. */
@@ -42,7 +51,16 @@ export async function listRoleEdits(limit = 500): Promise<RoleEdit[]> {
     .order("at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return ((data ?? []) as unknown as { id: number; at: string; role_name: string; action: RoleEdit["action"]; subject: string | null; actor_name: string | null }[]).map((r) => ({
+  return (
+    (data ?? []) as unknown as {
+      id: number;
+      at: string;
+      role_name: string;
+      action: RoleEdit["action"];
+      subject: string | null;
+      actor_name: string | null;
+    }[]
+  ).map((r) => ({
     id: r.id,
     at: r.at,
     role: r.role_name,

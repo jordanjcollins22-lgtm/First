@@ -10,7 +10,9 @@ import type { JobMessage } from "@/types/domain";
  * already holding is a round trip to learn something we knew, on a page a
  * client is waiting on.
  */
-export async function listExternalMessagesForJob(jobId: string): Promise<JobMessage[]> {
+export async function listExternalMessagesForJob(
+  jobId: string,
+): Promise<JobMessage[]> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("job_messages")
@@ -26,7 +28,9 @@ export async function listExternalMessagesForJob(jobId: string): Promise<JobMess
 }
 
 /** The same thread, for a caller that has only the token. */
-export async function listPublicExternalMessages(token: string): Promise<JobMessage[]> {
+export async function listPublicExternalMessages(
+  token: string,
+): Promise<JobMessage[]> {
   const admin = createAdminClient();
   const { data: proposal, error } = await admin
     .from("job_proposals")

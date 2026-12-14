@@ -23,10 +23,16 @@ import {
  */
 
 /** The cheapest authenticated question Stripe will answer. */
-export async function probeStripe(): Promise<{ verdict: Verdict; detail: string | null }> {
+export async function probeStripe(): Promise<{
+  verdict: Verdict;
+  detail: string | null;
+}> {
   const unconfigured = verdictForConfiguration(isStripeConfigured);
   if (unconfigured) {
-    return { verdict: unconfigured, detail: "No Stripe key is set on the deployment." };
+    return {
+      verdict: unconfigured,
+      detail: "No Stripe key is set on the deployment.",
+    };
   }
 
   try {
@@ -87,10 +93,11 @@ export async function recordPaymentsHealth(input: {
       ...(decision.changed ? { changed_at: now.toISOString() } : {}),
       ...(decision.alert ? { last_alert_at: now.toISOString() } : {}),
     },
-    { onConflict: "organization_id" }
+    { onConflict: "organization_id" },
   );
 
-  if (decision.alert) await tellTheOffice(input.organizationId, decision.alert, now);
+  if (decision.alert)
+    await tellTheOffice(input.organizationId, decision.alert, now);
 
   return decision.state;
 }
@@ -102,7 +109,10 @@ export async function recordPaymentsHealth(input: {
  * already happened, and an alert that throws would turn a payment we could not
  * take into a page that will not load.
  */
-export async function reportStripeFailure(organizationId: string, err: unknown): Promise<void> {
+export async function reportStripeFailure(
+  organizationId: string,
+  err: unknown,
+): Promise<void> {
   try {
     const verdict = readStripeFailure(err);
     if (verdict === "unclear") return;
@@ -127,8 +137,12 @@ export async function reportStripeFailure(organizationId: string, err: unknown):
 
 /** What the office currently believes, for a screen. */
 export async function paymentsHealthFor(
-  organizationId: string
-): Promise<{ state: PaymentsState; detail: string | null; changedAt: string | null } | null> {
+  organizationId: string,
+): Promise<{
+  state: PaymentsState;
+  detail: string | null;
+  changedAt: string | null;
+} | null> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("payments_health")
@@ -154,7 +168,11 @@ export async function paymentsHealthFor(
  * told its till is broken. The master "do not text me" switch still applies,
  * because that one is a person's explicit choice.
  */
-async function tellTheOffice(organizationId: string, text: string, now: Date): Promise<void> {
+async function tellTheOffice(
+  organizationId: string,
+  text: string,
+  now: Date,
+): Promise<void> {
   const admin = createAdminClient();
 
   const { data: profiles } = await admin
@@ -172,7 +190,9 @@ async function tellTheOffice(organizationId: string, text: string, now: Date): P
 
   const admins = Array.from(new Set((roles ?? []).map((r) => r.profile_id)));
   if (admins.length === 0) {
-    console.warn(`Payments alert had nobody to go to: no admin in organisation ${organizationId}.`);
+    console.warn(
+      `Payments alert had nobody to go to: no admin in organisation ${organizationId}.`,
+    );
     return;
   }
 
@@ -185,8 +205,8 @@ async function tellTheOffice(organizationId: string, text: string, now: Date): P
       notifyTeamMember(id, "payments_down", text, {
         dedupeKey,
         overridesKindPreference: true,
-      }).catch(() => false)
-    )
+      }).catch(() => false),
+    ),
   );
 }
 

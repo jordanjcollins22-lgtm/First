@@ -57,9 +57,12 @@ export const PANEL_HREF = {
 /** How close a renewal has to be before it is an exception on Settings. */
 export const EXPIRY_WARNING_DAYS = 45;
 
-const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export async function commissionItems(organizationId: string): Promise<BackOfficeItem[]> {
+export async function commissionItems(
+  organizationId: string,
+): Promise<BackOfficeItem[]> {
   const sb = createAdminClient() as unknown as SupabaseClient;
   const settings = await loadBackOfficeSettingsAdmin(organizationId);
   const [{ data: batches }, mismatches] = await Promise.all([
@@ -71,7 +74,16 @@ export async function commissionItems(organizationId: string): Promise<BackOffic
       .order("week_start", { ascending: true }),
     rateMismatches(organizationId, settings).catch(() => []),
   ]);
-  const items: BackOfficeItem[] = ((batches ?? []) as { id: string; week_start: string; week_end: string; total: number; people: number; created_at: string }[]).map((b) => ({
+  const items: BackOfficeItem[] = (
+    (batches ?? []) as {
+      id: string;
+      week_start: string;
+      week_end: string;
+      total: number;
+      people: number;
+      created_at: string;
+    }[]
+  ).map((b) => ({
     key: `commission_batch:${b.id}`,
     kind: "commission_payout",
     type: "approval",
@@ -88,7 +100,10 @@ export async function commissionItems(organizationId: string): Promise<BackOffic
       kind: "affiliate_rate",
       type: "exception",
       title: `${m.name}'s affiliate rate ${m.onFile == null ? "isn't set" : `is ${m.onFile}%`}, not ${m.expected}%`,
-      detail: m.from === "commission_pct" ? "From their old commission % on the profile." : null,
+      detail:
+        m.from === "commission_pct"
+          ? "From their old commission % on the profile."
+          : null,
       amount: null,
       href: PANEL_HREF.finance,
       action: null,
@@ -98,9 +113,16 @@ export async function commissionItems(organizationId: string): Promise<BackOffic
   return items;
 }
 
-export async function complianceItems(organizationId: string, now = new Date()): Promise<BackOfficeItem[]> {
+export async function complianceItems(
+  organizationId: string,
+  now = new Date(),
+): Promise<BackOfficeItem[]> {
   const settings = await loadBackOfficeSettingsAdmin(organizationId);
-  const { obligations } = await listObligations(organizationId, settings.reminderDays, now);
+  const { obligations } = await listObligations(
+    organizationId,
+    settings.reminderDays,
+    now,
+  );
   const today = businessToday(now);
   const items: BackOfficeItem[] = [];
   for (const o of obligations) {
@@ -135,8 +157,14 @@ export async function complianceItems(organizationId: string, now = new Date()):
   return items;
 }
 
-export async function peopleItems(organizationId: string, now = new Date()): Promise<BackOfficeItem[]> {
-  const [{ checklists }, problems] = await Promise.all([listChecklists(organizationId, now), roleProblems(organizationId)]);
+export async function peopleItems(
+  organizationId: string,
+  now = new Date(),
+): Promise<BackOfficeItem[]> {
+  const [{ checklists }, problems] = await Promise.all([
+    listChecklists(organizationId, now),
+    roleProblems(organizationId),
+  ]);
   const items: BackOfficeItem[] = [];
   for (const c of checklists) {
     for (const i of c.items.filter((x) => x.overdue)) {
@@ -170,7 +198,10 @@ export async function peopleItems(organizationId: string, now = new Date()): Pro
 }
 
 /** All of it, for the unified queue. Each part fails on its own: one broken table does not hide the rest. */
-export async function backOfficeQueueItems(organizationId: string, now = new Date()): Promise<BackOfficeItem[]> {
+export async function backOfficeQueueItems(
+  organizationId: string,
+  now = new Date(),
+): Promise<BackOfficeItem[]> {
   const parts = await Promise.all([
     commissionItems(organizationId).catch(() => []),
     complianceItems(organizationId, now).catch(() => []),

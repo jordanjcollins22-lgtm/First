@@ -18,7 +18,9 @@ export async function disputeForJob(jobId: string): Promise<DisputeState> {
     const admin = createAdminClient();
     const { data } = await admin
       .from("jobs")
-      .select("dispute_opened_at, dispute_resolved_at, dispute_kind, dispute_reason")
+      .select(
+        "dispute_opened_at, dispute_resolved_at, dispute_kind, dispute_reason",
+      )
       .eq("id", jobId)
       .maybeSingle();
     if (!data) return NO_DISPUTE;

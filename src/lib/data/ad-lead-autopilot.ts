@@ -9,7 +9,11 @@ import { normalizeBaseUrl } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
 import { insideHarford } from "@/lib/harford-shape";
-import { milesFromBelAir, serviceZone, SERVICE_RADIUS_MILES } from "@/lib/service-area";
+import {
+  milesFromBelAir,
+  serviceZone,
+  SERVICE_RADIUS_MILES,
+} from "@/lib/service-area";
 import { fetchLotFromCounty, LOT_VERSION } from "@/lib/data/lot-map";
 import { layoutLot, type LotData } from "@/lib/lot-map";
 import { drawStaticPicture } from "@/lib/data/imagery";
@@ -27,7 +31,14 @@ import {
 } from "@/lib/ghl/client";
 import { getLead, listFormLeads, listLeadForms } from "@/lib/meta/graph";
 import { leadPages } from "@/lib/data/meta";
-import { downloadPhoto, geminiKey, litUpPicture, putPictureOnProposal, streetViewKey, streetViewPhoto } from "@/lib/data/house-picture";
+import {
+  downloadPhoto,
+  geminiKey,
+  litUpPicture,
+  putPictureOnProposal,
+  streetViewKey,
+  streetViewPhoto,
+} from "@/lib/data/house-picture";
 import { houseCenter, photoUrls } from "@/lib/house-picture";
 import {
   askAddressMessage,
@@ -85,7 +96,10 @@ const ACCOUNT_MANAGER_ID = "a58c4284-2f44-499f-90a7-2638ccdf1e46";
 const SAME_LEAD_DAYS = 3;
 
 function alertContacts(): string[] {
-  const set = (process.env.AD_LEAD_ALERT_GHL_CONTACT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const set = (process.env.AD_LEAD_ALERT_GHL_CONTACT_IDS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   return set.length ? set : DEFAULT_ALERT_CONTACTS;
 }
 
@@ -94,10 +108,14 @@ export function appBase(): string {
 }
 
 function deal(now = new Date()): Deal {
-  return currentDeal(now, { name: process.env.AD_LEAD_DEAL_NAME ?? null, endsAt: process.env.AD_LEAD_DEAL_ENDS ?? null });
+  return currentDeal(now, {
+    name: process.env.AD_LEAD_DEAL_NAME ?? null,
+    endsAt: process.env.AD_LEAD_DEAL_ENDS ?? null,
+  });
 }
 
-const money = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const money = (cents: number) =>
+  `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
 /** Text Jordan and Jace. Never throws. */
 export async function alertTeam(body: string): Promise<number> {
@@ -107,18 +125,34 @@ export async function alertTeam(body: string): Promise<number> {
       await sendSmsMessage(id, body);
       sent += 1;
     } catch (error) {
-      log.warn("ad-lead.alert-failed", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("ad-lead.alert-failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   return sent;
 }
 
-export async function note(db: Db, id: string, patch: Record<string, unknown>, line?: string): Promise<void> {
-  const update: Record<string, unknown> = { ...patch, updated_at: new Date().toISOString() };
+export async function note(
+  db: Db,
+  id: string,
+  patch: Record<string, unknown>,
+  line?: string,
+): Promise<void> {
+  const update: Record<string, unknown> = {
+    ...patch,
+    updated_at: new Date().toISOString(),
+  };
   if (line) {
-    const { data } = await db.from("ad_leads").select("log").eq("id", id).maybeSingle();
+    const { data } = await db
+      .from("ad_leads")
+      .select("log")
+      .eq("id", id)
+      .maybeSingle();
     const was = (data as { log?: unknown[] } | null)?.log ?? [];
-    update.log = [...was, { at: new Date().toISOString(), what: line }].slice(-50);
+    update.log = [...was, { at: new Date().toISOString(), what: line }].slice(
+      -50,
+    );
   }
   await db.from("ad_leads").update(update).eq("id", id);
 }
@@ -137,7 +171,9 @@ export interface SendResult {
 
 /** Where a lead came from, in words for HighLevel, the client card and the job. */
 function doorOf(lead: AdLeadInput): string {
-  return lead.source === "partner" ? (lead.formName ?? "Partner lights link") : "Facebook lead form";
+  return lead.source === "partner"
+    ? (lead.formName ?? "Partner lights link")
+    : "Facebook lead form";
 }
 
 /**
@@ -146,7 +182,14 @@ function doorOf(lead: AdLeadInput): string {
  * and go out once Jordan or Jace says YES). Same lead_quotes row and
  * YES/NO code as an ad lead's reply.
  */
-async function holdForYes(db: Db, lead: AdLeadInput, contactId: string, msg: Pick<Outgoing, "text">, what: string, priceCents: number | null): Promise<SendResult> {
+async function holdForYes(
+  db: Db,
+  lead: AdLeadInput,
+  contactId: string,
+  msg: Pick<Outgoing, "text">,
+  what: string,
+  priceCents: number | null,
+): Promise<SendResult> {
   const code = String(randomInt(1000, 10000));
   const token = randomBytes(18).toString("base64url");
   const now = new Date().toISOString();
@@ -167,13 +210,22 @@ async function holdForYes(db: Db, lead: AdLeadInput, contactId: string, msg: Pic
     updated_at: now,
   });
   if (error) throw new Error(`Draft not saved: ${error.message}`);
-  return { sms: false, email: false, smsError: null, held: code, heldToken: token };
+  return {
+    sms: false,
+    email: false,
+    smsError: null,
+    held: code,
+    heldToken: token,
+  };
 }
 
 /** The YES / NO lines added to the team's text when the message was held. */
 function heldLines(sent: SendResult, msg: Pick<Outgoing, "text">): string[] {
   if (!sent.held) return [];
-  return [`Draft text to them:\n${msg.text}`, `Reply YES ${sent.held} to send it, or NO ${sent.held} to skip. Or open ${appBase()}/lead/${sent.heldToken}`];
+  return [
+    `Draft text to them:\n${msg.text}`,
+    `Reply YES ${sent.held} to send it, or NO ${sent.held} to skip. Or open ${appBase()}/lead/${sent.heldToken}`,
+  ];
 }
 
 /**
@@ -181,15 +233,26 @@ function heldLines(sent: SendResult, msg: Pick<Outgoing, "text">): string[] {
  * Jordan Nov 28). A landline gets the email only: HighLevel marks a number
  * it can't text (Twilio 30006) on the contact.
  */
-export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "emailSubject" | "emailBody">, hasEmail: boolean, pictureUrl?: string): Promise<SendResult> {
+export async function deliver(
+  contactId: string,
+  msg: Pick<Outgoing, "text" | "emailSubject" | "emailBody">,
+  hasEmail: boolean,
+  pictureUrl?: string,
+): Promise<SendResult> {
   const contact = (await getContactRaw(contactId).catch(() => null)) ?? {};
-  const dnd = JSON.stringify((contact as Record<string, unknown>).dndSettings ?? {});
+  const dnd = JSON.stringify(
+    (contact as Record<string, unknown>).dndSettings ?? {},
+  );
   const landline = /30006|landline/i.test(dnd);
   let sms = false;
   let smsError: string | null = landline ? "landline" : null;
   if (!landline) {
     try {
-      await sendSmsMessage(contactId, msg.text, pictureUrl ? [pictureUrl] : undefined);
+      await sendSmsMessage(
+        contactId,
+        msg.text,
+        pictureUrl ? [pictureUrl] : undefined,
+      );
       sms = true;
     } catch (error) {
       smsError = error instanceof Error ? error.message : String(error);
@@ -198,10 +261,18 @@ export async function deliver(contactId: string, msg: Pick<Outgoing, "text" | "e
   let email = false;
   if (hasEmail) {
     try {
-      await sendEmailMessage(contactId, msg.emailSubject, pictureUrl ? `${msg.emailBody}\n\nYour house with the lights on:\n${pictureUrl}` : msg.emailBody);
+      await sendEmailMessage(
+        contactId,
+        msg.emailSubject,
+        pictureUrl
+          ? `${msg.emailBody}\n\nYour house with the lights on:\n${pictureUrl}`
+          : msg.emailBody,
+      );
       email = true;
     } catch (error) {
-      log.warn("ad-lead.email-failed", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("ad-lead.email-failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   return { sms, email, smsError };
@@ -220,22 +291,38 @@ interface SiteMap {
  * yard. Null picture when the county has no outline of the house (a new
  * build, the aerial still shows dirt): then we ask them for a photo.
  */
-async function drawSiteMap(db: Db, jobId: string, lot: LotData, price: LeadPrice, kind: Wants["kind"]): Promise<SiteMap> {
+async function drawSiteMap(
+  db: Db,
+  jobId: string,
+  lot: LotData,
+  price: LeadPrice,
+  kind: Wants["kind"],
+): Promise<SiteMap> {
   if (!lot.footprint) return { imagePath: null, zones: [] };
   const W = 640;
   const H = 400;
   const layout = layoutLot(lot, W, H);
   const [lng, lat] = layout.center;
-  const picture = await drawStaticPicture(`${lng.toFixed(6)},${lat.toFixed(6)},${layout.zoom},${layout.bearing.toFixed(1)}/${W}x${H}@2x`);
+  const picture = await drawStaticPicture(
+    `${lng.toFixed(6)},${lat.toFixed(6)},${layout.zoom},${layout.bearing.toFixed(1)}/${W}x${H}@2x`,
+  );
   const sharp = (await import("sharp")).default;
   const meta = await sharp(picture.body).metadata();
   const sx = (meta.width ?? W * 2) / W;
   const sy = (meta.height ?? H * 2) / H;
-  const line = layout.parcel.map(([x, y]) => `${(x * sx).toFixed(1)},${(y * sy).toFixed(1)}`).join(" ");
+  const line = layout.parcel
+    .map(([x, y]) => `${(x * sx).toFixed(1)},${(y * sy).toFixed(1)}`)
+    .join(" ");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}"><polygon points="${line}" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="18 12" opacity="0.95"/></svg>`;
-  const body = await sharp(picture.body).resize(1280, 800, { fit: "fill" }).composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).jpeg({ quality: 85 }).toBuffer();
+  const body = await sharp(picture.body)
+    .resize(1280, 800, { fit: "fill" })
+    .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+    .jpeg({ quality: 85 })
+    .toBuffer();
   const path = `${jobId}/background-aerial-lot.jpg`;
-  const { error } = await db.storage.from("canvas-images").upload(path, body, { contentType: "image/jpeg", upsert: true });
+  const { error } = await db.storage
+    .from("canvas-images")
+    .upload(path, body, { contentType: "image/jpeg", upsert: true });
   if (error) throw new Error(`Map picture not saved: ${error.message}`);
 
   // Canvas space is 1280 x 800, twice the layout's.
@@ -256,7 +343,14 @@ async function drawSiteMap(db: Db, jobId: string, lot: LotData, price: LeadPrice
     walkway: [mid + 25, bottom + 35],
   };
   const zones = price.areas.map((a) => {
-    if (kind === "cleanup") return { key: a.key, points: layout.parcel.map(([x, y]) => ({ x: Math.round(x * k * 10) / 10, y: Math.round(y * k * 10) / 10 })) };
+    if (kind === "cleanup")
+      return {
+        key: a.key,
+        points: layout.parcel.map(([x, y]) => ({
+          x: Math.round(x * k * 10) / 10,
+          y: Math.round(y * k * 10) / 10,
+        })),
+      };
     const [x, y] = spot[a.key] ?? [mid, bottom];
     return { key: a.key, points: dotPoints(x * k, y * k) };
   });
@@ -274,15 +368,30 @@ interface Built {
   house: { lat: number; lng: number } | null;
 }
 
-async function findOrMakeCustomer(db: Db, lead: AdLeadInput, ghlContactId: string | null): Promise<{ id: string; existed: boolean }> {
+async function findOrMakeCustomer(
+  db: Db,
+  lead: AdLeadInput,
+  ghlContactId: string | null,
+): Promise<{ id: string; existed: boolean }> {
   const digits = lead.phone ? last10Digits(lead.phone) : "";
   if (digits.length === 10) {
-    const { data } = await db.from("customers").select("id, phone").eq("organization_id", JS_ORG_ID).ilike("phone", `%${digits.slice(-4)}%`);
-    const hit = ((data ?? []) as { id: string; phone: string | null }[]).find((c) => c.phone && last10Digits(c.phone) === digits);
+    const { data } = await db
+      .from("customers")
+      .select("id, phone")
+      .eq("organization_id", JS_ORG_ID)
+      .ilike("phone", `%${digits.slice(-4)}%`);
+    const hit = ((data ?? []) as { id: string; phone: string | null }[]).find(
+      (c) => c.phone && last10Digits(c.phone) === digits,
+    );
     if (hit) return { id: hit.id, existed: true };
   }
   if (lead.email) {
-    const { data } = await db.from("customers").select("id").eq("organization_id", JS_ORG_ID).ilike("email", lead.email).limit(1);
+    const { data } = await db
+      .from("customers")
+      .select("id")
+      .eq("organization_id", JS_ORG_ID)
+      .ilike("email", lead.email)
+      .limit(1);
     if (data?.[0]) return { id: (data[0] as { id: string }).id, existed: true };
   }
   const said = workAnswers(lead.answers).join("; ");
@@ -295,7 +404,15 @@ async function findOrMakeCustomer(db: Db, lead: AdLeadInput, ghlContactId: strin
       phone: lead.phone,
       email: lead.email,
       source: lead.source === "partner" ? "partner" : "facebook",
-      tags: lead.source === "partner" ? ["partner-lead", ...(lead.campaignName ? [lead.campaignName.replace(":", "-")] : [])] : ["facebook-lead-form", "ad-lead"],
+      tags:
+        lead.source === "partner"
+          ? [
+              "partner-lead",
+              ...(lead.campaignName
+                ? [lead.campaignName.replace(":", "-")]
+                : []),
+            ]
+          : ["facebook-lead-form", "ad-lead"],
       notes,
       contact_type: "client",
       account_manager_id: ACCOUNT_MANAGER_ID,
@@ -314,17 +431,31 @@ async function buildProposal(
   wants: Wants,
   place: { address: string; lat: number; lng: number },
   ghlContactId: string | null,
-  enforceMargin: boolean
+  enforceMargin: boolean,
 ): Promise<Built | { needsHuman: string }> {
-  const lot = await fetchLotFromCounty(place.lat, place.lng, place.address).catch(() => null);
+  const lot = await fetchLotFromCounty(
+    place.lat,
+    place.lng,
+    place.address,
+  ).catch(() => null);
   const house = houseSizeFromLot(lot);
   const street = streetOfAddress(place.address);
   const price = priceLead(wants, house, street, enforceMargin);
-  if (!price) return { needsHuman: "Not lights or a cleanup, so it needs a hand price." };
+  if (!price)
+    return { needsHuman: "Not lights or a cleanup, so it needs a hand price." };
 
   const customer = await findOrMakeCustomer(db, lead, ghlContactId);
-  const { data: props } = await db.from("properties").select("id, address").eq("customer_id", customer.id);
-  const sameStreet = ((props ?? []) as { id: string; address: string | null }[]).find((p) => p.address && streetOfAddress(p.address).toLowerCase() === street.toLowerCase());
+  const { data: props } = await db
+    .from("properties")
+    .select("id, address")
+    .eq("customer_id", customer.id);
+  const sameStreet = (
+    (props ?? []) as { id: string; address: string | null }[]
+  ).find(
+    (p) =>
+      p.address &&
+      streetOfAddress(p.address).toLowerCase() === street.toLowerCase(),
+  );
   let propertyId = sameStreet?.id ?? null;
   const acres = house.acres;
   if (!propertyId) {
@@ -338,15 +469,19 @@ async function buildProposal(
         acreage: acres,
         parcel: lot ? { ...lot, v: LOT_VERSION } : null,
         parcel_fetched_at: new Date().toISOString(),
-        notes: house.frontFeet ? `County: ${acres ?? "?"} acre lot, house about ${house.frontFeet} ft across the front${house.twoStory ? ", 2 story" : ""}.` : `County: ${acres ?? "?"} acre lot, no house outline yet (new build?).`,
+        notes: house.frontFeet
+          ? `County: ${acres ?? "?"} acre lot, house about ${house.frontFeet} ft across the front${house.twoStory ? ", 2 story" : ""}.`
+          : `County: ${acres ?? "?"} acre lot, no house outline yet (new build?).`,
       })
       .select("id")
       .single();
-    if (error || !data) throw new Error(`Property not saved: ${error?.message}`);
+    if (error || !data)
+      throw new Error(`Property not saved: ${error?.message}`);
     propertyId = (data as { id: string }).id;
   }
 
-  const label = wants.kind === "lights" ? "Christmas lights" : "Leaf and storm cleanup";
+  const label =
+    wants.kind === "lights" ? "Christmas lights" : "Leaf and storm cleanup";
   const town = townOf(place.address);
   const { data: job, error: jobError } = await db
     .from("jobs")
@@ -366,10 +501,14 @@ async function buildProposal(
 
   let map: SiteMap = { imagePath: null, zones: [] };
   if (lot) {
-    map = await drawSiteMap(db, jobId, lot, price, wants.kind).catch((error) => {
-      log.warn("ad-lead.map-failed", { error: error instanceof Error ? error.message : String(error) });
-      return { imagePath: null, zones: [] };
-    });
+    map = await drawSiteMap(db, jobId, lot, price, wants.kind).catch(
+      (error) => {
+        log.warn("ad-lead.map-failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { imagePath: null, zones: [] };
+      },
+    );
   }
 
   const color = wants.kind === "lights" ? "#16a34a" : "#ea580c";
@@ -389,14 +528,23 @@ async function buildProposal(
     serviceLabel: label,
   }));
 
-  const options: Record<string, unknown> = { digitalEstimate: true, adLead: true };
+  const options: Record<string, unknown> = {
+    digitalEstimate: true,
+    adLead: true,
+  };
   if (price.addon) {
     options.addons = [
       {
         key: "christmas-lights",
         name: "Christmas lights: extra areas",
         note: "Same warm white Christmas lights, timer and January takedown as the rest. The lights are yours to keep.",
-        areas: [{ key: "roofline", name: "Roofline / gutters", priceCents: price.addon.priceCents }],
+        areas: [
+          {
+            key: "roofline",
+            name: "Roofline / gutters",
+            priceCents: price.addon.priceCents,
+          },
+        ],
         lights: "ours",
         decorate: "The front roofline and gutters",
         takedown: "included",
@@ -416,7 +564,16 @@ async function buildProposal(
     total_cost: price.totalCents / 100,
     scope_snapshot: snapshot,
     site_image_path: map.imagePath,
-    site_image_transform: map.imagePath ? { x: 640, y: 400, scale: 1, rotation: 0, canvasWidth: 1280, canvasHeight: 800 } : null,
+    site_image_transform: map.imagePath
+      ? {
+          x: 640,
+          y: 400,
+          scale: 1,
+          rotation: 0,
+          canvasWidth: 1280,
+          canvasHeight: 800,
+        }
+      : null,
     generated_at: now.toISOString(),
     approved_at: now.toISOString(),
     sent_at: now.toISOString(),
@@ -427,14 +584,25 @@ async function buildProposal(
   });
   if (propError) throw new Error(`Proposal not saved: ${propError.message}`);
 
-  await note(db, row.id, {
-    customer_id: customer.id,
-    job_id: jobId,
-    proposal_token: token,
-    price_cents: price.totalCents,
-    price_basis: price.basis,
-  }, `Proposal built: ${money(price.totalCents)} (${price.basis}) margin ${(price.grossMargin * 100).toFixed(0)}%`);
-  return { customerId: customer.id, jobId, token, price, house: houseCenter(lot?.footprint as [number, number][] | null | undefined) };
+  await note(
+    db,
+    row.id,
+    {
+      customer_id: customer.id,
+      job_id: jobId,
+      proposal_token: token,
+      price_cents: price.totalCents,
+      price_basis: price.basis,
+    },
+    `Proposal built: ${money(price.totalCents)} (${price.basis}) margin ${(price.grossMargin * 100).toFixed(0)}%`,
+  );
+  return {
+    customerId: customer.id,
+    jobId,
+    token,
+    price,
+    house: houseCenter(lot?.footprint as [number, number][] | null | undefined),
+  };
 }
 
 /* ---------------------------------------------------------- one lead */
@@ -451,7 +619,10 @@ export interface AdLeadResult {
 export async function knownBefore(contactId: string | null): Promise<boolean> {
   if (!contactId) return false;
   const contact = await getContactRaw(contactId).catch(() => null);
-  const added = typeof contact?.dateAdded === "string" ? new Date(contact.dateAdded).getTime() : Date.now();
+  const added =
+    typeof contact?.dateAdded === "string"
+      ? new Date(contact.dateAdded).getTime()
+      : Date.now();
   return Date.now() - added > SAME_LEAD_DAYS * 86_400_000;
 }
 
@@ -459,9 +630,17 @@ export async function knownBefore(contactId: string | null): Promise<boolean> {
  * One lead form answer, start to finish. Safe to call twice with the same
  * lead: the row is claimed on its id first, and the second call stops.
  */
-export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?: boolean; sameLead?: boolean; approveFirst?: boolean } = {}): Promise<AdLeadResult> {
+export async function handleAdLead(
+  lead: AdLeadInput,
+  options: {
+    enforceMargin?: boolean;
+    sameLead?: boolean;
+    approveFirst?: boolean;
+  } = {},
+): Promise<AdLeadResult> {
   const db = createAdminClient() as unknown as Db;
-  const enforceMargin = options.enforceMargin ?? process.env.AD_LEAD_ENFORCE_MARGIN !== "false";
+  const enforceMargin =
+    options.enforceMargin ?? process.env.AD_LEAD_ENFORCE_MARGIN !== "false";
   const wants = readWants(lead);
 
   const { data: claimed, error: claimError } = await db
@@ -487,7 +666,7 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
         ghl_contact_id: lead.ghlContactId ?? null,
         is_test: Boolean(lead.isTest),
       },
-      { onConflict: "organization_id,external_id", ignoreDuplicates: true }
+      { onConflict: "organization_id,external_id", ignoreDuplicates: true },
     )
     .select("id");
   if (claimError) return { ok: false, error: claimError.message };
@@ -496,7 +675,9 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
 
   try {
     // The same person through another door (Meta and HighLevel both, or the form twice).
-    const since = new Date(Date.now() - SAME_LEAD_DAYS * 86_400_000).toISOString();
+    const since = new Date(
+      Date.now() - SAME_LEAD_DAYS * 86_400_000,
+    ).toISOString();
     const digits = lead.phone ? last10Digits(lead.phone) : "";
     const { data: recent } = await db
       .from("ad_leads")
@@ -505,19 +686,40 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
       .neq("id", id)
       .neq("status", "duplicate")
       .gte("created_at", since);
-    const same = ((recent ?? []) as { id: string; phone: string | null; email: string | null }[]).find(
-      (r) => (digits.length === 10 && r.phone && last10Digits(r.phone) === digits) || (lead.email && r.email && r.email.toLowerCase() === lead.email.toLowerCase())
+    const same = (
+      (recent ?? []) as {
+        id: string;
+        phone: string | null;
+        email: string | null;
+      }[]
+    ).find(
+      (r) =>
+        (digits.length === 10 && r.phone && last10Digits(r.phone) === digits) ||
+        (lead.email &&
+          r.email &&
+          r.email.toLowerCase() === lead.email.toLowerCase()),
     );
     if (same && !options.sameLead) {
-      await note(db, id, { status: "duplicate" }, `Same person as lead ${same.id}`);
+      await note(
+        db,
+        id,
+        { status: "duplicate" },
+        `Same person as lead ${same.id}`,
+      );
       return { ok: true, id, status: "duplicate" };
     }
 
     // Their HighLevel contact: the conversation everything goes through.
-    let contactId = lead.ghlContactId ?? (lead.phone ? await contactIdByPhone(lead.phone).catch(() => null) : null);
+    let contactId =
+      lead.ghlContactId ??
+      (lead.phone
+        ? await contactIdByPhone(lead.phone).catch(() => null)
+        : null);
     const isNew = !(await knownBefore(contactId));
     const [firstName, ...rest] = (lead.name ?? "").split(" ");
-    const zip = (lead.address ?? lead.answers._zip_only ?? "").match(/\b2\d{4}\b/)?.[0] ?? null;
+    const zip =
+      (lead.address ?? lead.answers._zip_only ?? "").match(/\b2\d{4}\b/)?.[0] ??
+      null;
     contactId = await upsertLeadContact({
       firstName: firstName || lead.firstName,
       lastName: rest.join(" ") || null,
@@ -527,29 +729,81 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
       city: townOf(lead.address),
       postalCode: zip,
       source: doorOf(lead),
-      tags: lead.source === "partner" ? ["partner-lead", "christmas-lights", ...(lead.campaignName ? [lead.campaignName.replace(":", "-")] : []), ...(lead.isTest ? ["test-lead"] : [])] : ["ad-lead", "facebook-lead-form", ...(lead.isTest ? ["test-lead"] : [])],
+      tags:
+        lead.source === "partner"
+          ? [
+              "partner-lead",
+              "christmas-lights",
+              ...(lead.campaignName
+                ? [lead.campaignName.replace(":", "-")]
+                : []),
+              ...(lead.isTest ? ["test-lead"] : []),
+            ]
+          : [
+              "ad-lead",
+              "facebook-lead-form",
+              ...(lead.isTest ? ["test-lead"] : []),
+            ],
     });
     await note(db, id, { ghl_contact_id: contactId });
 
     const now = new Date();
     const who = lead.name ?? "Someone";
     const base = { firstName: lead.firstName, isNew, now };
-    const send = (msg: Outgoing, what: string, priceCents: number | null = null, pictureUrl?: string) =>
-      options.approveFirst ? holdForYes(db, lead, contactId, msg, pictureUrl ? `${what} (picture: ${pictureUrl})` : what, priceCents) : deliver(contactId, msg, Boolean(lead.email), pictureUrl);
+    const send = (
+      msg: Outgoing,
+      what: string,
+      priceCents: number | null = null,
+      pictureUrl?: string,
+    ) =>
+      options.approveFirst
+        ? holdForYes(
+            db,
+            lead,
+            contactId,
+            msg,
+            pictureUrl ? `${what} (picture: ${pictureUrl})` : what,
+            priceCents,
+          )
+        : deliver(contactId, msg, Boolean(lead.email), pictureUrl);
 
     // No street address: no price before the address (Jordan, Nov 29).
-    const found = lead.address ? await lookupAddress(lead.address, undefined, { autocomplete: false }) : null;
+    const found = lead.address
+      ? await lookupAddress(lead.address, undefined, { autocomplete: false })
+      : null;
     const place = found?.ok ? found.suggestions[0] : undefined;
     if (!lead.address || !place) {
       const msg = askAddressMessage({ ...base, wants });
       const sent = await send(msg, "Ask for their street address");
-      await note(db, id, { status: "needs_address", sms_sent: sent.sms, email_sent: sent.email, first_message: msg.text }, "Asked for the address");
-      await alertTeam(`NEW AD LEAD: ${who} wants ${wants.phrase}, no street address on the form${lead.address ? ` (couldn't find "${lead.address}")` : ""}. I asked them for it by ${channels(sent)}. Their proposal goes out on its own once they answer.${heldLines(sent, msg).map((l) => `\n\n${l}`).join("")}`);
+      await note(
+        db,
+        id,
+        {
+          status: "needs_address",
+          sms_sent: sent.sms,
+          email_sent: sent.email,
+          first_message: msg.text,
+        },
+        "Asked for the address",
+      );
+      await alertTeam(
+        `NEW AD LEAD: ${who} wants ${wants.phrase}, no street address on the form${lead.address ? ` (couldn't find "${lead.address}")` : ""}. I asked them for it by ${channels(sent)}. Their proposal goes out on its own once they answer.${heldLines(
+          sent,
+          msg,
+        )
+          .map((l) => `\n\n${l}`)
+          .join("")}`,
+      );
       return { ok: true, id, status: "needs_address" };
     }
     const address = place.fullAddress.replace(/, United States$/, "");
     const inHarford = insideHarford(place.lat, place.lng);
-    await note(db, id, { address, lat: place.lat, lng: place.lng, in_harford: inHarford });
+    await note(db, id, {
+      address,
+      lat: place.lat,
+      lng: place.lng,
+      in_harford: inHarford,
+    });
 
     // Outside Harford we still do the work (Jordan, Dec 8): nobody gets an
     // automatic no. There's no county map outside Harford to size the house
@@ -562,17 +816,61 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
         zone === "nearby"
           ? `Outside Harford (${townOf(address) ?? "nearby"}, about ${miles} miles from Bel Air) but in our area. No county map there, so price it by hand from the aerial and add the travel charge.`
           : `About ${miles} miles from Bel Air, past our usual ${SERVICE_RADIUS_MILES}-mile area. Decide whether to take it before you price it.`;
-      return await needsHuman(db, id, contactId, lead, wants, base, address, why, send);
+      return await needsHuman(
+        db,
+        id,
+        contactId,
+        lead,
+        wants,
+        base,
+        address,
+        why,
+        send,
+      );
     }
 
-    if (wants.kind === "other") return await needsHuman(db, id, contactId, lead, wants, base, address, "Not lights or a cleanup.", send);
+    if (wants.kind === "other")
+      return await needsHuman(
+        db,
+        id,
+        contactId,
+        lead,
+        wants,
+        base,
+        address,
+        "Not lights or a cleanup.",
+        send,
+      );
 
-    const built = await buildProposal(db, { id }, lead, wants, { address, lat: place.lat, lng: place.lng }, contactId, enforceMargin);
-    if ("needsHuman" in built) return await needsHuman(db, id, contactId, lead, wants, base, address, built.needsHuman, send);
+    const built = await buildProposal(
+      db,
+      { id },
+      lead,
+      wants,
+      { address, lat: place.lat, lng: place.lng },
+      contactId,
+      enforceMargin,
+    );
+    if ("needsHuman" in built)
+      return await needsHuman(
+        db,
+        id,
+        contactId,
+        lead,
+        wants,
+        base,
+        address,
+        built.needsHuman,
+        send,
+      );
 
     const link = `${appBase()}/proposal/${built.token}`;
     const p = built.price;
-    await db.from("customers").update({ ghl_contact_id: contactId }).eq("id", built.customerId).is("ghl_contact_id", null);
+    await db
+      .from("customers")
+      .update({ ghl_contact_id: contactId })
+      .eq("id", built.customerId)
+      .is("ghl_contact_id", null);
 
     // Lights (Jordan, Dec 7): a photo of the house online -> the lit-up
     // picture and the price right away; none -> ask them for one first.
@@ -580,29 +878,81 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
       const aim = built.house ?? { lat: place.lat, lng: place.lng };
       const shot = await streetViewPhoto(aim.lat, aim.lng);
       if (!shot) {
-        await db.from("job_proposals").update({ status: "needs_approval", sent_at: null }).eq("token", built.token);
-        const ask = askPhotoMessage({ ...base, wants, street: streetOfAddress(address) });
-        const asked = await send(ask, "Ask for a photo of the house", p.totalCents);
-        await note(db, id, { status: "needs_photo", sms_sent: asked.sms, email_sent: asked.email, first_message: ask.text }, `No Street View${streetViewKey() ? "" : " (no Google key)"}: asked for a photo by ${channels(asked)}`);
+        await db
+          .from("job_proposals")
+          .update({ status: "needs_approval", sent_at: null })
+          .eq("token", built.token);
+        const ask = askPhotoMessage({
+          ...base,
+          wants,
+          street: streetOfAddress(address),
+        });
+        const asked = await send(
+          ask,
+          "Ask for a photo of the house",
+          p.totalCents,
+        );
+        await note(
+          db,
+          id,
+          {
+            status: "needs_photo",
+            sms_sent: asked.sms,
+            email_sent: asked.email,
+            first_message: ask.text,
+          },
+          `No Street View${streetViewKey() ? "" : " (no Google key)"}: asked for a photo by ${channels(asked)}`,
+        );
         await alertTeam(
           [
             `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
             `No street photo of the house online, so I asked them for one by ${channels(asked)}. Their ${money(p.totalCents)} proposal is ready and goes out with the lit-up picture when the photo comes in.`,
             `Preview: ${link}?preview=1`,
             ...heldLines(asked, ask),
-          ].join("\n\n")
+          ].join("\n\n"),
         );
         return { ok: true, id, status: "needs_photo" };
       }
-      const picture = await litUpPicture(shot.body, wants.lights).catch((error) => {
-        log.warn("ad-lead.lit-up-failed", { error: error instanceof Error ? error.message : String(error) });
-        return null;
-      });
+      const picture = await litUpPicture(shot.body, wants.lights).catch(
+        (error) => {
+          log.warn("ad-lead.lit-up-failed", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return null;
+        },
+      );
       if (picture) {
-        const pictureUrl = await putPictureOnProposal(db, built.jobId, built.token, picture, "lights-picture");
-        const lit = litUpMessage({ ...base, wants, link, deal: deal(now), fromTheirPhoto: false });
-        const sentLit = await send(lit, `Lit-up picture + proposal for ${wants.phrase}`, p.totalCents, pictureUrl);
-        await note(db, id, { status: "proposal_sent", sms_sent: sentLit.sms, email_sent: sentLit.email, first_message: lit.text }, `Lit-up picture (Street View${shot.date ? ` ${shot.date}` : ""}) + proposal sent by ${channels(sentLit)}`);
+        const pictureUrl = await putPictureOnProposal(
+          db,
+          built.jobId,
+          built.token,
+          picture,
+          "lights-picture",
+        );
+        const lit = litUpMessage({
+          ...base,
+          wants,
+          link,
+          deal: deal(now),
+          fromTheirPhoto: false,
+        });
+        const sentLit = await send(
+          lit,
+          `Lit-up picture + proposal for ${wants.phrase}`,
+          p.totalCents,
+          pictureUrl,
+        );
+        await note(
+          db,
+          id,
+          {
+            status: "proposal_sent",
+            sms_sent: sentLit.sms,
+            email_sent: sentLit.email,
+            first_message: lit.text,
+          },
+          `Lit-up picture (Street View${shot.date ? ` ${shot.date}` : ""}) + proposal sent by ${channels(sentLit)}`,
+        );
         await alertTeam(
           [
             `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
@@ -610,7 +960,7 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
             `Picture: ${pictureUrl}`,
             `Review: ${link}?preview=1`,
             ...heldLines(sentLit, lit),
-          ].join("\n\n")
+          ].join("\n\n"),
         );
         return { ok: true, id, status: "proposal_sent" };
       }
@@ -618,9 +968,31 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
       // satellite proposal, which asks for a photo to light up.
     }
 
-    const msg = proposalMessage({ ...base, wants, link, price: built.price, deal: deal(now) });
-    const sent = await send(msg, `Proposal for ${wants.phrase}`, built.price.totalCents);
-    await note(db, id, { status: "proposal_sent", sms_sent: sent.sms, email_sent: sent.email, first_message: msg.text }, sent.held ? `Proposal built, text held for YES ${sent.held}` : `Proposal sent by ${channels(sent)}`);
+    const msg = proposalMessage({
+      ...base,
+      wants,
+      link,
+      price: built.price,
+      deal: deal(now),
+    });
+    const sent = await send(
+      msg,
+      `Proposal for ${wants.phrase}`,
+      built.price.totalCents,
+    );
+    await note(
+      db,
+      id,
+      {
+        status: "proposal_sent",
+        sms_sent: sent.sms,
+        email_sent: sent.email,
+        first_message: msg.text,
+      },
+      sent.held
+        ? `Proposal built, text held for YES ${sent.held}`
+        : `Proposal sent by ${channels(sent)}`,
+    );
 
     await alertTeam(
       [
@@ -629,14 +1001,21 @@ export async function handleAdLead(lead: AdLeadInput, options: { enforceMargin?:
         `${p.basis} Margin ${(p.grossMargin * 100).toFixed(0)}%.${p.needsPhoto ? " No house outline on the county map yet, so I asked for a photo." : ""}`,
         `Review: ${link}?preview=1`,
         ...heldLines(sent, msg),
-      ].join("\n\n")
+      ].join("\n\n"),
     );
     return { ok: true, id, status: "proposal_sent" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log.error("ad-lead.failed", error);
-    await note(db, id, { status: "failed", error: message.slice(0, 500) }, `Failed: ${message.slice(0, 200)}`);
-    await alertTeam(`AD LEAD needs you: ${lead.name ?? "someone"} (${lead.phone ?? lead.email ?? "no contact"}) wants ${wants.phrase}${lead.address ? ` at ${lead.address}` : ""}. The autopilot stopped: ${message.slice(0, 160)}. Please reply to them by hand.`);
+    await note(
+      db,
+      id,
+      { status: "failed", error: message.slice(0, 500) },
+      `Failed: ${message.slice(0, 200)}`,
+    );
+    await alertTeam(
+      `AD LEAD needs you: ${lead.name ?? "someone"} (${lead.phone ?? lead.email ?? "no contact"}) wants ${wants.phrase}${lead.address ? ` at ${lead.address}` : ""}. The autopilot stopped: ${message.slice(0, 160)}. Please reply to them by hand.`,
+    );
     return { ok: false, id, error: message };
   }
 }
@@ -645,7 +1024,8 @@ export function channels(sent: SendResult): string {
   if (sent.held) return "nobody yet (held for your YES)";
   if (sent.sms && sent.email) return "text and email";
   if (sent.sms) return "text";
-  if (sent.email) return sent.smsError === "landline" ? "email (landline, no text)" : "email";
+  if (sent.email)
+    return sent.smsError === "landline" ? "email (landline, no text)" : "email";
   return "nothing (text and email both failed)";
 }
 
@@ -658,13 +1038,28 @@ async function needsHuman(
   base: { firstName: string | null; isNew: boolean; now: Date },
   address: string,
   why: string,
-  send: (msg: Outgoing, what: string) => Promise<SendResult>
+  send: (msg: Outgoing, what: string) => Promise<SendResult>,
 ): Promise<AdLeadResult> {
   const msg = holdingMessage({ ...base, wants });
   const sent = await send(msg, "Holding note: their proposal is coming");
-  await note(db, id, { status: "needs_human", sms_sent: sent.sms, email_sent: sent.email, first_message: msg.text }, why);
+  await note(
+    db,
+    id,
+    {
+      status: "needs_human",
+      sms_sent: sent.sms,
+      email_sent: sent.email,
+      first_message: msg.text,
+    },
+    why,
+  );
   await alertTeam(
-    `AD LEAD needs a hand price: ${lead.name ?? "someone"}, ${address}. They said: ${workAnswers(lead.answers).join("; ").slice(0, 300)}. ${why} I told them their proposal is coming shortly (by ${channels(sent)}).${heldLines(sent, msg).map((l) => `\n\n${l}`).join("")}`
+    `AD LEAD needs a hand price: ${lead.name ?? "someone"}, ${address}. They said: ${workAnswers(lead.answers).join("; ").slice(0, 300)}. ${why} I told them their proposal is coming shortly (by ${channels(sent)}).${heldLines(
+      sent,
+      msg,
+    )
+      .map((l) => `\n\n${l}`)
+      .join("")}`,
   );
   return { ok: true, id, status: "needs_human" };
 }
@@ -672,39 +1067,92 @@ async function needsHuman(
 /* -------------------------------------------------------------- replies */
 
 function messageList(payload: unknown): Record<string, unknown>[] {
-  const nested = (payload as Record<string, unknown> | null)?.messages as Record<string, unknown> | unknown[] | undefined;
-  return (Array.isArray(nested) ? nested : Array.isArray((nested as Record<string, unknown>)?.messages) ? (nested as { messages: unknown[] }).messages : []) as Record<string, unknown>[];
+  const nested = (payload as Record<string, unknown> | null)?.messages as
+    | Record<string, unknown>
+    | unknown[]
+    | undefined;
+  return (
+    Array.isArray(nested)
+      ? nested
+      : Array.isArray((nested as Record<string, unknown>)?.messages)
+        ? (nested as { messages: unknown[] }).messages
+        : []
+  ) as Record<string, unknown>[];
 }
 
-async function threadFor(contactId: string): Promise<{ from: "us" | "them"; text: string }[]> {
-  const conversationId = await conversationIdForContact(contactId).catch(() => null);
+async function threadFor(
+  contactId: string,
+): Promise<{ from: "us" | "them"; text: string }[]> {
+  const conversationId = await conversationIdForContact(contactId).catch(
+    () => null,
+  );
   if (!conversationId) return [];
-  const list = messageList(await getConversationMessages(conversationId, 20).catch(() => null));
+  const list = messageList(
+    await getConversationMessages(conversationId, 20).catch(() => null),
+  );
   return [...list]
     .reverse()
-    .filter((m) => typeof m.body === "string" && m.body.trim() && !/ACTIVITY|CAMPAIGN/i.test(String(m.messageType ?? "")))
-    .map((m) => ({ from: String(m.direction).toLowerCase() === "inbound" ? ("them" as const) : ("us" as const), text: String(m.body).slice(0, 600) }));
+    .filter(
+      (m) =>
+        typeof m.body === "string" &&
+        m.body.trim() &&
+        !/ACTIVITY|CAMPAIGN/i.test(String(m.messageType ?? "")),
+    )
+    .map((m) => ({
+      from:
+        String(m.direction).toLowerCase() === "inbound"
+          ? ("them" as const)
+          : ("us" as const),
+      text: String(m.body).slice(0, 600),
+    }));
 }
 
-type ProposalNow = { id: string; status: string | null; total: number; snapshot: Record<string, unknown>[]; options: Record<string, unknown>; propertyId: string | null };
+type ProposalNow = {
+  id: string;
+  status: string | null;
+  total: number;
+  snapshot: Record<string, unknown>[];
+  options: Record<string, unknown>;
+  propertyId: string | null;
+};
 
 async function proposalNow(db: Db, token: string): Promise<ProposalNow | null> {
-  const { data } = await db.from("job_proposals").select("id, status, total_cost, scope_snapshot, options, job_id").eq("token", token).maybeSingle();
+  const { data } = await db
+    .from("job_proposals")
+    .select("id, status, total_cost, scope_snapshot, options, job_id")
+    .eq("token", token)
+    .maybeSingle();
   if (!data) return null;
-  const row = data as { id: string; status: string | null; total_cost: number | null; scope_snapshot: unknown; options: unknown; job_id: string };
-  const { data: job } = await db.from("jobs").select("property_id").eq("id", row.job_id).maybeSingle();
+  const row = data as {
+    id: string;
+    status: string | null;
+    total_cost: number | null;
+    scope_snapshot: unknown;
+    options: unknown;
+    job_id: string;
+  };
+  const { data: job } = await db
+    .from("jobs")
+    .select("property_id")
+    .eq("id", row.job_id)
+    .maybeSingle();
   return {
     id: row.id,
     status: row.status,
     total: Number(row.total_cost ?? 0),
-    snapshot: Array.isArray(row.scope_snapshot) ? (row.scope_snapshot as Record<string, unknown>[]) : [],
+    snapshot: Array.isArray(row.scope_snapshot)
+      ? (row.scope_snapshot as Record<string, unknown>[])
+      : [],
     options: (row.options as Record<string, unknown> | null) ?? {},
-    propertyId: (job as { property_id: string | null } | null)?.property_id ?? null,
+    propertyId:
+      (job as { property_id: string | null } | null)?.property_id ?? null,
   };
 }
 
 function areasOn(p: ProposalNow): LightArea[] {
-  return p.snapshot.map((z) => String(z.zoneId ?? "")).filter((k): k is LightArea => (LIGHT_AREAS as string[]).includes(k));
+  return p.snapshot
+    .map((z) => String(z.zoneId ?? ""))
+    .filter((k): k is LightArea => (LIGHT_AREAS as string[]).includes(k));
 }
 
 /**
@@ -712,27 +1160,57 @@ function areasOn(p: ProposalNow): LightArea[] {
  * it, keeping what's already on it (Jordan, Dec 7: "it could just update the
  * proposal"). Returns a line for Jace, or null when nothing changed.
  */
-async function applyProposalChange(db: Db, lead: OpenLead, change: ProposalChange): Promise<{ summary: string; totalCents: number } | { blocked: string } | null> {
+async function applyProposalChange(
+  db: Db,
+  lead: OpenLead,
+  change: ProposalChange,
+): Promise<
+  { summary: string; totalCents: number } | { blocked: string } | null
+> {
   if (!lead.proposal_token) return { blocked: "no proposal yet" };
   const now = await proposalNow(db, lead.proposal_token);
   if (!now) return { blocked: "proposal not found" };
-  if (now.status && !["sent", "viewed", "needs_approval"].includes(now.status)) return { blocked: `proposal is ${now.status}` };
+  if (now.status && !["sent", "viewed", "needs_approval"].includes(now.status))
+    return { blocked: `proposal is ${now.status}` };
   const before = areasOn(now);
   const added = change.add.filter((a) => !before.includes(a));
-  const oldColor = typeof now.options.bulbColor === "string" ? now.options.bulbColor : null;
+  const oldColor =
+    typeof now.options.bulbColor === "string" ? now.options.bulbColor : null;
   const color = change.color ?? oldColor;
   if (!added.length && color === oldColor) return null;
 
   let parcel: Parameters<typeof houseSizeFromLot>[0] = null;
   if (now.propertyId) {
-    const { data } = await db.from("properties").select("parcel").eq("id", now.propertyId).maybeSingle();
-    parcel = ((data as { parcel: unknown } | null)?.parcel as Parameters<typeof houseSizeFromLot>[0]) ?? null;
+    const { data } = await db
+      .from("properties")
+      .select("parcel")
+      .eq("id", now.propertyId)
+      .maybeSingle();
+    parcel =
+      ((data as { parcel: unknown } | null)?.parcel as Parameters<
+        typeof houseSizeFromLot
+      >[0]) ?? null;
   }
   const house = houseSizeFromLot(parcel);
   const street = lead.address ? streetOfAddress(lead.address) : "";
-  const lights = [...(before.length ? before : (["roofline"] as LightArea[])), ...added];
-  const wants: Wants = { kind: "lights", lights, cleanup: [], other: false, phrase: "", color };
-  const price = priceLead(wants, house, street, process.env.AD_LEAD_ENFORCE_MARGIN !== "false");
+  const lights = [
+    ...(before.length ? before : (["roofline"] as LightArea[])),
+    ...added,
+  ];
+  const wants: Wants = {
+    kind: "lights",
+    lights,
+    cleanup: [],
+    other: false,
+    phrase: "",
+    color,
+  };
+  const price = priceLead(
+    wants,
+    house,
+    street,
+    process.env.AD_LEAD_ENFORCE_MARGIN !== "false",
+  );
   if (!price) return { blocked: "could not price it" };
 
   const lightsColor = "#16a34a";
@@ -757,17 +1235,48 @@ async function applyProposalChange(db: Db, lead: OpenLead, change: ProposalChang
   });
   const options: Record<string, unknown> = { ...now.options, bulbColor: color };
   // Sides or back now on the proposal: the roofline add-on offer stays only while the roofline isn't.
-  if (lights.includes("roofline") && Array.isArray(options.addons)) options.addons = (options.addons as { key?: string }[]).filter((a) => a.key !== "christmas-lights");
-  const { error } = await db.from("job_proposals").update({ total_cost: price.totalCents / 100, scope_snapshot: snapshot, options }).eq("id", now.id);
+  if (lights.includes("roofline") && Array.isArray(options.addons))
+    options.addons = (options.addons as { key?: string }[]).filter(
+      (a) => a.key !== "christmas-lights",
+    );
+  const { error } = await db
+    .from("job_proposals")
+    .update({
+      total_cost: price.totalCents / 100,
+      scope_snapshot: snapshot,
+      options,
+    })
+    .eq("id", now.id);
   if (error) return { blocked: `not saved: ${error.message}` };
-  const what = [added.length ? `added ${added.join(", ")}` : null, color !== oldColor ? `${color ?? "warm white"} bulbs` : null].filter(Boolean).join(", ");
-  await note(db, lead.id, { price_cents: price.totalCents, price_basis: price.basis }, `Proposal updated from their reply: ${what}; ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}`);
-  return { summary: `Proposal updated: ${what}. Total ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}.`, totalCents: price.totalCents };
+  const what = [
+    added.length ? `added ${added.join(", ")}` : null,
+    color !== oldColor ? `${color ?? "warm white"} bulbs` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  await note(
+    db,
+    lead.id,
+    { price_cents: price.totalCents, price_basis: price.basis },
+    `Proposal updated from their reply: ${what}; ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}`,
+  );
+  return {
+    summary: `Proposal updated: ${what}. Total ${money(Math.round(now.total * 100))} -> ${money(price.totalCents)}.`,
+    totalCents: price.totalCents,
+  };
 }
 
 /** Gemini 3.7 Flash (Jordan, Dec 7); Claude only when Gemini isn't set up. */
-async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<DraftedReply | null> {
-  if (isGeminiConfigured()) return readReply(await askGeminiJson(replySystemPrompt(), replyBrief(input), { maxOutputTokens: 3000, timeoutMs: 40_000 }));
+async function draftReply(
+  input: Parameters<typeof replyBrief>[0],
+): Promise<DraftedReply | null> {
+  if (isGeminiConfigured())
+    return readReply(
+      await askGeminiJson(replySystemPrompt(), replyBrief(input), {
+        maxOutputTokens: 3000,
+        timeoutMs: 40_000,
+      }),
+    );
   if (!isAnthropicConfigured) return null;
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
   const response = await client.messages.create({
@@ -778,7 +1287,10 @@ async function draftReply(input: Parameters<typeof replyBrief>[0]): Promise<Draf
     system: replySystemPrompt(),
     messages: [{ role: "user", content: replyBrief(input) }],
   });
-  const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n");
+  const text = response.content
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("\n");
   return readReply(text);
 }
 
@@ -805,14 +1317,27 @@ type OpenLead = {
  * Their answer is drafted from the saved answers and waits for a YES from
  * Jace or Jordan; a STOP takes them off everything.
  */
-export async function handleAdLeadReply(contactId: string, body: string, organizationId = JS_ORG_ID): Promise<boolean> {
+export async function handleAdLeadReply(
+  contactId: string,
+  body: string,
+  organizationId = JS_ORG_ID,
+): Promise<boolean> {
   const db = createAdminClient() as unknown as Db;
   const { data } = await db
     .from("ad_leads")
-    .select("id, status, name, first_name, kind, answers, form_name, proposal_token, price_cents, address, phone, email, is_test, job_id")
+    .select(
+      "id, status, name, first_name, kind, answers, form_name, proposal_token, price_cents, address, phone, email, is_test, job_id",
+    )
     .eq("organization_id", organizationId)
     .eq("ghl_contact_id", contactId)
-    .in("status", ["proposal_sent", "needs_address", "needs_photo", "needs_human", "accepted", "declined_area"])
+    .in("status", [
+      "proposal_sent",
+      "needs_address",
+      "needs_photo",
+      "needs_human",
+      "accepted",
+      "declined_area",
+    ])
     .order("created_at", { ascending: false })
     .limit(1);
   const lead = (data?.[0] as OpenLead | undefined) ?? null;
@@ -821,16 +1346,26 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
 
   // Outside the county: nothing more to sell. Jace hears it, no draft.
   if (lead.status === "declined_area") {
-    await alertTeam(`${who} (outside Harford) replied: "${body.slice(0, 200)}". No answer drafted; reply by hand if needed.`);
+    await alertTeam(
+      `${who} (outside Harford) replied: "${body.slice(0, 200)}". No answer drafted; reply by hand if needed.`,
+    );
     return true;
   }
 
   // We asked for their address: this may be it. Then the proposal goes out on its own.
   if (lead.status === "needs_address" && /\d+\s+\w+/.test(body)) {
-    const found = await lookupAddress(body, undefined, { autocomplete: false }).catch(() => null);
+    const found = await lookupAddress(body, undefined, {
+      autocomplete: false,
+    }).catch(() => null);
     const place = found?.ok ? found.suggestions[0] : undefined;
     if (place && /\bMD\b|Maryland/i.test(place.fullAddress)) {
-      await db.from("ad_leads").update({ status: "duplicate", error: "Carried on with the address they texted" }).eq("id", lead.id);
+      await db
+        .from("ad_leads")
+        .update({
+          status: "duplicate",
+          error: "Carried on with the address they texted",
+        })
+        .eq("id", lead.id);
       const again: AdLeadInput = {
         source: "ghl",
         externalId: `${lead.id}:address`,
@@ -861,18 +1396,33 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
 
   // Junk removal (app/junk): the saved answers are about lights and cleanups, so no draft.
   if (lead.kind === "junk") {
-    const junkLink = lead.proposal_token ? `${appBase()}/proposal/${lead.proposal_token}?preview=1` : null;
-    await alertTeam(`JUNK REMOVAL reply from ${who}: "${body.slice(0, 300)}"\n\nPlease reply by hand.${junkLink ? `\n\nTheir proposal: ${junkLink}` : ""}`);
+    const junkLink = lead.proposal_token
+      ? `${appBase()}/proposal/${lead.proposal_token}?preview=1`
+      : null;
+    await alertTeam(
+      `JUNK REMOVAL reply from ${who}: "${body.slice(0, 300)}"\n\nPlease reply by hand.${junkLink ? `\n\nTheir proposal: ${junkLink}` : ""}`,
+    );
     return true;
   }
 
   const negative = isNegativeReply(body);
   const thread = await threadFor(contactId);
-  if (!thread.some((m) => m.from === "them" && m.text === body)) thread.push({ from: "them", text: body });
-  const link = lead.proposal_token ? `${appBase()}/proposal/${lead.proposal_token}` : null;
-  const wants = readWants({ answers: lead.answers, formName: lead.form_name, adName: null, campaignName: null });
+  if (!thread.some((m) => m.from === "them" && m.text === body))
+    thread.push({ from: "them", text: body });
+  const link = lead.proposal_token
+    ? `${appBase()}/proposal/${lead.proposal_token}`
+    : null;
+  const wants = readWants({
+    answers: lead.answers,
+    formName: lead.form_name,
+    adName: null,
+    campaignName: null,
+  });
 
-  const current = lead.kind === "lights" && lead.proposal_token ? await proposalNow(db, lead.proposal_token).catch(() => null) : null;
+  const current =
+    lead.kind === "lights" && lead.proposal_token
+      ? await proposalNow(db, lead.proposal_token).catch(() => null)
+      : null;
   let drafted: DraftedReply | null = null;
   let draftError: string | null = null;
   try {
@@ -884,26 +1434,49 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
       deal: deal(),
       now: new Date(),
       thread: thread.slice(-12),
-      onProposal: current ? { areas: areasOn(current), color: typeof current.options.bulbColor === "string" ? current.options.bulbColor : null } : null,
+      onProposal: current
+        ? {
+            areas: areasOn(current),
+            color:
+              typeof current.options.bulbColor === "string"
+                ? current.options.bulbColor
+                : null,
+          }
+        : null,
     });
   } catch (error) {
     draftError = error instanceof Error ? error.message : String(error);
     log.warn("ad-lead.reply-draft-failed", { error: draftError });
   }
   // A second no after we asked "price or what was included?" is a stop.
-  const askedWhy = thread.some((m) => m.from === "us" && /price, or what was included/i.test(m.text));
-  if (!drafted && negative) drafted = askedWhy ? { intent: "stop", reply: "" } : fallbackReply(lead.first_name, true);
+  const askedWhy = thread.some(
+    (m) => m.from === "us" && /price, or what was included/i.test(m.text),
+  );
+  if (!drafted && negative)
+    drafted = askedWhy
+      ? { intent: "stop", reply: "" }
+      : fallbackReply(lead.first_name, true);
 
   if (drafted?.intent === "stop") {
-    await handleNegativeReply(contactId, organizationId).catch((error) => log.error("negative-reply.failed", error));
-    await db.from("ad_leads").update({ status: "not_interested", updated_at: new Date().toISOString() }).eq("id", lead.id);
-    await alertTeam(`${who} said no: "${body.slice(0, 200)}". Taken off all follow-ups.`);
+    await handleNegativeReply(contactId, organizationId).catch((error) =>
+      log.error("negative-reply.failed", error),
+    );
+    await db
+      .from("ad_leads")
+      .update({
+        status: "not_interested",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", lead.id);
+    await alertTeam(
+      `${who} said no: "${body.slice(0, 200)}". Taken off all follow-ups.`,
+    );
     return true;
   }
 
   if (!drafted?.reply) {
     await alertTeam(
-      `REPLY from ${who}: "${body.slice(0, 300)}"\n\nNo answer drafted${draftError ? ` (the AI is down: ${draftError.slice(0, 80)})` : ""}. Please reply by hand.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`
+      `REPLY from ${who}: "${body.slice(0, 300)}"\n\nNo answer drafted${draftError ? ` (the AI is down: ${draftError.slice(0, 80)})` : ""}. Please reply by hand.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`,
     );
     return true;
   }
@@ -912,8 +1485,13 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
   let changeLine: string | null = null;
   let priceCents = lead.price_cents;
   if (drafted.change && lead.kind === "lights") {
-    const changed = await applyProposalChange(db, lead, drafted.change).catch((error) => ({ blocked: error instanceof Error ? error.message : String(error) }));
-    if (changed && "blocked" in changed) changeLine = `The draft says the proposal was updated, but it was NOT (${changed.blocked}). Update it by hand or say NO.`;
+    const changed = await applyProposalChange(db, lead, drafted.change).catch(
+      (error) => ({
+        blocked: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    if (changed && "blocked" in changed)
+      changeLine = `The draft says the proposal was updated, but it was NOT (${changed.blocked}). Update it by hand or say NO.`;
     else if (changed) {
       changeLine = changed.summary;
       priceCents = changed.totalCents;
@@ -942,28 +1520,54 @@ export async function handleAdLeadReply(contactId: string, body: string, organiz
     updated_at: new Date().toISOString(),
   };
   if (open?.[0]) {
-    await db.from("lead_quotes").update(fields).eq("id", (open[0] as { id: string }).id);
+    await db
+      .from("lead_quotes")
+      .update(fields)
+      .eq("id", (open[0] as { id: string }).id);
   } else {
     code = String(randomInt(1000, 10000));
-    const { error } = await db.from("lead_quotes").insert({ ...fields, organization_id: organizationId, ghl_contact_id: contactId, token: randomBytes(18).toString("base64url"), code });
+    const { error } = await db
+      .from("lead_quotes")
+      .insert({
+        ...fields,
+        organization_id: organizationId,
+        ghl_contact_id: contactId,
+        token: randomBytes(18).toString("base64url"),
+        code,
+      });
     if (error) log.warn("ad-lead.reply-save-failed", { error: error.message });
   }
-  await db.from("ad_leads").update({ updated_at: new Date().toISOString() }).eq("id", lead.id);
+  await db
+    .from("ad_leads")
+    .update({ updated_at: new Date().toISOString() })
+    .eq("id", lead.id);
   await alertTeam(
-    [`REPLY from ${who}: "${body.slice(0, 300)}"`, `Draft answer:\n${drafted.reply}`, ...(changeLine ? [changeLine] : []), `Reply YES ${code} to send it, or NO ${code} to skip.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`].join("\n\n")
+    [
+      `REPLY from ${who}: "${body.slice(0, 300)}"`,
+      `Draft answer:\n${drafted.reply}`,
+      ...(changeLine ? [changeLine] : []),
+      `Reply YES ${code} to send it, or NO ${code} to skip.${link ? `\n\nTheir proposal: ${link}?preview=1` : ""}`,
+    ].join("\n\n"),
   );
   return true;
 }
 
 /** Picture links they texted us in the last two days, newest first. */
 async function theirRecentPhotos(contactId: string): Promise<string[]> {
-  const conversationId = await conversationIdForContact(contactId).catch(() => null);
+  const conversationId = await conversationIdForContact(contactId).catch(
+    () => null,
+  );
   if (!conversationId) return [];
   const since = Date.now() - 2 * 86_400_000;
   const out: string[] = [];
-  for (const m of messageList(await getConversationMessages(conversationId, 20).catch(() => null))) {
+  for (const m of messageList(
+    await getConversationMessages(conversationId, 20).catch(() => null),
+  )) {
     if (String(m.direction).toLowerCase() !== "inbound") continue;
-    const at = typeof m.dateAdded === "string" ? new Date(m.dateAdded).getTime() : Date.now();
+    const at =
+      typeof m.dateAdded === "string"
+        ? new Date(m.dateAdded).getTime()
+        : Date.now();
     if (at < since) continue;
     out.push(...photoUrls(m.attachments));
   }
@@ -975,39 +1579,83 @@ async function theirRecentPhotos(contactId: string): Promise<string[]> {
  * opened, the text sent. No picture made (no Gemini key, or it failed):
  * their photo goes to the team to light up by hand.
  */
-async function sendForTheirPhoto(db: Db, lead: OpenLead, contactId: string, photoUrl: string): Promise<void> {
+async function sendForTheirPhoto(
+  db: Db,
+  lead: OpenLead,
+  contactId: string,
+  photoUrl: string,
+): Promise<void> {
   const who = lead.name ?? "An ad lead";
   const token = lead.proposal_token!;
   const jobId = lead.job_id!;
   const link = `${appBase()}/proposal/${token}`;
-  const wants = readWants({ answers: lead.answers, formName: lead.form_name, adName: null, campaignName: null });
+  const wants = readWants({
+    answers: lead.answers,
+    formName: lead.form_name,
+    adName: null,
+    campaignName: null,
+  });
   const photo = await downloadPhoto(photoUrl);
   let picture: Buffer | null = null;
-  let why = geminiKey() ? "the picture model gave nothing back" : "no Gemini key in the app yet";
+  let why = geminiKey()
+    ? "the picture model gave nothing back"
+    : "no Gemini key in the app yet";
   if (photo) {
     picture = await litUpPicture(photo, wants.lights).catch((error) => {
-      why = error instanceof Error ? error.message.slice(0, 120) : String(error);
+      why =
+        error instanceof Error ? error.message.slice(0, 120) : String(error);
       return null;
     });
   } else {
     why = "couldn't download their photo";
   }
   if (!picture) {
-    await db.from("ad_leads").update({ status: "needs_human", updated_at: new Date().toISOString() }).eq("id", lead.id);
-    await alertTeam(`PHOTO IN from ${who} for their lights. I couldn't make the lit-up picture (${why}), so it needs one by hand.\n\nTheir photo: ${photoUrl}\n\nTheir proposal (not sent yet): ${link}?preview=1`);
+    await db
+      .from("ad_leads")
+      .update({ status: "needs_human", updated_at: new Date().toISOString() })
+      .eq("id", lead.id);
+    await alertTeam(
+      `PHOTO IN from ${who} for their lights. I couldn't make the lit-up picture (${why}), so it needs one by hand.\n\nTheir photo: ${photoUrl}\n\nTheir proposal (not sent yet): ${link}?preview=1`,
+    );
     return;
   }
-  const pictureUrl = await putPictureOnProposal(db, jobId, token, picture, "lights-picture");
+  const pictureUrl = await putPictureOnProposal(
+    db,
+    jobId,
+    token,
+    picture,
+    "lights-picture",
+  );
   const now = new Date();
   const d = deal(now);
   await db
     .from("job_proposals")
-    .update({ status: "sent", sent_at: now.toISOString(), approved_at: now.toISOString(), expires_at: d.endsAt.toISOString() })
+    .update({
+      status: "sent",
+      sent_at: now.toISOString(),
+      approved_at: now.toISOString(),
+      expires_at: d.endsAt.toISOString(),
+    })
     .eq("token", token);
-  const msg = litUpMessage({ firstName: lead.first_name, isNew: false, now, wants, link, deal: d, fromTheirPhoto: true });
+  const msg = litUpMessage({
+    firstName: lead.first_name,
+    isNew: false,
+    now,
+    wants,
+    link,
+    deal: d,
+    fromTheirPhoto: true,
+  });
   const sent = await deliver(contactId, msg, Boolean(lead.email), pictureUrl);
-  await note(db, lead.id, { status: "proposal_sent", sms_sent: sent.sms, email_sent: sent.email }, `Their photo lit up + proposal sent by ${channels(sent)}`);
-  await alertTeam(`${who} sent their house photo. Sent it back lit up with their ${lead.price_cents != null ? money(lead.price_cents) : ""} proposal by ${channels(sent)}.\n\nPicture: ${pictureUrl}\n\nReview: ${link}?preview=1`);
+  await note(
+    db,
+    lead.id,
+    { status: "proposal_sent", sms_sent: sent.sms, email_sent: sent.email },
+    `Their photo lit up + proposal sent by ${channels(sent)}`,
+  );
+  await alertTeam(
+    `${who} sent their house photo. Sent it back lit up with their ${lead.price_cents != null ? money(lead.price_cents) : ""} proposal by ${channels(sent)}.\n\nPicture: ${pictureUrl}\n\nReview: ${link}?preview=1`,
+  );
 }
 
 /* ------------------------------------------------- acceptance, payment */
@@ -1016,30 +1664,82 @@ async function sendForTheirPhoto(db: Db, lead: OpenLead, contactId: string, phot
 async function announceOutcomes(db: Db): Promise<void> {
   const { data } = await db
     .from("ad_leads")
-    .select("id, name, kind, job_id, proposal_token, price_cents, status, accepted_notified_at, paid_notified_at, address")
+    .select(
+      "id, name, kind, job_id, proposal_token, price_cents, status, accepted_notified_at, paid_notified_at, address",
+    )
     .eq("organization_id", JS_ORG_ID)
     .in("status", ["proposal_sent", "accepted"])
     .not("job_id", "is", null)
     .gte("created_at", new Date(Date.now() - 45 * 86_400_000).toISOString());
-  for (const lead of (data ?? []) as { id: string; name: string | null; kind: string | null; job_id: string; proposal_token: string | null; price_cents: number | null; status: string; accepted_notified_at: string | null; paid_notified_at: string | null; address: string | null }[]) {
-    const { data: proposal } = await db.from("job_proposals").select("status, paid_at, total_cost").eq("job_id", lead.job_id).maybeSingle();
-    const p = proposal as { status: string; paid_at: string | null; total_cost: number | null } | null;
+  for (const lead of (data ?? []) as {
+    id: string;
+    name: string | null;
+    kind: string | null;
+    job_id: string;
+    proposal_token: string | null;
+    price_cents: number | null;
+    status: string;
+    accepted_notified_at: string | null;
+    paid_notified_at: string | null;
+    address: string | null;
+  }[]) {
+    const { data: proposal } = await db
+      .from("job_proposals")
+      .select("status, paid_at, total_cost")
+      .eq("job_id", lead.job_id)
+      .maybeSingle();
+    const p = proposal as {
+      status: string;
+      paid_at: string | null;
+      total_cost: number | null;
+    } | null;
     if (!p) continue;
-    const { data: paidInvoice } = await db.from("invoices").select("id, amount_paid, total").eq("job_id", lead.job_id).eq("status", "paid").limit(1);
+    const { data: paidInvoice } = await db
+      .from("invoices")
+      .select("id, amount_paid, total")
+      .eq("job_id", lead.job_id)
+      .eq("status", "paid")
+      .limit(1);
     const paid = Boolean(p.paid_at) || Boolean(paidInvoice?.length);
-    const amount = p.total_cost != null ? money(Math.round(Number(p.total_cost) * 100)) : lead.price_cents != null ? money(lead.price_cents) : "";
+    const amount =
+      p.total_cost != null
+        ? money(Math.round(Number(p.total_cost) * 100))
+        : lead.price_cents != null
+          ? money(lead.price_cents)
+          : "";
     const who = lead.name ?? "An ad lead";
     if ((p.status === "accepted" || paid) && !lead.accepted_notified_at) {
-      await db.from("ad_leads").update({ status: "accepted", accepted_notified_at: new Date().toISOString() }).eq("id", lead.id);
-      await alertTeam(`ACCEPTED: ${who} accepted their ${amount} proposal${lead.address ? ` (${lead.address})` : ""}. ${paid ? "Already paid." : "Waiting on payment."}\n\n${appBase()}/jobs/${lead.job_id}`);
+      await db
+        .from("ad_leads")
+        .update({
+          status: "accepted",
+          accepted_notified_at: new Date().toISOString(),
+        })
+        .eq("id", lead.id);
+      await alertTeam(
+        `ACCEPTED: ${who} accepted their ${amount} proposal${lead.address ? ` (${lead.address})` : ""}. ${paid ? "Already paid." : "Waiting on payment."}\n\n${appBase()}/jobs/${lead.job_id}`,
+      );
     }
     if (paid && !lead.paid_notified_at) {
-      await db.from("ad_leads").update({ status: "paid", paid_notified_at: new Date().toISOString() }).eq("id", lead.id);
-      await alertTeam(`PAID: ${who} paid ${amount}. ${lead.kind === "junk" ? "Junk removal: put them on the schedule." : lead.kind === "lights" ? "Order their lights and put them on the schedule." : "Put them on the schedule."}\n\n${appBase()}/jobs/${lead.job_id}`);
+      await db
+        .from("ad_leads")
+        .update({ status: "paid", paid_notified_at: new Date().toISOString() })
+        .eq("id", lead.id);
+      await alertTeam(
+        `PAID: ${who} paid ${amount}. ${lead.kind === "junk" ? "Junk removal: put them on the schedule." : lead.kind === "lights" ? "Order their lights and put them on the schedule." : "Put them on the schedule."}\n\n${appBase()}/jobs/${lead.job_id}`,
+      );
     }
     if (p.status === "declined" && lead.status === "proposal_sent") {
-      await db.from("ad_leads").update({ status: "not_interested", updated_at: new Date().toISOString() }).eq("id", lead.id);
-      await alertTeam(`DECLINED on the proposal page: ${who} (${amount}). ${appBase()}/jobs/${lead.job_id}`);
+      await db
+        .from("ad_leads")
+        .update({
+          status: "not_interested",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", lead.id);
+      await alertTeam(
+        `DECLINED on the proposal page: ${who} (${amount}). ${appBase()}/jobs/${lead.job_id}`,
+      );
     }
   }
 }
@@ -1047,15 +1747,21 @@ async function announceOutcomes(db: Db): Promise<void> {
 /* ----------------------------------------------- reading Meta directly */
 
 /** One lead by the id Meta's webhook sent. */
-export async function handleMetaLeadId(leadId: string, pageId: string | null, formId?: string | null): Promise<AdLeadResult> {
+export async function handleMetaLeadId(
+  leadId: string,
+  pageId: string | null,
+  formId?: string | null,
+): Promise<AdLeadResult> {
   const pages = await leadPages(JS_ORG_ID);
   const page = pages.find((p) => p.pageId === pageId) ?? pages[0];
-  if (!page) return { ok: false, error: "No Facebook page connected in the app." };
+  if (!page)
+    return { ok: false, error: "No Facebook page connected in the app." };
   const raw = await getLead(leadId, page.token);
   let formName: string | null = null;
   if (formId ?? raw.form_id) {
     const forms = await listLeadForms(page.pageId, page.token).catch(() => []);
-    formName = forms.find((f) => f.id === (formId ?? raw.form_id))?.name ?? null;
+    formName =
+      forms.find((f) => f.id === (formId ?? raw.form_id))?.name ?? null;
   }
   return handleAdLead(leadFromMeta(raw, formName));
 }
@@ -1068,33 +1774,62 @@ const FIRST_LOOK_MS = 2 * 3600_000;
  * forms, any answer newer than the last check. Doubles are dropped on the
  * claim in handleAdLead.
  */
-export async function sweepMetaLeads(): Promise<{ checked: number; found: number }> {
+export async function sweepMetaLeads(): Promise<{
+  checked: number;
+  found: number;
+}> {
   const db = createAdminClient() as unknown as Db;
   const pages = await leadPages(JS_ORG_ID);
   let checked = 0;
   let found = 0;
   for (const page of pages) {
-    const forms = await listLeadForms(page.pageId, page.token).catch((error) => {
-      log.warn("ad-lead.forms-failed", { error: error instanceof Error ? error.message : String(error) });
-      return [];
-    });
-    for (const form of forms.filter((f) => !f.status || /active/i.test(f.status))) {
-      const { data: state } = await db.from("ad_lead_sweep").select("checked_through").eq("organization_id", JS_ORG_ID).eq("form_id", form.id).maybeSingle();
-      const through = (state as { checked_through: string } | null)?.checked_through;
+    const forms = await listLeadForms(page.pageId, page.token).catch(
+      (error) => {
+        log.warn("ad-lead.forms-failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return [];
+      },
+    );
+    for (const form of forms.filter(
+      (f) => !f.status || /active/i.test(f.status),
+    )) {
+      const { data: state } = await db
+        .from("ad_lead_sweep")
+        .select("checked_through")
+        .eq("organization_id", JS_ORG_ID)
+        .eq("form_id", form.id)
+        .maybeSingle();
+      const through = (state as { checked_through: string } | null)
+        ?.checked_through;
       // A minute of overlap: a lead saved as the last check ran isn't missed.
-      const since = through ? new Date(new Date(through).getTime() - 60_000) : new Date(Date.now() - FIRST_LOOK_MS);
+      const since = through
+        ? new Date(new Date(through).getTime() - 60_000)
+        : new Date(Date.now() - FIRST_LOOK_MS);
       const startedAt = new Date();
-      const leads = await listFormLeads(form.id, page.token, since).catch((error) => {
-        log.warn("ad-lead.leads-failed", { form: form.id, error: error instanceof Error ? error.message : String(error) });
-        return null;
-      });
+      const leads = await listFormLeads(form.id, page.token, since).catch(
+        (error) => {
+          log.warn("ad-lead.leads-failed", {
+            form: form.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return null;
+        },
+      );
       checked += 1;
       if (!leads) continue;
       for (const raw of leads) {
         const r = await handleAdLead(leadFromMeta(raw, form.name ?? null));
         if (!r.skipped) found += 1;
       }
-      await db.from("ad_lead_sweep").upsert({ organization_id: JS_ORG_ID, form_id: form.id, checked_through: startedAt.toISOString(), updated_at: new Date().toISOString() });
+      await db
+        .from("ad_lead_sweep")
+        .upsert({
+          organization_id: JS_ORG_ID,
+          form_id: form.id,
+          checked_through: startedAt.toISOString(),
+          updated_at: new Date().toISOString(),
+        });
     }
   }
   return { checked, found };
@@ -1103,14 +1838,27 @@ export async function sweepMetaLeads(): Promise<{ checked: number; found: number
 /** Everything the every-minute sweep does for ad leads. Never throws. */
 export async function adLeadSweep(): Promise<void> {
   const db = createAdminClient() as unknown as Db;
-  await sweepMetaLeads().catch((error) => log.warn("ad-lead.meta-sweep-failed", { error: error instanceof Error ? error.message : String(error) }));
-  await announceOutcomes(db).catch((error) => log.warn("ad-lead.outcomes-failed", { error: error instanceof Error ? error.message : String(error) }));
+  await sweepMetaLeads().catch((error) =>
+    log.warn("ad-lead.meta-sweep-failed", {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
+  await announceOutcomes(db).catch((error) =>
+    log.warn("ad-lead.outcomes-failed", {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
 }
 
 /** Is this HighLevel contact an ad lead the autopilot already has? */
 export async function isAdLeadContact(contactId: string): Promise<boolean> {
   const db = createAdminClient() as unknown as Db;
-  const { data } = await db.from("ad_leads").select("id").eq("organization_id", JS_ORG_ID).eq("ghl_contact_id", contactId).limit(1);
+  const { data } = await db
+    .from("ad_leads")
+    .select("id")
+    .eq("organization_id", JS_ORG_ID)
+    .eq("ghl_contact_id", contactId)
+    .limit(1);
   return Boolean(data?.length);
 }
 
@@ -1118,22 +1866,48 @@ export async function isAdLeadContact(contactId: string): Promise<boolean> {
  * A HighLevel contact made by its Facebook sync (if Jordan's reconnect
  * makes it work): read like a Meta lead and closed the same way.
  */
-export async function handleGhlFacebookContact(contactId: string): Promise<AdLeadResult> {
+export async function handleGhlFacebookContact(
+  contactId: string,
+): Promise<AdLeadResult> {
   const contact = await getContactRaw(contactId);
   if (!contact) return { ok: false, error: "No such contact." };
-  const s = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const s = (v: unknown) =>
+    typeof v === "string" && v.trim() ? v.trim() : null;
   const answers: Record<string, string> = {};
-  for (const f of Array.isArray(contact.customFields) ? (contact.customFields as Record<string, unknown>[]) : []) {
+  for (const f of Array.isArray(contact.customFields)
+    ? (contact.customFields as Record<string, unknown>[])
+    : []) {
     const value = f.value ?? f.fieldValue;
-    if (value == null || value === "" || (Array.isArray(value) && value.length === 0)) continue;
-    answers[String(f.id)] = Array.isArray(value) ? value.join(", ") : String(value);
+    if (
+      value == null ||
+      value === "" ||
+      (Array.isArray(value) && value.length === 0)
+    )
+      continue;
+    answers[String(f.id)] = Array.isArray(value)
+      ? value.join(", ")
+      : String(value);
   }
-  const address = [s(contact.address1), s(contact.city), s(contact.state) ?? "MD", s(contact.postalCode)].filter(Boolean).join(", ");
-  const name = s(contact.contactName) ?? ([s(contact.firstName), s(contact.lastName)].filter(Boolean).join(" ") || null);
+  const address = [
+    s(contact.address1),
+    s(contact.city),
+    s(contact.state) ?? "MD",
+    s(contact.postalCode),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const name =
+    s(contact.contactName) ??
+    ([s(contact.firstName), s(contact.lastName)].filter(Boolean).join(" ") ||
+      null);
   return handleAdLead({
     source: "ghl",
     externalId: `ghl:${contactId}`,
-    formName: s((contact.attributionSource as Record<string, unknown> | undefined)?.formName) ?? s(contact.source),
+    formName:
+      s(
+        (contact.attributionSource as Record<string, unknown> | undefined)
+          ?.formName,
+      ) ?? s(contact.source),
     name,
     firstName: s(contact.firstName),
     phone: s(contact.phone),

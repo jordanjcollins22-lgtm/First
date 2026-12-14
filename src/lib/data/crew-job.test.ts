@@ -6,7 +6,17 @@ import { readPhotoTaps, tapsFor } from "./crew-job";
 
 describe("photo taps", () => {
   const zones = [
-    { service: { photoMarkers: { "a.jpg": [{ x: 0.6, y: 0.48 }], "b.jpg": [{ x: 0.4, y: 0.5 }, { x: 2, y: 0.5 }] } } },
+    {
+      service: {
+        photoMarkers: {
+          "a.jpg": [{ x: 0.6, y: 0.48 }],
+          "b.jpg": [
+            { x: 0.4, y: 0.5 },
+            { x: 2, y: 0.5 },
+          ],
+        },
+      },
+    },
     { service: null },
     { service: { photoMarkers: { "c.jpg": "junk" } } },
   ];
@@ -19,7 +29,9 @@ describe("photo taps", () => {
   });
 
   it("gives a zone the taps for its own photos", () => {
-    expect(tapsFor(["a.jpg", "z.jpg"], readPhotoTaps(zones))).toEqual({ "a.jpg": [{ x: 0.6, y: 0.48 }] });
+    expect(tapsFor(["a.jpg", "z.jpg"], readPhotoTaps(zones))).toEqual({
+      "a.jpg": [{ x: 0.6, y: 0.48 }],
+    });
   });
 
   it("copes with no site plan", () => {
@@ -32,14 +44,26 @@ describe("areaMaterials", () => {
     const { areaMaterials } = await import("./crew-job");
     const zones = [
       { priceCents: 22500, serviceLabel: "Salting (prepaid)" },
-      { priceCents: 20000, serviceLabel: "Leaf cleanup", lines: [{ materialCents: 500 }] },
+      {
+        priceCents: 20000,
+        serviceLabel: "Leaf cleanup",
+        lines: [{ materialCents: 500 }],
+      },
     ];
-    expect(areaMaterials(zones, { salting: [{ materialCents: 300, treatments: 3 }] })).toEqual([900, 500]);
+    expect(
+      areaMaterials(zones, {
+        salting: [{ materialCents: 300, treatments: 3 }],
+      }),
+    ).toEqual([900, 500]);
   });
 
   it("shares estimate materials by price when no area carries its own", async () => {
     const { areaMaterials } = await import("./crew-job");
-    expect(areaMaterials([{ priceCents: 30000 }, { priceCents: 10000 }], { costs: { materialsCents: 4000 } })).toEqual([3000, 1000]);
+    expect(
+      areaMaterials([{ priceCents: 30000 }, { priceCents: 10000 }], {
+        costs: { materialsCents: 4000 },
+      }),
+    ).toEqual([3000, 1000]);
     expect(areaMaterials([{ priceCents: 30000 }], null)).toEqual([0]);
   });
 });
