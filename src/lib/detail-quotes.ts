@@ -405,7 +405,7 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   laborRateCents: 2000,
   suppliesPerVehicleCents: 0,
   products: [],
-  materialMarkupPct: 20,
+  materialMarkupPct: 50,
   travelCents: 1500,
   addOns: DEFAULT_ADD_ONS,
   cancellation: DEFAULT_CANCELLATION,
