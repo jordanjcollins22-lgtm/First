@@ -66,8 +66,9 @@ export function newDemoSlug(): string {
 
 type Stored = Omit<
   DetailQuote,
-  "exterior" | "interior" | "feeBps" | "cancellation"
->;
+  "exterior" | "interior" | "feeBps" | "cancellation" | "booking" | "picks" | "bookedFor"
+> &
+  Partial<Pick<DetailQuote, "picks" | "bookedFor">>;
 
 function seed(): Stored[] {
   return [
@@ -140,6 +141,9 @@ function full(s: Stored, settings: DetailSettings): DetailQuote {
     interior: DEFAULT_INTERIOR,
     feeBps: DEMO_FEE_BPS,
     cancellation: settings.cancellation,
+    booking: settings.booking,
+    picks: s.picks ?? [],
+    bookedFor: s.bookedFor ?? null,
   };
 }
 

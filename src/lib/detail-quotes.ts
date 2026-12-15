@@ -148,6 +148,12 @@ export interface DetailQuote {
   amountPaidCents: number | null;
   paidAt: string | null;
   createdAt: string;
+  /** The day and start time the client picked after paying ("YYYY-MM-DD HH:MM", Eastern), or null. */
+  bookedFor: string | null;
+  /** The add-ons the client ticked, "<vehicle key>:<add-on key>". */
+  picks: string[];
+  /** When the partner works, from Settings, for the client's time picker. */
+  booking: BookingSettings;
 }
 
 /** A discount Apex offers, set in Settings. */
@@ -433,6 +439,135 @@ export function vehicleSummary(vehicles: DetailVehicle[]): string {
   return vehicles.map((v) => v.name || v.type).join(" + ") || "No vehicles yet";
 }
 
+// ---------------------------------------------------------------- booking
+
+/**
+ * Jordan 2026-12-15: once a client pays, the page asks them to pick a day and
+ * start time, and the job lands on Apex's schedule. One job per start time.
+ * Times are Eastern (Apex works in Maryland). Slots are "YYYY-MM-DD HH:MM".
+ */
+export interface BookingSettings {
+  /** Days of the week they work, 0 = Sunday. */
+  days: number[];
+  /** Start times, "HH:MM" 24-hour. */
+  times: string[];
+  /** How far ahead a client can book, in days. */
+  daysAhead: number;
+  /** Who gets an email the moment a client books. */
+  notifyEmail: string;
+}
+
+export const DEFAULT_BOOKING: BookingSettings = {
+  days: [1, 2, 3, 4, 5, 6],
+  times: ["08:00", "13:00"],
+  daysAhead: 21,
+  notifyEmail: "jace@apexshinemobile.com",
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SLOT_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isSlot(v: unknown): v is string {
+  return typeof v === "string" && SLOT_RE.test(v);
+}
+
+export function mergeBooking(raw: unknown): BookingSettings {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<BookingSettings>;
+  const days = Array.isArray(r.days)
+    ? [...new Set(r.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+    : DEFAULT_BOOKING.days;
+  const times = Array.isArray(r.times)
+    ? [...new Set(r.times.filter((t) => typeof t === "string" && TIME_RE.test(t)))]
+        .sort()
+        .slice(0, 12)
+    : DEFAULT_BOOKING.times;
+  const ahead = Number(r.daysAhead);
+  return {
+    days,
+    times,
+    daysAhead: Number.isFinite(ahead) && ahead >= 1 ? Math.min(90, Math.round(ahead)) : DEFAULT_BOOKING.daysAhead,
+    notifyEmail:
+      typeof r.notifyEmail === "string" && EMAIL_RE.test(r.notifyEmail.trim())
+        ? r.notifyEmail.trim().slice(0, 200)
+        : DEFAULT_BOOKING.notifyEmail,
+  };
+}
+
+/** "13:00" -> "1:00 PM". */
+export function timeLabel(t: string): string {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function utcNoon(date: string): Date {
+  return new Date(`${date}T12:00:00Z`);
+}
+
+/** "2026-12-19" -> "Sat, Dec 19". */
+export function dayLabel(date: string): string {
+  const d = utcNoon(date);
+  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/** "2026-12-19 08:00" -> "Sat, Dec 19 at 8:00 AM". */
+export function slotLabel(slot: string): string {
+  const [date, time] = slot.split(" ");
+  return `${dayLabel(date)} at ${timeLabel(time)}`;
+}
+
+/** Today's date in Maryland, "YYYY-MM-DD". */
+export function easternToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** The date `n` days after `date`. */
+export function addDays(date: string, n: number): string {
+  const d = utcNoon(date);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export function weekday(date: string): number {
+  return utcNoon(date).getUTCDay();
+}
+
+export interface OpenDay {
+  date: string;
+  label: string;
+  times: string[];
+}
+
+/** Working days from tomorrow on, each with the start times nobody has booked yet. */
+export function openDays(
+  booking: BookingSettings,
+  taken: string[],
+  now = new Date(),
+): OpenDay[] {
+  const takenSet = new Set(taken);
+  const today = easternToday(now);
+  const out: OpenDay[] = [];
+  for (let i = 1; i <= booking.daysAhead; i++) {
+    const date = addDays(today, i);
+    if (!booking.days.includes(weekday(date))) continue;
+    const times = booking.times.filter((t) => !takenSet.has(`${date} ${t}`));
+    if (times.length) out.push({ date, label: dayLabel(date), times });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- settings
 
 /**
@@ -493,6 +628,8 @@ export interface DetailSettings {
   /** Discounts Apex can put on a quote (one per quote). */
   discounts: DetailDiscount[];
   cancellation: CancellationPolicy;
+  /** Which days and start times clients can book after paying. */
+  booking: BookingSettings;
 }
 
 export const DEFAULT_SETTINGS: DetailSettings = {
@@ -517,6 +654,7 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   addOns: DEFAULT_ADD_ONS,
   discounts: [],
   cancellation: DEFAULT_CANCELLATION,
+  booking: DEFAULT_BOOKING,
 };
 
 /** Saved settings over the defaults, so a missing field never breaks a quote. */
@@ -610,6 +748,7 @@ export function mergeSettings(raw: unknown): DetailSettings {
         num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct),
       ),
     },
+    booking: mergeBooking(r.booking),
   });
 }
 
@@ -752,3 +891,4 @@ export function applyDiscount(
     maxOffCents,
   };
 }
+

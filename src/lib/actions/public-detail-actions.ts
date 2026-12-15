@@ -6,6 +6,7 @@ import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
+import { sendOutbound } from "@/lib/email/outbound";
 import {
   DEMO_PARTNER_ID,
   demoCreate,
@@ -20,6 +21,8 @@ import {
   passwordMatches,
   partnerQuote,
   detailQuoteBySlug,
+  partnerIdForSlug,
+  takenSlots,
   PARTNER_COOKIE,
 } from "@/lib/data/detail-quotes-data";
 import { cookies } from "next/headers";
@@ -27,7 +30,11 @@ import { DEMO_KEY } from "@/lib/data/detail-demo";
 import {
   addOnPnl,
   completionTime,
+  isSlot,
+  mergeBooking,
   mergeSettings,
+  openDays,
+  slotLabel,
   pricePicks,
   quotePrice,
   settingsProblems,
@@ -41,6 +48,7 @@ import {
   withCosts,
   type DetailExpense,
   type DetailPick,
+  type DetailQuote,
   type DetailSettings,
   type DetailVehicle,
 } from "@/lib/detail-quotes";
@@ -347,6 +355,7 @@ export async function saveDetailSettings(
         }))
         .filter((x) => x.label && x.amount > 0),
       cancellation: raw.cancellation,
+      booking: mergeBooking(raw.booking),
     });
     const problems = settingsProblems(s, partner.feeBps);
     if (problems.length) return { ok: false, message: problems[0] };
@@ -474,6 +483,117 @@ export async function startDetailCheckout(input: {
   } catch (err) {
     return fail(err);
   }
+}
+
+/**
+ * The client picks their day and start time after paying. Only a paid quote
+ * with no time yet, and only a time that's still open on Apex's schedule.
+ */
+export async function bookDetailSlot(input: {
+  slug: string;
+  slot: string;
+}): Promise<{ ok: true; label: string } | Failed> {
+  try {
+    if (isDemoSlug(input.slug))
+      return { ok: false, message: "Demo link: nothing is booked." };
+    const quote = await detailQuoteBySlug(input.slug, false);
+    if (!quote) return { ok: false, message: "This quote wasn't found." };
+    if (quote.status !== "paid")
+      return { ok: false, message: "Please pay first, then pick your time." };
+    if (quote.bookedFor)
+      return {
+        ok: false,
+        message: `You're already booked for ${slotLabel(quote.bookedFor)}. Text us to change it.`,
+      };
+    if (!isSlot(input.slot))
+      return { ok: false, message: "Pick a day and time." };
+    const partnerId = await partnerIdForSlug(quote.slug);
+    if (!partnerId) return { ok: false, message: "This quote wasn't found." };
+    const open = openDays(quote.booking, await takenSlots(partnerId));
+    const [date, time] = input.slot.split(" ");
+    if (!open.some((d) => d.date === date && d.times.includes(time)))
+      return {
+        ok: false,
+        message: "That time was just taken. Please pick another.",
+      };
+    const label = slotLabel(input.slot);
+    const { data, error } = await createAdminClient()
+      .from("detail_quotes")
+      .update({
+        booked_for: input.slot,
+        service_date: label,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", quote.id)
+      .is("booked_for", null)
+      .select("id");
+    if (error) {
+      // The unique index: someone else got this time a moment ago.
+      if (error.code === "23505")
+        return {
+          ok: false,
+          message: "That time was just taken. Please pick another.",
+        };
+      throw error;
+    }
+    if (!data?.length)
+      return { ok: false, message: "You're already booked. Text us to change it." };
+    // Tell Apex right away. A failed email never undoes the booking.
+    await emailNewBooking(quote, label).catch((err) =>
+      console.error("couldn't email Apex about a booking:", err),
+    );
+    return { ok: true, label };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The booking email to Apex: when, who, where, and what to do on each car. */
+async function emailNewBooking(quote: DetailQuote, label: string) {
+  const to = quote.booking.notifyEmail;
+  if (!to) return;
+  const admin = createAdminClient();
+  // Apex has no organization of its own: send from JS's verified domain.
+  const { data: domain } = await admin
+    .from("email_domains")
+    .select("organization_id")
+    .eq("stream", "transactional")
+    .eq("status", "verified")
+    .limit(1)
+    .maybeSingle();
+  if (!domain) {
+    console.error("no verified email domain for the Apex booking email");
+    return;
+  }
+  const picks = pricePicks(quote, quote.picks);
+  const cars = quote.vehicles.map((v) => {
+    const extra = picks
+      .filter((p) => p.vehicle.key === v.key)
+      .map((p) => p.addOn.label);
+    return `- ${v.name || v.type}: ${quote.serviceTitle}${extra.length ? ` + ${extra.join(", ")}` : ""}`;
+  });
+  const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
+  const text = [
+    `${quote.clientName || "A client"} just booked their detail.`,
+    "",
+    `When: ${label}`,
+    `Where: ${quote.address || "(no address on the quote)"}`,
+    `Paid: ${shortMoney(quote.amountPaidCents ?? 0)}`,
+    "",
+    "What to do:",
+    ...cars,
+    ...(quote.request ? ["", `They asked for: ${quote.request}`] : []),
+    "",
+    `Your schedule: ${base}/detail/partner`,
+  ].join("\n");
+  const res = await sendOutbound({
+    organizationId: domain.organization_id,
+    to,
+    subject: `New booking: ${quote.clientName || "client"}, ${label}`,
+    text,
+    fromName: "Apex Shine bookings",
+  });
+  if (!res.ok) console.error("Apex booking email failed:", res.message);
 }
 
 const DEMO_PASSWORD_HASH =

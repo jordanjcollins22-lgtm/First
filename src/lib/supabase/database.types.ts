@@ -3157,6 +3157,8 @@ export interface Database {
           checkout_session_id: string | null;
           approved_at: string | null;
           paid_at: string | null;
+          /** "YYYY-MM-DD HH:MM" Eastern, picked by the client after paying. */
+          booked_for: string | null;
           created_at: string;
           updated_at: string;
         };
