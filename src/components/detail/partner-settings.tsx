@@ -13,7 +13,9 @@ import {
   servicePnl,
   settingsProblems,
   shortMoney,
+  timeLabel,
   VEHICLE_TYPES,
+  WEEKDAYS,
   withCosts,
   type DetailSettings,
   type VehicleType,
@@ -174,6 +176,14 @@ export function PartnerSettings({
     String(settings.cancellation.lateHours),
   );
   const [latePct, setLatePct] = useState(String(settings.cancellation.latePct));
+  const [workDays, setWorkDays] = useState<number[]>(settings.booking.days);
+  const [startTimes, setStartTimes] = useState<string[]>(
+    settings.booking.times,
+  );
+  const [newTime, setNewTime] = useState("");
+  const [daysAhead, setDaysAhead] = useState(
+    String(settings.booking.daysAhead),
+  );
 
   const current: DetailSettings = withCosts({
     serviceTitle,
@@ -238,6 +248,11 @@ export function PartnerSettings({
       sameDayPct: Math.min(100, Math.max(0, Number(sameDayPct) || 0)),
       lateHours: Math.min(168, Math.max(0, Number(lateHours) || 0)),
       latePct: Math.min(100, Math.max(0, Number(latePct) || 0)),
+    },
+    booking: {
+      days: [...workDays].sort(),
+      times: [...startTimes].sort(),
+      daysAhead: Math.min(90, Math.max(1, Math.round(Number(daysAhead) || 21))),
     },
   });
   const named = current.products;
@@ -834,6 +849,108 @@ export function PartnerSettings({
               >
                 + Discount
               </button>
+            </Panel>
+          </div>
+
+          {/* Booking */}
+          <div className="mt-5">
+            <GoldTab>Booking schedule</GoldTab>
+            <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">
+                After a client pays, their page asks them to pick one of these
+                days and start times. One job per start time. Booked jobs show
+                on your Schedule.
+              </p>
+              <div>
+                <Label>Days you work</Label>
+                <div className="mt-1 grid grid-cols-7 gap-1">
+                  {WEEKDAYS.map((w, d) => {
+                    const on = workDays.includes(d);
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() =>
+                          setWorkDays(
+                            on
+                              ? workDays.filter((x) => x !== d)
+                              : [...workDays, d],
+                          )
+                        }
+                        className="rounded-lg border py-2 text-xs font-bold"
+                        style={
+                          on
+                            ? { background: GOLD, color: "#000", borderColor: GOLD_TEXT }
+                            : { borderColor: "rgba(255,255,255,0.25)" }
+                        }
+                      >
+                        {w}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <Label>Start times</Label>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {[...startTimes].sort().map((t) => (
+                    <span
+                      key={t}
+                      className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-bold"
+                      style={{ borderColor: GOLD_TEXT }}
+                    >
+                      {timeLabel(t)}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${timeLabel(t)}`}
+                        onClick={() =>
+                          setStartTimes(startTimes.filter((x) => x !== t))
+                        }
+                        className="text-white/50"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    type="time"
+                    className={input}
+                    style={inputStyle}
+                    value={newTime}
+                    onChange={(e) => setNewTime(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (/^\d{2}:\d{2}$/.test(newTime) && !startTimes.includes(newTime))
+                        setStartTimes([...startTimes, newTime]);
+                      setNewTime("");
+                    }}
+                    className="shrink-0 rounded-lg px-4 text-sm font-bold text-black"
+                    style={{ background: GOLD }}
+                  >
+                    + Add time
+                  </button>
+                </div>
+              </div>
+              <label className="block">
+                <Label>Clients can book up to (days ahead)</Label>
+                <input
+                  inputMode="numeric"
+                  className={input}
+                  style={inputStyle}
+                  value={daysAhead}
+                  onChange={(e) => setDaysAhead(e.target.value)}
+                />
+              </label>
+              {(workDays.length === 0 || startTimes.length === 0) && (
+                <p className="text-xs text-amber-400">
+                  With no days or no times, clients get &quot;we&apos;ll text
+                  you to set your day&quot; instead of a time picker.
+                </p>
+              )}
             </Panel>
           </div>
 

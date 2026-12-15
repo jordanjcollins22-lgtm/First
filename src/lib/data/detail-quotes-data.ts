@@ -12,8 +12,8 @@ import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import {
   commission,
-  DEFAULT_CANCELLATION,
-  type CancellationPolicy,
+  DEFAULT_SETTINGS,
+  isSlot,
   mergeSettings,
   type DetailSettings,
   type DetailAddOn,
@@ -43,7 +43,7 @@ function toQuote(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   row: any,
   feeBps: number,
-  cancellation: CancellationPolicy = DEFAULT_CANCELLATION,
+  settings: Pick<DetailSettings, "cancellation" | "booking"> = DEFAULT_SETTINGS,
 ): DetailQuote {
   return {
     id: row.id,
@@ -70,10 +70,13 @@ function toQuote(
     expenses: arr<DetailExpense>(row.expenses),
     notes: arr<string>(row.notes),
     feeBps,
-    cancellation,
+    cancellation: settings.cancellation,
     amountPaidCents: row.amount_paid_cents ?? null,
     paidAt: row.paid_at ?? null,
     createdAt: row.created_at,
+    bookedFor: isSlot(row.booked_for) ? row.booked_for : null,
+    picks: arr<string>(row.picks).filter((p) => typeof p === "string"),
+    booking: settings.booking,
   };
 }
 
@@ -149,7 +152,7 @@ export async function partnerQuotes(
     .order("created_at", { ascending: false })
     .limit(200);
   return (data ?? []).map((r) =>
-    toQuote(r, partner.feeBps, partner.settings.cancellation),
+    toQuote(r, partner.feeBps, partner.settings),
   );
 }
 
@@ -167,7 +170,7 @@ export async function partnerQuote(
     .eq("partner_id", partner.id)
     .maybeSingle();
   return data
-    ? toQuote(data, partner.feeBps, partner.settings.cancellation)
+    ? toQuote(data, partner.feeBps, partner.settings)
     : null;
 }
 
@@ -198,12 +201,43 @@ export async function detailQuoteBySlug(
     return toQuote(
       data,
       partner?.fee_bps ?? 500,
-      mergeSettings(partner?.settings).cancellation,
+      mergeSettings(partner?.settings),
     );
   } catch (err) {
     console.error("couldn't read a detail quote:", err);
     return null;
   }
+}
+
+/** Start times already booked by this partner's other clients. */
+export async function takenSlots(
+  partnerId: string,
+  exceptQuoteId?: string,
+): Promise<string[]> {
+  try {
+    const { data } = await createAdminClient()
+      .from("detail_quotes")
+      .select("id, booked_for")
+      .eq("partner_id", partnerId)
+      .not("booked_for", "is", null);
+    return (data ?? [])
+      .filter((r) => r.id !== exceptQuoteId && isSlot(r.booked_for))
+      .map((r) => r.booked_for as string);
+  } catch (err) {
+    console.error("couldn't read booked detail times:", err);
+    return [];
+  }
+}
+
+/** The partner a quote belongs to (client pages need it to find open times). */
+export async function partnerIdForSlug(slug: string): Promise<string | null> {
+  if (!/^[0-9a-f]{8,32}$/i.test(slug)) return null;
+  const { data } = await createAdminClient()
+    .from("detail_quotes")
+    .select("partner_id")
+    .eq("slug", slug)
+    .maybeSingle();
+  return data?.partner_id ?? null;
 }
 
 /**
