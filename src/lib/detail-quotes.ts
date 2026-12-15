@@ -453,13 +453,18 @@ export interface BookingSettings {
   times: string[];
   /** How far ahead a client can book, in days. */
   daysAhead: number;
+  /** Who gets an email the moment a client books. */
+  notifyEmail: string;
 }
 
 export const DEFAULT_BOOKING: BookingSettings = {
   days: [1, 2, 3, 4, 5, 6],
   times: ["08:00", "13:00"],
   daysAhead: 21,
+  notifyEmail: "jace@apexshinemobile.com",
 };
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
@@ -489,6 +494,10 @@ export function mergeBooking(raw: unknown): BookingSettings {
     days,
     times,
     daysAhead: Number.isFinite(ahead) && ahead >= 1 ? Math.min(90, Math.round(ahead)) : DEFAULT_BOOKING.daysAhead,
+    notifyEmail:
+      typeof r.notifyEmail === "string" && EMAIL_RE.test(r.notifyEmail.trim())
+        ? r.notifyEmail.trim().slice(0, 200)
+        : DEFAULT_BOOKING.notifyEmail,
   };
 }
 

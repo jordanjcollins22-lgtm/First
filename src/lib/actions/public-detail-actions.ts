@@ -6,6 +6,7 @@ import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
+import { sendOutbound } from "@/lib/email/outbound";
 import {
   DEMO_PARTNER_ID,
   demoCreate,
@@ -47,6 +48,7 @@ import {
   withCosts,
   type DetailExpense,
   type DetailPick,
+  type DetailQuote,
   type DetailSettings,
   type DetailVehicle,
 } from "@/lib/detail-quotes";
@@ -536,10 +538,62 @@ export async function bookDetailSlot(input: {
     }
     if (!data?.length)
       return { ok: false, message: "You're already booked. Text us to change it." };
+    // Tell Apex right away. A failed email never undoes the booking.
+    await emailNewBooking(quote, label).catch((err) =>
+      console.error("couldn't email Apex about a booking:", err),
+    );
     return { ok: true, label };
   } catch (err) {
     return fail(err);
   }
+}
+
+/** The booking email to Apex: when, who, where, and what to do on each car. */
+async function emailNewBooking(quote: DetailQuote, label: string) {
+  const to = quote.booking.notifyEmail;
+  if (!to) return;
+  const admin = createAdminClient();
+  // Apex has no organization of its own: send from JS's verified domain.
+  const { data: domain } = await admin
+    .from("email_domains")
+    .select("organization_id")
+    .eq("stream", "transactional")
+    .eq("status", "verified")
+    .limit(1)
+    .maybeSingle();
+  if (!domain) {
+    console.error("no verified email domain for the Apex booking email");
+    return;
+  }
+  const picks = pricePicks(quote, quote.picks);
+  const cars = quote.vehicles.map((v) => {
+    const extra = picks
+      .filter((p) => p.vehicle.key === v.key)
+      .map((p) => p.addOn.label);
+    return `- ${v.name || v.type}: ${quote.serviceTitle}${extra.length ? ` + ${extra.join(", ")}` : ""}`;
+  });
+  const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
+  const text = [
+    `${quote.clientName || "A client"} just booked their detail.`,
+    "",
+    `When: ${label}`,
+    `Where: ${quote.address || "(no address on the quote)"}`,
+    `Paid: ${shortMoney(quote.amountPaidCents ?? 0)}`,
+    "",
+    "What to do:",
+    ...cars,
+    ...(quote.request ? ["", `They asked for: ${quote.request}`] : []),
+    "",
+    `Your schedule: ${base}/detail/partner`,
+  ].join("\n");
+  const res = await sendOutbound({
+    organizationId: domain.organization_id,
+    to,
+    subject: `New booking: ${quote.clientName || "client"}, ${label}`,
+    text,
+    fromName: "Apex Shine bookings",
+  });
+  if (!res.ok) console.error("Apex booking email failed:", res.message);
 }
 
 const DEMO_PASSWORD_HASH =

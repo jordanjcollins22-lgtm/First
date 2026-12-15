@@ -181,6 +181,7 @@ export function PartnerSettings({
     settings.booking.times,
   );
   const [newTime, setNewTime] = useState("");
+  const [notifyEmail, setNotifyEmail] = useState(settings.booking.notifyEmail);
   const [daysAhead, setDaysAhead] = useState(
     String(settings.booking.daysAhead),
   );
@@ -253,6 +254,7 @@ export function PartnerSettings({
       days: [...workDays].sort(),
       times: [...startTimes].sort(),
       daysAhead: Math.min(90, Math.max(1, Math.round(Number(daysAhead) || 21))),
+      notifyEmail: notifyEmail.trim(),
     },
   });
   const named = current.products;
@@ -943,6 +945,16 @@ export function PartnerSettings({
                   style={inputStyle}
                   value={daysAhead}
                   onChange={(e) => setDaysAhead(e.target.value)}
+                />
+              </label>
+              <label className="block">
+                <Label>Email me when a client books</Label>
+                <input
+                  type="email"
+                  className={input}
+                  style={inputStyle}
+                  value={notifyEmail}
+                  onChange={(e) => setNotifyEmail(e.target.value)}
                 />
               </label>
               {(workDays.length === 0 || startTimes.length === 0) && (

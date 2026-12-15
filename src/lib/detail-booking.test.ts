@@ -14,7 +14,7 @@ describe("Apex booking", () => {
 
   it("offers working days from tomorrow, minus taken times", () => {
     const days = openDays(
-      { days: [1, 2, 3, 4, 5, 6], times: ["08:00", "13:00"], daysAhead: 7 },
+      { ...DEFAULT_BOOKING, days: [1, 2, 3, 4, 5, 6], times: ["08:00", "13:00"], daysAhead: 7 },
       ["2026-12-16 08:00", "2026-12-17 08:00", "2026-12-17 13:00"],
       now,
     );
@@ -39,6 +39,6 @@ describe("Apex booking", () => {
     expect(mergeSettings({}).booking).toEqual(DEFAULT_BOOKING);
     expect(
       mergeBooking({ days: [7, 2, 2, -1], times: ["25:00", "09:00"], daysAhead: 500 }),
-    ).toEqual({ days: [2], times: ["09:00"], daysAhead: 90 });
+    ).toEqual({ days: [2], times: ["09:00"], daysAhead: 90, notifyEmail: "jace@apexshinemobile.com" });
   });
 });
