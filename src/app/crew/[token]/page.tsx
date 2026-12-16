@@ -7,7 +7,7 @@ import { CrewReportForm } from "@/components/crew/report-form";
 import { LotPicker } from "@/components/intake/lot-picker";
 import { canvasImageUrl } from "@/lib/canvas-image-url";
 import { crewZoneLabel, jobIdFromCrewToken } from "@/lib/crew-link";
-import { loadCrewJob } from "@/lib/data/crew-job";
+import { loadCrewJob, loadCrewLayout } from "@/lib/data/crew-job";
 import { loadCrewReports } from "@/lib/data/crew-reports";
 import { fetchLotFromCounty } from "@/lib/data/lot-map";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -55,9 +55,10 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
   const asked = reports.filter((r) => r.kind === "extra_work");
   const areas = [...new Set(job.zones.map((z, i) => crewZoneLabel(z.zoneName, i + 1)))];
 
-  const hasMap = Boolean(job.siteImagePath && job.siteImageTransform);
+  const layout = await loadCrewLayout(job.jobId);
+  const hasMap = !layout && Boolean(job.siteImagePath && job.siteImageTransform);
   const lot =
-    !hasMap && job.lat != null && job.lng != null ? await fetchLotFromCounty(job.lat, job.lng, job.address).catch(() => null) : null;
+    !layout && !hasMap && job.lat != null && job.lng != null ? await fetchLotFromCounty(job.lat, job.lng, job.address).catch(() => null) : null;
   const drawn = job.zones.filter((z) => z.points.length >= 2);
   const frame =
     hasMap && drawn.length
@@ -129,6 +130,17 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
           </h2>
           <p className="text-base font-medium leading-relaxed">{job.leftToDo}</p>
           <p className="text-xs text-muted-foreground">The full scope is below for reference.</p>
+        </section>
+      )}
+
+      {layout && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Install layout</h2>
+          <a href={canvasImageUrl(layout)} target="_blank" rel="noopener noreferrer" className="block">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={canvasImageUrl(layout)} alt="Where each run goes" className="block h-auto w-full rounded-lg border" />
+          </a>
+          <p className="text-xs text-muted-foreground">Tap the picture to zoom in.</p>
         </section>
       )}
 
