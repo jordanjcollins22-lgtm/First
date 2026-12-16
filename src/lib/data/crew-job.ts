@@ -99,6 +99,26 @@ async function storedPhotos(
   return keep;
 }
 
+/**
+ * The crew's own marked-up picture of a job, when the office has made one:
+ * the house photo with every light run drawn on it, the same picture that is
+ * on the printed job sheet. Kept beside the job's photos as
+ * "<job id>/crew-layout.jpg". A proposal's site map only marks each area with
+ * a dot, which tells a crew where but not what goes where.
+ */
+export async function loadCrewLayout(jobId: string): Promise<string | null> {
+  try {
+    const { data } = await createAdminClient().storage.from("canvas-images").list(jobId, { search: "crew-layout", limit: 10 });
+    const file = (data ?? []).find((f) => /^crew-layout\.(jpg|png|webp)$/.test(f.name));
+    if (!file) return null;
+    // The file is replaced in place when the layout changes: its time keeps phones from showing the old one.
+    const stamp = file.updated_at ? `?v=${Date.parse(file.updated_at) || ""}` : "";
+    return `${jobId}/${file.name}${stamp}`;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
   const admin = createAdminClient();
   const { data: job } = await admin
