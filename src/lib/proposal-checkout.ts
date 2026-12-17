@@ -13,6 +13,7 @@
  */
 
 import { isStripeConfigured } from "@/lib/env";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { getJobCustomerContact } from "@/lib/job-customer";
 import { stripeClient, stripeCustomerFor } from "@/lib/stripe-customer";
@@ -42,6 +43,11 @@ export interface CheckoutRequest {
    * monthly. No card fee line, because it is not a card payment.
    */
   overTime?: boolean;
+  /**
+   * A tip for the crew on a final invoice: its own line, no card fee on it,
+   * and settled into job_tips rather than the job's revenue.
+   */
+  tip?: { id: string; cents: number } | null;
 }
 
 /** The only way to pay over time on a proposal: a lender that pays us in full now. */
@@ -119,6 +125,21 @@ export async function startProposalCheckout(
             },
           ]
         : []),
+      ...(input.tip && input.tip.cents > 0
+        ? [
+            {
+              price_data: {
+                currency: "usd",
+                unit_amount: input.tip.cents,
+                product_data: {
+                  name: "Tip for the crew",
+                  description: "Thank you, this goes to the people who did the work.",
+                },
+              },
+              quantity: 1,
+            },
+          ]
+        : []),
     ],
     // Straight to picking a day. They have paid; asking them to find their
     // way back to a link in an email to book is how a paid job sits unbooked.
@@ -137,9 +158,16 @@ export async function startProposalCheckout(
       ...(input.instalmentId ? { instalment_id: input.instalmentId } : {}),
       ...(input.deposit ? { deposit: "1" } : {}),
       ...(input.overTime ? { over_time: "1" } : {}),
+      // The tip rides in the same total; the webhook takes it back out so
+      // the job is credited with the bill and the crew with the tip.
+      ...(input.tip && input.tip.cents > 0 ? { job_tip_id: input.tip.id, tip_cents: String(input.tip.cents) } : {}),
     },
   });
 
   if (!session.url) return null;
+  if (input.tip && input.tip.cents > 0) {
+    // So settleTip can find it from the tip row as well as from the webhook.
+    await createAdminClient().from("job_tips").update({ checkout_session_id: session.id }).eq("id", input.tip.id);
+  }
   return { url: session.url, sessionId: session.id };
 }
