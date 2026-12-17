@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { describeError, log } from "@/lib/log";
 import { recordCheckoutSession } from "@/lib/actions/stripe-settlement";
 import { settleProposalPayment } from "@/lib/actions/proposal-settlement";
+import { settleDetailQuote } from "@/lib/data/detail-quotes-data";
 import { env, isStripeConfigured } from "@/lib/env";
 import { contactForStripeCustomer } from "@/lib/stripe-customer";
 import { recordStripePayment } from "@/lib/actions/payment-plan-actions";
@@ -68,7 +69,12 @@ export async function POST(request: NextRequest) {
   } else if (event.type === "checkout.session.completed") {
     // Shared with the sync on the money page, so a session Stripe never
     // delivered is recorded by exactly the same code when somebody looks.
-    await recordCheckoutSession(event.data.object as Stripe.Checkout.Session);
+    const session = event.data.object as Stripe.Checkout.Session;
+    // An Apex detailing quote: marks it paid even when the client closed the
+    // page before Stripe sent them back.
+    const detailSlug = session.metadata?.detail_quote;
+    if (detailSlug) await settleDetailQuote(detailSlug, session.id);
+    else await recordCheckoutSession(session);
   } else if (event.type === "payment_intent.succeeded") {
     // A payment taken in place on the proposal's pay page. Bank transfers
     // (ACH) finish days after the client left, so this is where they land.

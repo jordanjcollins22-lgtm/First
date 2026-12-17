@@ -9,5 +9,5 @@ export default async function PartnerHomePage() {
   const partner = await currentPartner();
   if (!partner) redirect("/detail/login");
   const quotes = await partnerQuotes(partner);
-  return <PartnerHome partnerName={partner.name} feeBps={partner.feeBps} quotes={quotes} />;
+  return <PartnerHome partnerName={partner.name} feeBps={partner.feeBps} quotes={quotes} booking={partner.settings.booking} />;
 }

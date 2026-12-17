@@ -46,8 +46,71 @@ export interface DetailAddOn {
   label: string;
   /** What the client pays, per vehicle. */
   cents: number;
-  /** What it costs Apex to do (labor + product), per vehicle. */
+  /** What it costs Apex to do (labor + product), per vehicle. Worked out from minutes + products used. */
   costCents: number;
+  /** Extra technician minutes this add-on takes, per vehicle. */
+  minutes?: number;
+  /** Products it uses, per vehicle. */
+  uses?: ProductUse[];
+}
+
+/** A product Apex buys: what they pay for how much, and how much one detail uses. */
+export interface DetailProduct {
+  id: string;
+  name: string;
+  url: string;
+  /** What they pay for one bottle/pack. */
+  priceCents: number;
+  /** How much is in it, in `unit` (e.g. 128 oz). */
+  size: number;
+  unit: string;
+  /** How much one vehicle's standard detail uses, in `unit`. */
+  perDetail: number;
+}
+
+export interface ProductUse {
+  productId: string;
+  amount: number;
+}
+
+/** What `amount` of a product costs, in cents (fractions kept). */
+export function productUseCents(
+  p: DetailProduct | undefined,
+  amount: number,
+): number {
+  if (!p || !(p.size > 0) || !(amount > 0)) return 0;
+  return (p.priceCents / p.size) * amount;
+}
+
+/** Supplies for one vehicle's standard detail, from the products list. */
+export function suppliesFromProducts(
+  products: DetailProduct[],
+  markupPct = 0,
+): number {
+  return Math.round(
+    products.reduce((sum, p) => sum + productUseCents(p, p.perDetail), 0) *
+      (1 + markupPct / 100),
+  );
+}
+
+/** An add-on's cost per vehicle: its extra minutes at the tech rate plus the products it uses. */
+export function addOnCostFrom(
+  a: Pick<DetailAddOn, "minutes" | "uses">,
+  products: DetailProduct[],
+  laborRateCents: number,
+  markupPct = 0,
+): number {
+  const labor = ((a.minutes ?? 0) / 60) * laborRateCents;
+  const product = (a.uses ?? []).reduce(
+    (sum, u) =>
+      sum +
+      productUseCents(
+        products.find((p) => p.id === u.productId),
+        u.amount,
+      ),
+    0,
+  );
+  return Math.round(labor + product * (1 + markupPct / 100));
 }
 
 export interface DetailExpense {
@@ -71,7 +134,10 @@ export interface DetailQuote {
   serviceBlurb: string;
   exterior: string[];
   interior: string[];
+  /** What the client pays for the service, after any discount. */
   baseCents: number;
+  /** The one discount on this quote, if any. */
+  discount: QuoteDiscount | null;
   completionTime: string;
   addOns: DetailAddOn[];
   expenses: DetailExpense[];
@@ -82,6 +148,44 @@ export interface DetailQuote {
   amountPaidCents: number | null;
   paidAt: string | null;
   createdAt: string;
+  /** The day and start time the client picked after paying ("YYYY-MM-DD HH:MM", Eastern), or null. */
+  bookedFor: string | null;
+  /** The add-ons the client ticked, "<vehicle key>:<add-on key>". */
+  picks: string[];
+  /** When the partner works, from Settings, for the client's time picker. */
+  booking: BookingSettings;
+}
+
+/** A discount Apex offers, set in Settings. */
+export interface DetailDiscount {
+  key: string;
+  label: string;
+  kind: "percent" | "dollars";
+  /** Percent off, or cents off. */
+  amount: number;
+}
+
+/** A discount as applied to one quote: what it was and how much it took off. */
+export interface QuoteDiscount extends DetailDiscount {
+  /** The service price before the discount. */
+  beforeCents: number;
+  /** Cents taken off. */
+  cents: number;
+}
+
+/** How much a discount takes off a price, never more than the price. */
+export function discountOff(d: DetailDiscount, priceCents: number): number {
+  const off =
+    d.kind === "percent"
+      ? Math.round((priceCents * Math.min(100, Math.max(0, d.amount))) / 100)
+      : Math.round(Math.max(0, d.amount));
+  return Math.min(priceCents, off);
+}
+
+export function discountLabel(d: DetailDiscount): string {
+  return d.kind === "percent"
+    ? `${d.amount}% off`
+    : `${shortMoney(d.amount)} off`;
 }
 
 export const DEFAULT_EXTERIOR = [
@@ -90,7 +194,6 @@ export const DEFAULT_EXTERIOR = [
   "Bug and road grime removal",
   "Exterior window cleaning",
   "Tire dressing",
-  "Spray wax protection",
 ];
 
 export const DEFAULT_INTERIOR = [
@@ -103,33 +206,63 @@ export const DEFAULT_INTERIOR = [
   "Final wipe down",
 ];
 
-/** Apex's add-on menu. Costs are starting guesses the partner should correct. */
+/** Apex's add-on menu. Cost = extra minutes at the tech rate + the products it uses (set in Settings). */
 export const DEFAULT_ADD_ONS: DetailAddOn[] = [
-  { key: "pet-hair", label: "Pet Hair Removal", cents: 2500, costCents: 800 },
+  {
+    key: "pet-hair",
+    label: "Pet Hair Removal",
+    cents: 2500,
+    costCents: 1000,
+    minutes: 30,
+    uses: [],
+  },
   {
     key: "carpet",
     label: "Carpet Extraction / Shampoo",
     cents: 4000,
     costCents: 1500,
+    minutes: 45,
+    uses: [],
   },
-  { key: "odor", label: "Odor Treatment", cents: 4000, costCents: 1200 },
+  {
+    key: "odor",
+    label: "Odor Treatment",
+    cents: 4000,
+    costCents: 667,
+    minutes: 20,
+    uses: [],
+  },
   {
     key: "headlights",
     label: "Headlight Restoration",
     cents: 4000,
-    costCents: 1200,
+    costCents: 1000,
+    minutes: 30,
+    uses: [],
   },
   {
     key: "ceramic",
-    label: "Ceramic Spray Topper",
+    label: "Wax Spray",
     cents: 4000,
-    costCents: 1200,
+    costCents: 667,
+    minutes: 20,
+    uses: [],
+  },
+  {
+    key: "engine-bay",
+    label: "Engine Bay Cleaning",
+    cents: 4000,
+    costCents: 1000,
+    minutes: 30,
+    uses: [],
   },
   {
     key: "leather",
     label: "Leather Conditioning",
     cents: 2500,
-    costCents: 800,
+    costCents: 667,
+    minutes: 20,
+    uses: [],
   },
 ];
 
@@ -306,6 +439,135 @@ export function vehicleSummary(vehicles: DetailVehicle[]): string {
   return vehicles.map((v) => v.name || v.type).join(" + ") || "No vehicles yet";
 }
 
+// ---------------------------------------------------------------- booking
+
+/**
+ * Jordan 2026-12-15: once a client pays, the page asks them to pick a day and
+ * start time, and the job lands on Apex's schedule. One job per start time.
+ * Times are Eastern (Apex works in Maryland). Slots are "YYYY-MM-DD HH:MM".
+ */
+export interface BookingSettings {
+  /** Days of the week they work, 0 = Sunday. */
+  days: number[];
+  /** Start times, "HH:MM" 24-hour. */
+  times: string[];
+  /** How far ahead a client can book, in days. */
+  daysAhead: number;
+  /** Who gets an email the moment a client books. */
+  notifyEmail: string;
+}
+
+export const DEFAULT_BOOKING: BookingSettings = {
+  days: [1, 2, 3, 4, 5, 6],
+  times: ["08:00", "13:00"],
+  daysAhead: 21,
+  notifyEmail: "jace@apexshinemobile.com",
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SLOT_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isSlot(v: unknown): v is string {
+  return typeof v === "string" && SLOT_RE.test(v);
+}
+
+export function mergeBooking(raw: unknown): BookingSettings {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<BookingSettings>;
+  const days = Array.isArray(r.days)
+    ? [...new Set(r.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+    : DEFAULT_BOOKING.days;
+  const times = Array.isArray(r.times)
+    ? [...new Set(r.times.filter((t) => typeof t === "string" && TIME_RE.test(t)))]
+        .sort()
+        .slice(0, 12)
+    : DEFAULT_BOOKING.times;
+  const ahead = Number(r.daysAhead);
+  return {
+    days,
+    times,
+    daysAhead: Number.isFinite(ahead) && ahead >= 1 ? Math.min(90, Math.round(ahead)) : DEFAULT_BOOKING.daysAhead,
+    notifyEmail:
+      typeof r.notifyEmail === "string" && EMAIL_RE.test(r.notifyEmail.trim())
+        ? r.notifyEmail.trim().slice(0, 200)
+        : DEFAULT_BOOKING.notifyEmail,
+  };
+}
+
+/** "13:00" -> "1:00 PM". */
+export function timeLabel(t: string): string {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function utcNoon(date: string): Date {
+  return new Date(`${date}T12:00:00Z`);
+}
+
+/** "2026-12-19" -> "Sat, Dec 19". */
+export function dayLabel(date: string): string {
+  const d = utcNoon(date);
+  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/** "2026-12-19 08:00" -> "Sat, Dec 19 at 8:00 AM". */
+export function slotLabel(slot: string): string {
+  const [date, time] = slot.split(" ");
+  return `${dayLabel(date)} at ${timeLabel(time)}`;
+}
+
+/** Today's date in Maryland, "YYYY-MM-DD". */
+export function easternToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** The date `n` days after `date`. */
+export function addDays(date: string, n: number): string {
+  const d = utcNoon(date);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export function weekday(date: string): number {
+  return utcNoon(date).getUTCDay();
+}
+
+export interface OpenDay {
+  date: string;
+  label: string;
+  times: string[];
+}
+
+/** Working days from tomorrow on, each with the start times nobody has booked yet. */
+export function openDays(
+  booking: BookingSettings,
+  taken: string[],
+  now = new Date(),
+): OpenDay[] {
+  const takenSet = new Set(taken);
+  const today = easternToday(now);
+  const out: OpenDay[] = [];
+  for (let i = 1; i <= booking.daysAhead; i++) {
+    const date = addDays(today, i);
+    if (!booking.days.includes(weekday(date))) continue;
+    const times = booking.times.filter((t) => !takenSet.has(`${date} ${t}`));
+    if (times.length) out.push({ date, label: dayLabel(date), times });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- settings
 
 /**
@@ -325,11 +587,20 @@ export interface CancellationPolicy {
   latePct: number;
 }
 
-export const DEFAULT_CANCELLATION: CancellationPolicy = { sameDayPct: 100, lateHours: 24, latePct: 50 };
+export const DEFAULT_CANCELLATION: CancellationPolicy = {
+  sameDayPct: 100,
+  lateHours: 24,
+  latePct: 50,
+};
 
 export function cancellationLines(c: CancellationPolicy): string[] {
-  const out = [`More than ${c.lateHours} hours' notice: free. Full refund or move to another day.`];
-  if (c.latePct > 0) out.push(`Less than ${c.lateHours} hours' notice: ${c.latePct}% of the price is charged.`);
+  const out = [
+    `More than ${c.lateHours} hours' notice: free. Full refund or move to another day.`,
+  ];
+  if (c.latePct > 0)
+    out.push(
+      `Less than ${c.lateHours} hours' notice: ${c.latePct}% of the price is charged.`,
+    );
   out.push(
     c.sameDayPct > 0
       ? `Same-day cancellation or no-show (vehicle not there or not reachable): ${c.sameDayPct === 100 ? "the full price" : `${c.sameDayPct}% of the price`} is charged.`
@@ -347,10 +618,18 @@ export interface DetailSettings {
   /** Price and hours of work for each kind of vehicle. */
   vehicles: Record<VehicleType, { priceCents: number; hours: number }>;
   laborRateCents: number;
+  /** Worked out from `products` (never typed in). */
   suppliesPerVehicleCents: number;
+  products: DetailProduct[];
+  /** Added on top of what products cost (tax, shipping, waste), in percent. */
+  materialMarkupPct: number;
   travelCents: number;
   addOns: DetailAddOn[];
+  /** Discounts Apex can put on a quote (one per quote). */
+  discounts: DetailDiscount[];
   cancellation: CancellationPolicy;
+  /** Which days and start times clients can book after paying. */
+  booking: BookingSettings;
 }
 
 export const DEFAULT_SETTINGS: DetailSettings = {
@@ -368,10 +647,14 @@ export const DEFAULT_SETTINGS: DetailSettings = {
     Other: { priceCents: 20000, hours: 3 },
   },
   laborRateCents: 2000,
-  suppliesPerVehicleCents: 2000,
+  suppliesPerVehicleCents: 0,
+  products: [],
+  materialMarkupPct: 50,
   travelCents: 1500,
   addOns: DEFAULT_ADD_ONS,
+  discounts: [],
   cancellation: DEFAULT_CANCELLATION,
+  booking: DEFAULT_BOOKING,
 };
 
 /** Saved settings over the defaults, so a missing field never breaks a quote. */
@@ -387,7 +670,20 @@ export function mergeSettings(raw: unknown): DetailSettings {
   }
   const num = (v: unknown, d: number) =>
     typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d;
-  return {
+  const products: DetailProduct[] = (
+    Array.isArray(r.products) ? r.products : []
+  )
+    .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      url: typeof p.url === "string" ? p.url : "",
+      priceCents: num(p.priceCents, 0),
+      size: num(p.size, 0),
+      unit: typeof p.unit === "string" ? p.unit : "",
+      perDetail: num(p.perDetail, 0),
+    }));
+  return withCosts({
     serviceTitle: r.serviceTitle || DEFAULT_SETTINGS.serviceTitle,
     serviceSubtitle: r.serviceSubtitle ?? DEFAULT_SETTINGS.serviceSubtitle,
     serviceBlurb: r.serviceBlurb ?? DEFAULT_SETTINGS.serviceBlurb,
@@ -399,17 +695,80 @@ export function mergeSettings(raw: unknown): DetailSettings {
       : DEFAULT_SETTINGS.interior,
     vehicles,
     laborRateCents: num(r.laborRateCents, DEFAULT_SETTINGS.laborRateCents),
-    suppliesPerVehicleCents: num(
-      r.suppliesPerVehicleCents,
-      DEFAULT_SETTINGS.suppliesPerVehicleCents,
-    ),
+    suppliesPerVehicleCents: 0,
     travelCents: num(r.travelCents, DEFAULT_SETTINGS.travelCents),
-    addOns: Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns,
+    products,
+    materialMarkupPct: Math.min(
+      500,
+      num(r.materialMarkupPct, DEFAULT_SETTINGS.materialMarkupPct),
+    ),
+    addOns: (Array.isArray(r.addOns) ? r.addOns : DEFAULT_SETTINGS.addOns).map(
+      (a) => {
+        const d = DEFAULT_ADD_ONS.find((x) => x.key === a.key);
+        return {
+          ...a,
+          minutes: num(
+            a.minutes,
+            a.minutes == null && !a.uses ? (d?.minutes ?? 0) : 0,
+          ),
+          uses: Array.isArray(a.uses)
+            ? a.uses.filter(
+                (u) =>
+                  u &&
+                  typeof u.productId === "string" &&
+                  Number.isFinite(u.amount) &&
+                  u.amount > 0,
+              )
+            : [],
+        };
+      },
+    ),
+    discounts: (Array.isArray(r.discounts) ? r.discounts : [])
+      .filter(
+        (d) => d && typeof d.key === "string" && typeof d.label === "string",
+      )
+      .map((d) => ({
+        key: d.key,
+        label: d.label,
+        kind:
+          d.kind === "dollars" ? ("dollars" as const) : ("percent" as const),
+        amount: num(d.amount, 0),
+      })),
     cancellation: {
-      sameDayPct: Math.min(100, num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct)),
-      lateHours: Math.min(168, num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours)),
-      latePct: Math.min(100, num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct)),
+      sameDayPct: Math.min(
+        100,
+        num(r.cancellation?.sameDayPct, DEFAULT_CANCELLATION.sameDayPct),
+      ),
+      lateHours: Math.min(
+        168,
+        num(r.cancellation?.lateHours, DEFAULT_CANCELLATION.lateHours),
+      ),
+      latePct: Math.min(
+        100,
+        num(r.cancellation?.latePct, DEFAULT_CANCELLATION.latePct),
+      ),
     },
+    booking: mergeBooking(r.booking),
+  });
+}
+
+/** Supplies per vehicle and every add-on's cost, worked out from products + minutes. */
+export function withCosts(s: DetailSettings): DetailSettings {
+  return {
+    ...s,
+    suppliesPerVehicleCents: suppliesFromProducts(
+      s.products,
+      s.materialMarkupPct,
+    ),
+    addOns: s.addOns.map((a) => ({
+      ...a,
+      costCents: addOnCostFrom(
+        a,
+        s.products,
+        s.laborRateCents,
+        s.materialMarkupPct,
+      ),
+    })),
   };
 }
 
@@ -432,7 +791,10 @@ export function predictExpenses(
       auto: true,
     },
     {
-      label: `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)})`,
+      label:
+        s.suppliesPerVehicleCents > 0
+          ? `Supplies (${n} × ${shortMoney(s.suppliesPerVehicleCents)}${s.materialMarkupPct > 0 ? `, incl. ${s.materialMarkupPct}% markup` : ""})`
+          : "Supplies (add your products in Settings)",
       cents: n * s.suppliesPerVehicleCents,
       auto: true,
     },
@@ -491,3 +853,42 @@ export function settingsProblems(s: DetailSettings, feeBps: number): string[] {
         `${a.label} keeps ${Math.round(p.margin * 100)}%. Raise it to ${shortMoney(p.priceFor50Cents)} or lower its cost.`,
     );
 }
+
+export interface DiscountedPrice {
+  baseCents: number;
+  discount: QuoteDiscount | null;
+  /** The discount takes Apex under 50%. */
+  tooBig: boolean;
+  /** The most this job can take off and still keep 50%. */
+  maxOffCents: number;
+}
+
+/** Apply one discount to the job's price and check it still keeps 50%. */
+export function applyDiscount(
+  beforeCents: number,
+  d: DetailDiscount | null | undefined,
+  expenses: DetailExpense[],
+  feeBps: number,
+): DiscountedPrice {
+  const floor =
+    beforeCents > 0
+      ? servicePnl(beforeCents, expenses, feeBps).priceFor50Cents
+      : 0;
+  const maxOffCents = Math.max(0, beforeCents - floor);
+  if (!d || beforeCents <= 0)
+    return {
+      baseCents: beforeCents,
+      discount: null,
+      tooBig: false,
+      maxOffCents,
+    };
+  const cents = discountOff(d, beforeCents);
+  const baseCents = beforeCents - cents;
+  return {
+    baseCents,
+    discount: { ...d, beforeCents, cents },
+    tooBig: cents > 0 && !servicePnl(baseCents, expenses, feeBps).ok,
+    maxOffCents,
+  };
+}
+

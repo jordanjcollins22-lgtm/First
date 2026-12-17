@@ -9,6 +9,8 @@ import {
 } from "@/lib/actions/public-detail-actions";
 import {
   addOnPnl,
+  applyDiscount,
+  discountLabel,
   money,
   parseDollars,
   predictExpenses,
@@ -124,6 +126,7 @@ export function QuoteEditor({
       : toRows(predictExpenses(settings, quote.vehicles)),
   );
   const [notes, setNotes] = useState(quote.notes.join("\n"));
+  const [discountKey, setDiscountKey] = useState(quote.discount?.key ?? "");
 
   const [status, setStatus] = useState(quote.status);
   const [step, setStep] = useState<Step>("edit");
@@ -133,6 +136,7 @@ export function QuoteEditor({
     bad?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
 
   const parsedExpenses: DetailExpense[] = useMemo(
@@ -145,7 +149,9 @@ export function QuoteEditor({
     [expenses],
   );
   const price = quotePrice(settings, vehicles, parsedExpenses, feeBps);
-  const pnl = servicePnl(price.baseCents, parsedExpenses, feeBps);
+  const chosen = settings.discounts.find((x) => x.key === discountKey);
+  const disc = applyDiscount(price.baseCents, chosen, parsedExpenses, feeBps);
+  const pnl = servicePnl(disc.baseCents, parsedExpenses, feeBps);
   const addOns = settings.addOns.filter(
     (a) => a.label.trim() && a.cents > 0 && addOnPnl(a, feeBps).ok,
   );
@@ -198,6 +204,7 @@ export function QuoteEditor({
       vehicles,
       expenses: parsedExpenses,
       notes: notes.split("\n"),
+      discountKey: chosen ? chosen.key : "",
     };
   }
 
@@ -242,11 +249,19 @@ export function QuoteEditor({
   }
 
   function remove() {
-    if (!window.confirm("Delete this quote?")) return;
+    // No window.confirm: in-app browsers (Facebook, Messenger, some home-screen
+    // apps) silently return false, so the button did nothing. Tap twice instead.
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setConfirmDelete(false);
     start(async () => {
       const res = await deleteDetailQuote(quote.id);
-      if (res.ok) router.push("/detail/partner");
-      else setMessage({ text: res.message, bad: true });
+      if (res.ok) {
+        router.push("/detail/partner");
+        router.refresh();
+      } else setMessage({ text: res.message, bad: true });
     });
   }
 
@@ -303,7 +318,7 @@ export function QuoteEditor({
             <button
               type="button"
               onClick={approve}
-              disabled={pending}
+              disabled={pending || disc.tooBig}
               className="flex-1 rounded-xl py-4 text-base font-black uppercase text-black disabled:opacity-60"
               style={{ background: GOLD }}
             >
@@ -384,16 +399,10 @@ export function QuoteEditor({
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
         <div className="mb-3 flex justify-between text-sm">
-          <Link
-            href={"/detail/partner"}
-            style={{ color: GOLD_TEXT }}
-          >
+          <Link href={"/detail/partner"} style={{ color: GOLD_TEXT }}>
             ← All quotes
           </Link>
-          <Link
-            href={`/detail/partner/settings`}
-            style={{ color: GOLD_TEXT }}
-          >
+          <Link href={`/detail/partner/settings`} style={{ color: GOLD_TEXT }}>
             ⚙ Settings
           </Link>
         </div>
@@ -581,6 +590,34 @@ export function QuoteEditor({
             </Panel>
           </div>
 
+          {settings.discounts.length > 0 && (
+            <div className="mt-5">
+              <GoldTab>Discount</GoldTab>
+              <Panel className="space-y-2 rounded-tl-none">
+                <select
+                  className={input}
+                  style={inputStyle}
+                  value={chosen ? chosen.key : ""}
+                  onChange={(e) => setDiscountKey(e.target.value)}
+                >
+                  <option value="">No discount</option>
+                  {settings.discounts.map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.label} ({discountLabel(d)})
+                    </option>
+                  ))}
+                </select>
+                {disc.tooBig && (
+                  <p className="rounded border border-red-400/70 px-2 py-1 text-xs text-red-300">
+                    This discount takes the job under 50%. The most you can take
+                    off is {money(disc.maxOffCents)}. Pick a smaller one to send
+                    it.
+                  </p>
+                )}
+              </Panel>
+            </div>
+          )}
+
           <div className="mt-5">
             <GoldTab>Profit & loss</GoldTab>
             <Panel className="rounded-tl-none text-[15px]">
@@ -589,8 +626,20 @@ export function QuoteEditor({
                   Price{" "}
                   {vehicles.length > 1 ? `(${vehicles.length} vehicles)` : ""}
                 </span>
-                <span className="font-bold">{money(price.baseCents)}</span>
+                <span className="font-bold">
+                  {money(
+                    disc.discount ? disc.discount.beforeCents : price.baseCents,
+                  )}
+                </span>
               </div>
+              {disc.discount && (
+                <div className="flex justify-between py-1 text-green-400">
+                  <span>
+                    {disc.discount.label} ({discountLabel(disc.discount)})
+                  </span>
+                  <span>−{money(disc.discount.cents)}</span>
+                </div>
+              )}
               {price.raised && (
                 <p className="mb-1 rounded border border-amber-400/60 px-2 py-1 text-xs text-amber-300">
                   Your Settings price is {money(price.listCents)}, but this
@@ -625,7 +674,7 @@ export function QuoteEditor({
                     {money(pnl.grossCents)}
                   </span>{" "}
                   <span className="font-bold text-green-400">
-                    {price.baseCents > 0
+                    {disc.baseCents > 0
                       ? `${Math.round(pnl.margin * 100)}%`
                       : ""}
                   </span>
@@ -652,10 +701,7 @@ export function QuoteEditor({
               )}
               <p className="mt-2 text-xs text-white/50">
                 Prices and add-ons come from{" "}
-                <Link
-                  href={`/detail/partner/settings`}
-                  className="underline"
-                >
+                <Link href={`/detail/partner/settings`} className="underline">
                   Settings
                 </Link>
                 . The card fee and platform fee are on every sale and can&apos;t
@@ -698,13 +744,22 @@ export function QuoteEditor({
             >
               Save for later
             </button>
-            {status === "draft" && (
+            {status !== "paid" && (
               <button
                 type="button"
                 onClick={remove}
-                className="text-white/50 underline"
+                disabled={pending}
+                className={
+                  confirmDelete
+                    ? "rounded border border-red-400 px-2 py-1 font-bold text-red-300"
+                    : "text-white/50 underline"
+                }
               >
-                Delete quote
+                {confirmDelete
+                  ? status === "sent"
+                    ? "Tap again: the client's link stops working"
+                    : "Tap again to delete"
+                  : "Delete quote"}
               </button>
             )}
           </div>

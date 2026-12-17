@@ -20,7 +20,7 @@ import {
 export const DEMO_KEY = "demo";
 export const DEMO_PARTNER_ID = "demo";
 const DEMO_FEE_BPS = 500;
-const COOKIE = "apex_demo_v2";
+const COOKIE = "apex_demo_v3";
 const SETTINGS_COOKIE = "apex_demo_settings_v1";
 
 const cookieOpts = {
@@ -64,38 +64,40 @@ export function newDemoSlug(): string {
   return `dddd${randomBytes(4).toString("hex")}`;
 }
 
-type Stored = Omit<DetailQuote, "exterior" | "interior" | "feeBps" | "cancellation">;
+type Stored = Omit<
+  DetailQuote,
+  "exterior" | "interior" | "feeBps" | "cancellation" | "booking" | "picks" | "bookedFor"
+> &
+  Partial<Pick<DetailQuote, "picks" | "bookedFor">>;
 
 function seed(): Stored[] {
   return [
     {
-      id: "00000000-0000-4000-8000-000000008710",
-      slug: "dddd8710aa",
+      id: "00000000-0000-4000-8000-00000000d3e0",
+      slug: "dddd0000aa",
       status: "draft",
-      clientName: "",
-      address: "8710 Summit Ave, Baltimore, MD 21234",
-      serviceDate: "Saturday, December 19",
+      clientName: "Sample Customer",
+      address: "123 Example Lane, Bel Air, MD 21014",
+      serviceDate: "",
       vehicles: [
         {
-          key: "chevy",
-          name: "Chevy Truck",
+          key: "truck",
+          name: "Pickup Truck",
           type: "Truck",
-          photo: "/detail/chevy-truck.jpg",
         },
         {
-          key: "durango",
-          name: "Dodge Durango",
+          key: "suv",
+          name: "SUV",
           type: "SUV",
-          photo: "/detail/dodge-durango.jpg",
         },
       ],
-      request:
-        "Complete detail, interior and exterior, on both vehicles. No headlight restoration.",
+      request: "Complete detail, interior and exterior, on both vehicles.",
       serviceTitle: "Complete Detail",
       serviceSubtitle: "Interior & Exterior",
       serviceBlurb:
         "A deep clean inside and out to restore, refresh, and protect both vehicles.",
       baseCents: 42500,
+      discount: null,
       completionTime: "6 – 8 Hours",
       addOns: DEFAULT_ADD_ONS.filter((a) => a.key !== "headlights"),
       expenses: [
@@ -104,7 +106,7 @@ function seed(): Stored[] {
         { label: "Gas / travel", cents: 1500, auto: true },
       ],
       notes: [
-        "Complete detail for two vehicles: Chevy Truck and Dodge Durango.",
+        "Sample quote with made-up details, for practice only.",
         "Includes full interior and exterior detailing on both vehicles.",
         "Add-on services are optional and can be added to either vehicle.",
       ],
@@ -134,9 +136,14 @@ async function write(list: Stored[]): Promise<void> {
 function full(s: Stored, settings: DetailSettings): DetailQuote {
   return {
     ...s,
+    discount: s.discount ?? null,
     exterior: DEFAULT_EXTERIOR,
     interior: DEFAULT_INTERIOR,
-    feeBps: DEMO_FEE_BPS, cancellation: settings.cancellation,
+    feeBps: DEMO_FEE_BPS,
+    cancellation: settings.cancellation,
+    booking: settings.booking,
+    picks: s.picks ?? [],
+    bookedFor: s.bookedFor ?? null,
   };
 }
 
@@ -162,6 +169,7 @@ export async function demoCreate(): Promise<string> {
     serviceBlurb:
       "A deep clean inside and out to restore, refresh, and protect your vehicle.",
     baseCents: 0,
+    discount: null,
     completionTime: "3 – 4 Hours",
     addOns: DEFAULT_ADD_ONS,
     expenses: [],
