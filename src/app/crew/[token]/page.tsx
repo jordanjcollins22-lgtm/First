@@ -169,6 +169,12 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
         </section>
       ) : null}
 
+      {(layout || hasMap || lot) && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The map is a guide and isn&apos;t always exact. If it doesn&apos;t match what you see on site, go by the photos below.
+        </p>
+      )}
+
       {job.zones.length > 0 && (
         <section className="flex flex-col gap-4">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Scope of work</h2>
