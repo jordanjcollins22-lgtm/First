@@ -85,7 +85,8 @@ export function PayView({
   const [tipCents, setTipCents] = useState(0);
   const [customTip, setCustomTip] = useState("");
   const [tipError, setTipError] = useState<string | null>(null);
-  const asksForTip = Boolean(tipOptions && tipOptions.length > 0 && canCharge);
+  // Shown in the internal preview too, so the office sees what the client will.
+  const asksForTip = Boolean(tipOptions && tipOptions.length > 0 && (canCharge || preview));
 
   function pickTip(cents: number) {
     setCustomTip("");
@@ -285,8 +286,12 @@ export function PayView({
             className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4"
           >
             <div>
-              <p className="font-semibold">{option.label}</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">{option.detail}</p>
+              <p className="font-semibold">{finalInvoice && option.id === "full" ? "Pay by card" : option.label}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {finalInvoice && option.id === "full"
+                  ? "Card, Apple Pay or Google Pay on the next screen. Your receipt is emailed to you."
+                  : option.detail}
+              </p>
             </div>
 
             <Button
