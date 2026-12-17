@@ -351,7 +351,8 @@ export function PayView({
       {/* Paying over time: the lender pays us in full now and the client
           pays them monthly, so nothing here commits the business to terms.
           Only where we can take a payment at all. */}
-      {canCharge && options.some((o) => o.id === "full") && (
+      {/* Not on a final invoice: the work is done and the bill is small. */}
+      {canCharge && !finalInvoice && options.some((o) => o.id === "full") && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
           <div>
             <p className="font-semibold">Pay over time</p>
