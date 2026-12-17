@@ -1,7 +1,7 @@
 "use server";
 
 import { BANK_ACCOUNT_OPTIONS } from "@/lib/bank-fee";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { revalidateJobViews } from "@/lib/revalidate-job";
 import { headers } from "next/headers";
@@ -31,6 +31,8 @@ import { addonsCents, markChosen, pickAddons, readAddons, withAddons } from "@/l
 import { atSigningForSnapshot } from "@/lib/sales/mhic";
 import { offerLive, sameDayReason, noFreeSalting, takeOffer, withSameDay } from "@/lib/same-day-offer";
 import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
+import { isFinalInvoice } from "@/lib/final-invoice";
+import { checkTipAmount } from "@/lib/tips";
 import type { Json } from "@/lib/supabase/database.types";
 
 /**
@@ -611,6 +613,11 @@ export async function choosePaymentPath(input: {
   overTime?: boolean;
   /** Pay from their bank (ACH) on the invoice page, no fee. Paying in full only. */
   byBank?: boolean;
+  /**
+   * A tip for the crew, in cents, on a final invoice. Card in full only; it is
+   * its own line on the checkout and never lands on the job as revenue.
+   */
+  tipCents?: number;
   /** Set by the internal preview, which reads the client's real proposal. */
   preview?: boolean;
 }): Promise<PublicResult<{ message: string; checkoutUrl?: string; next?: string }>> {
@@ -627,7 +634,7 @@ export async function choosePaymentPath(input: {
 
     const { data: proposal } = await admin
       .from("job_proposals")
-      .select("id, job_id, organization_id, status, total_cost, discount_amount, payment_path, paid_at, scope_snapshot")
+      .select("id, job_id, organization_id, status, total_cost, discount_amount, payment_path, paid_at, scope_snapshot, options")
       .eq("token", input.token)
       .maybeSingle();
 
@@ -658,6 +665,18 @@ export async function choosePaymentPath(input: {
     const signing = option.id === "full" ? atSigningForSnapshot(amountForPath(context, option), proposal.scope_snapshot) : null;
     const amountCents = signing ? signing.dueNowCents : amountForPath(context, option);
     if (amountCents <= 0) return { ok: false, message: "There is nothing to pay on this one." };
+
+    // A tip only where the page asked for one, only by card for the whole
+    // amount, and only an amount the tip page itself would take.
+    let tipCents = 0;
+    if ((input.tipCents ?? 0) > 0) {
+      if (!isFinalInvoice(proposal.options) || option.id !== "full" || input.overTime) {
+        return { ok: false, message: "A tip can only be added to a card payment on your final invoice." };
+      }
+      const checked = checkTipAmount((input.tipCents ?? 0) / 100);
+      if (!checked.ok) return { ok: false, message: checked.message };
+      tipCents = checked.cents;
+    }
     // A deposit already in is not taken twice: paid_at stays empty after a
     // deposit, because the job is not paid for, so retrying would otherwise
     // raise a second one.
@@ -717,7 +736,11 @@ export async function choosePaymentPath(input: {
     // charge alongside an open invoice is how a client pays twice.
     // Not when paying over time: the invoice's own page takes cards, and the
     // client asked for the lender.
-    if (option.id === "full" && !input.overTime) {
+    // With a tip the invoice cannot carry it, so it goes and checkout takes
+    // the bill and the tip together: one card entry, two lines.
+    if (tipCents > 0) {
+      await voidOpenInvoice(proposal.job_id).catch((err) => console.error("could not void the invoice for a tipped payment:", err));
+    } else if (option.id === "full" && !input.overTime) {
       let open = await openInvoiceFor(proposal.job_id).catch(() => null);
       // An invoice for a price the proposal no longer says (a discount taken
       // off after it went) is voided and raised again at what is owed now.
@@ -745,6 +768,7 @@ export async function choosePaymentPath(input: {
         instalmentId,
         deposit: Boolean(signing?.isDeposit),
         overTime: option.id === "full" && Boolean(input.overTime),
+        tip: tipCents > 0 ? await tipRowFor(admin, proposal.job_id, proposal.organization_id, amountCents, tipCents) : null,
       });
       if (started) {
         checkoutUrl = started.url;
@@ -1210,4 +1234,39 @@ export async function startProposalPayment(input: {
   } catch (err) {
     return { ok: false, message: describe(err) };
   }
+}
+
+/**
+ * The tip row a tipped final invoice settles into, made or reused per job
+ * (one tip per job). Unpaid until Stripe says the checkout went through.
+ */
+async function tipRowFor(
+  admin: ReturnType<typeof createAdminClient>,
+  jobId: string,
+  organizationId: string,
+  jobTotalCents: number,
+  tipCents: number
+): Promise<{ id: string; cents: number } | null> {
+  const { data: existing } = await admin.from("job_tips").select("id, status").eq("job_id", jobId).maybeSingle();
+  if (existing?.status === "paid") return null;
+  if (existing) {
+    await admin
+      .from("job_tips")
+      .update({ status: "unpaid", amount_cents: tipCents, declined_at: null, updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+    return { id: existing.id, cents: tipCents };
+  }
+  const { data: made } = await admin
+    .from("job_tips")
+    .insert({
+      organization_id: organizationId,
+      job_id: jobId,
+      token: randomBytes(16).toString("hex"),
+      status: "unpaid",
+      amount_cents: tipCents,
+      job_total_cents: jobTotalCents,
+    })
+    .select("id")
+    .maybeSingle();
+  return made ? { id: made.id, cents: tipCents } : null;
 }

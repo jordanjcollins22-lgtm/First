@@ -12,6 +12,8 @@ import { atSigningForSnapshot } from "@/lib/sales/mhic";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import { isOverdue, readSameDay } from "@/lib/same-day-offer";
+import { isFinalInvoice } from "@/lib/final-invoice";
+import { tipOptions } from "@/lib/tips";
 
 /**
  * How they are paying, on a page of its own.
@@ -73,6 +75,7 @@ export default async function ProposalPayPage({
   const keptEndsAt = sameDay?.status === "pending" && !isOverdue(sameDay, new Date()) ? sameDay.endsAt : null;
 
   const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
+  const finalInvoice = isFinalInvoice(proposal.options);
 
   // Where Stripe sends them once the wallet sheet closes. Absolute, because
   // it is a redirect out of somebody else's payment sheet.
@@ -92,6 +95,9 @@ export default async function ProposalPayPage({
       publishableKey={isStripeInPageReady ? env.stripePublishableKey : ""}
       returnUrl={returnUrl}
       organizationName={data.organizationName}
+      finalInvoice={finalInvoice}
+      // A tip is asked for on the bill for finished work, never on a deposit.
+      tipOptions={finalInvoice ? tipOptions(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents)) : null}
       sameDayEndsAt={keptEndsAt}
       sameDaySalting={!sameDay || sameDay.freeSaltings > 0}
       // What cash or check would add back to what is due now (the 10%, or its
