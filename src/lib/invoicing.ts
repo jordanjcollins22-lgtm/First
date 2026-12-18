@@ -79,10 +79,14 @@ export async function createAndSendInvoice(
     days_until_due: 30,
     pending_invoice_items_behavior: "exclude",
   };
+  // Card only when there is no bank option: left blank, Stripe's invoice
+  // page shows every lender (Klarna, Affirm...) switched on for the account,
+  // and pay over time is only offered when a booking is signed.
+  const cardOnly: Stripe.InvoiceCreateParams = { ...invoiceParams, payment_settings: { payment_method_types: ["card"] } };
   const paymentSettings = await invoicePaymentSettings(contact.organizationId);
   const draft = paymentSettings
-    ? await stripe.invoices.create({ ...invoiceParams, payment_settings: paymentSettings }).catch(() => stripe.invoices.create(invoiceParams))
-    : await stripe.invoices.create(invoiceParams);
+    ? await stripe.invoices.create({ ...invoiceParams, payment_settings: paymentSettings }).catch(() => stripe.invoices.create(cardOnly))
+    : await stripe.invoices.create(cardOnly);
   const draftId = draft.id;
   if (!draftId) throw new Error("Stripe did not return an invoice to bill against.");
 

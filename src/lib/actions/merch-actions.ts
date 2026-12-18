@@ -20,6 +20,7 @@ import { estimateCosts, placeOrder } from "@/lib/printful";
 import { getCurrentProfile } from "@/lib/data/team";
 import { readDesignDecisions, writeDesignDecisions, type DesignDecisions } from "@/lib/data/merch-approvals";
 import { isOwnerLevel } from "@/lib/roles";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * The merch page's two steps, and the webhook's one.
@@ -82,6 +83,7 @@ export async function startMerchCheckout(input: { lines: unknown; recipient: unk
       .join(", ");
     const session = await stripeClient().checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer_email: recipient.email,
       line_items: [
         {

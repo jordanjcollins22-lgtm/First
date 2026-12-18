@@ -6,6 +6,7 @@ import { stripeClient } from "@/lib/stripe-customer";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
 import { checkTipAmount, dollars, tipOptions, type TipOption, type TipStatus } from "@/lib/tips";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * The client's half of a tip: what they see, what they pay, and saying no.
@@ -137,6 +138,7 @@ export async function startTip(input: {
     const stripe = stripeClient();
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       line_items: [
         {
           price_data: {

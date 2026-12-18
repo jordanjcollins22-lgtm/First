@@ -21,6 +21,7 @@ import {
   type Interval,
   type PlanKind,
 } from "@/lib/payment-plan";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 export type PlanResult =
   | { ok: true; message?: string; planId?: string; url?: string }
@@ -156,6 +157,7 @@ export async function startPlanPayment(planId: string, returnTo: string): Promis
       const days = INTERVALS.find((i) => i.value === plan.interval)?.days ?? 30;
       const session = await stripe.checkout.sessions.create({
         mode: "subscription",
+        ...NO_PAY_LATER,
         customer: stripeCustomerId,
         line_items: [
           {
@@ -191,6 +193,7 @@ export async function startPlanPayment(planId: string, returnTo: string): Promis
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer: stripeCustomerId,
       line_items: [
         {

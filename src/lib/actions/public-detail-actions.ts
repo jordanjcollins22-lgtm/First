@@ -52,6 +52,7 @@ import {
   type DetailSettings,
   type DetailVehicle,
 } from "@/lib/detail-quotes";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * Apex Shine's quote builder and their clients' pay pages.
@@ -432,6 +433,7 @@ export async function startDetailCheckout(input: {
     const vehicles = quote.vehicles.map((v) => v.name || v.type).join(" + ");
     const session = await stripeClient().checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       line_items: [
         {
           price_data: {
