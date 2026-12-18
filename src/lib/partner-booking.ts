@@ -42,6 +42,8 @@ export interface PartnerBookingSettings {
   notifyEmail: string;
   /** Shown on the page and the client's confirmation. */
   phone: string;
+  /** Their website, linked on the booking page. */
+  website: string;
   /** Header color. */
   brandColor: string;
   /** Codes for affiliate links. */
@@ -59,6 +61,7 @@ export const DEFAULT_PARTNER_BOOKING: PartnerBookingSettings = {
   minutes: 60,
   notifyEmail: "",
   phone: "",
+  website: "",
   brandColor: "#1f2937",
   referrers: [{ code: "js", name: "JS Landscaping" }],
 };
@@ -110,6 +113,7 @@ export function mergePartnerBooking(raw: unknown): PartnerBookingSettings {
     minutes: Number.isFinite(minutes) && minutes >= 15 ? Math.min(480, Math.round(minutes)) : d.minutes,
     notifyEmail: isEmail(r.notifyEmail) ? (r.notifyEmail as string).trim().slice(0, 200) : "",
     phone: text(r.phone, 40, ""),
+    website: typeof r.website === "string" && /^https:\/\/[^\s"<>]+$/.test(r.website.trim()) ? r.website.trim().slice(0, 200) : "",
     brandColor: typeof r.brandColor === "string" && COLOR_RE.test(r.brandColor) ? r.brandColor : d.brandColor,
     referrers,
   };

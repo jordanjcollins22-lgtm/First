@@ -5,6 +5,7 @@ import { PartnerHeader } from "@/components/partner-booking/partner-header";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { bookingsFor, currentBookingPartner, demoBookings, demoPartner, referralCounts } from "@/lib/data/partner-booking-data";
 import { easternToday } from "@/lib/partner-booking";
+import { SAMPLE_ROOF_REQUESTS } from "@/lib/data/roof-requests-sample";
 import { BookingList, CopyLink, LogoutButton, SettingsForm } from "./partner-ui";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 const TABS = [
   { key: "schedule", label: "Schedule" },
   { key: "links", label: "Links" },
+  { key: "found", label: "Found" },
   { key: "hiring", label: "Team" },
   { key: "settings", label: "Settings" },
 ] as const;
@@ -27,7 +29,9 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
   const partner = demo ? demoPartner() : await currentBookingPartner();
   if (!partner) redirect("/booking/login");
   const want = sp.tab;
-  const tab: Tab = TABS.some((t) => t.key === want) ? (want as Tab) : "schedule";
+  // "Found" (requests our system pulled) is on the demo only until Jordan OKs it.
+  const tabs = TABS.filter((t) => t.key !== "found" || demo);
+  const tab: Tab = tabs.some((t) => t.key === want) ? (want as Tab) : "schedule";
   const color = partner.settings.brandColor;
   const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
   const bookingLink = `${base}/booking/${partner.slug}`;
@@ -37,7 +41,7 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
       <PartnerHeader companyName={partner.companyName} logoUrl={partner.logoUrl} color={color} sub="Your schedule" right={<LogoutButton />} />
       <nav className="sticky top-0 z-10 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex w-full max-w-xl">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <Link
               key={t.key}
               href={`/booking/partner?tab=${t.key}${demo ? "&demo=1" : ""}`}
@@ -60,6 +64,8 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
             color={color}
           />
         )}
+
+        {tab === "found" && <FoundTab color={color} />}
 
         {tab === "hiring" && (
           <div className="space-y-3">
@@ -122,6 +128,37 @@ function LinksTab({
           <p className="mt-3 text-sm font-semibold text-neutral-800">
             {counts[r.code] ?? 0} booking{(counts[r.code] ?? 0) === 1 ? "" : "s"} so far
           </p>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function FoundTab({ color }: { color: string }) {
+  const byTown = new Map<string, string[]>();
+  for (const r of SAMPLE_ROOF_REQUESTS) byTown.set(r.town, [...(byTown.get(r.town) ?? []), r.need]);
+  const towns = [...byTown.entries()].sort((a, b) => b[1].length - a[1].length);
+  return (
+    <div className="space-y-4">
+      <section className="rounded-2xl bg-white p-5 shadow-sm">
+        <div className="text-4xl font-black" style={{ color }}>{SAMPLE_ROOF_REQUESTS.length}</div>
+        <h2 className="mt-1 text-lg font-bold text-neutral-900">Roofing requests our system found</h2>
+        <p className="mt-2 text-sm text-neutral-600">
+          Pulled from local Facebook groups across Harford County in one sweep. Many are older posts and most were
+          already handled by someone, so this shows the kind of demand out there, not open leads. Names and contact info are left out.
+        </p>
+      </section>
+      {towns.map(([town, needs]) => (
+        <section key={town} className="rounded-2xl bg-white p-4 shadow-sm">
+          <div className="flex items-baseline justify-between">
+            <h3 className="font-bold text-neutral-900">{town}</h3>
+            <span className="text-sm font-semibold" style={{ color }}>{needs.length}</span>
+          </div>
+          <ul className="mt-2 space-y-1 text-sm text-neutral-700">
+            {needs.map((n, i) => (
+              <li key={i}>• {n}</li>
+            ))}
+          </ul>
         </section>
       ))}
     </div>

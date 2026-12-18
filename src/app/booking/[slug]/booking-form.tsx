@@ -34,6 +34,7 @@ export function BookingForm(props: {
   appointmentName: string;
   minutes: number;
   phone: string;
+  website?: string;
   days: OpenDay[];
 }) {
   const { color } = props;
@@ -237,6 +238,13 @@ export function BookingForm(props: {
           {props.phone && (
             <p className="flex items-center justify-center gap-1 text-sm text-neutral-600">
               <Phone className="h-4 w-4" /> Questions? {props.phone}
+            </p>
+          )}
+          {props.website && (
+            <p className="text-center text-sm">
+              <a href={props.website} target="_blank" rel="noreferrer" className="font-semibold underline" style={{ color }}>
+                {props.website.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")}
+              </a>
             </p>
           )}
         </form>

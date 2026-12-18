@@ -33,6 +33,7 @@ export default async function PartnerBookingPage({ params }: Props) {
         appointmentName={partner.settings.appointmentName}
         minutes={partner.settings.minutes}
         phone={partner.settings.phone}
+        website={partner.settings.website}
         days={days}
       />
     </Suspense>

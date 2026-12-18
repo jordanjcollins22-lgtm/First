@@ -282,6 +282,10 @@ export function SettingsForm({
           <input className={`${field} mt-1`} value={s.phone} onChange={(e) => upd({ phone: e.target.value })} placeholder="(410) 555-1234" />
         </label>
         <label className="block text-sm font-semibold text-neutral-700">
+          Website
+          <input className={`${field} mt-1`} value={s.website} onChange={(e) => upd({ website: e.target.value })} placeholder="https://www.yourcompany.com" />
+        </label>
+        <label className="block text-sm font-semibold text-neutral-700">
           Email me when someone books
           <input className={`${field} mt-1`} type="email" value={s.notifyEmail} onChange={(e) => upd({ notifyEmail: e.target.value })} placeholder="you@company.com" />
         </label>

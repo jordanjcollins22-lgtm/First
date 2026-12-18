@@ -71,7 +71,8 @@ async function toPartner(row: any): Promise<BookingPartner> {
     username: row.username,
     companyName: row.company_name,
     logoPath,
-    logoUrl: logoPath ? ((await signed([logoPath]))[0] ?? null) : null,
+    // A path starting with "/" is a file in the app's public folder.
+    logoUrl: logoPath ? (logoPath.startsWith("/") ? logoPath : ((await signed([logoPath]))[0] ?? null)) : null,
     settings: mergePartnerBooking(row.settings),
   };
 }
@@ -86,10 +87,10 @@ export function demoPartner(): BookingPartner {
     id: "demo",
     slug: DEMO_SLUG,
     username: "demo",
-    companyName: "Signature Restoration",
-    logoPath: null,
-    logoUrl: null,
-    settings: mergePartnerBooking({ phone: "(410) 555-0100", brandColor: "#7f1d1d" }),
+    companyName: "Signature Restoration Solutions",
+    logoPath: "/partners/srs-logo.png",
+    logoUrl: "/partners/srs-logo.png",
+    settings: mergePartnerBooking({ phone: "(443) 419-4044", brandColor: "#a90707", website: "https://www.srsremodeling.com" }),
   };
 }
 
