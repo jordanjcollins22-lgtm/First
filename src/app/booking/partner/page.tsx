@@ -1,0 +1,112 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { PartnerHeader } from "@/components/partner-booking/partner-header";
+import { outboundBaseUrl } from "@/lib/base-url";
+import { bookingsFor, currentBookingPartner, referralCounts } from "@/lib/data/partner-booking-data";
+import { easternToday } from "@/lib/partner-booking";
+import { BookingList, CopyLink, LogoutButton, SettingsForm } from "./partner-ui";
+
+export const dynamic = "force-dynamic";
+
+const TABS = [
+  { key: "schedule", label: "Schedule" },
+  { key: "links", label: "Links" },
+  { key: "hiring", label: "Hiring" },
+  { key: "settings", label: "Settings" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+
+type Props = { searchParams: Promise<{ tab?: string }> };
+
+/** The partner's own page: schedule, booking links, hiring (soon) and settings. */
+export default async function SchedulePartnerPage({ searchParams }: Props) {
+  const partner = await currentBookingPartner();
+  if (!partner) redirect("/booking/login");
+  const want = (await searchParams).tab;
+  const tab: Tab = TABS.some((t) => t.key === want) ? (want as Tab) : "schedule";
+  const color = partner.settings.brandColor;
+  const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
+  const bookingLink = `${base}/booking/${partner.slug}`;
+
+  return (
+    <div className="min-h-screen w-full">
+      <PartnerHeader companyName={partner.companyName} logoUrl={partner.logoUrl} color={color} sub="Your schedule" right={<LogoutButton />} />
+      <nav className="sticky top-0 z-10 border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex w-full max-w-xl">
+          {TABS.map((t) => (
+            <Link
+              key={t.key}
+              href={`/booking/partner?tab=${t.key}`}
+              className="flex-1 border-b-2 py-3 text-center text-sm font-semibold"
+              style={t.key === tab ? { borderColor: color, color } : { borderColor: "transparent", color: "#525252" }}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </div>
+      </nav>
+      <main className="mx-auto w-full max-w-xl px-4 pb-16 pt-4">
+        {tab === "schedule" && <BookingList bookings={await bookingsFor(partner.id)} today={easternToday()} color={color} />}
+
+        {tab === "links" && (
+          <LinksTab
+            bookingLink={bookingLink}
+            referrers={partner.settings.referrers}
+            counts={await referralCounts(partner.id)}
+            color={color}
+          />
+        )}
+
+        {tab === "hiring" && (
+          <section className="rounded-2xl bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-bold text-neutral-900">Hiring</h2>
+            <p className="mt-2 text-neutral-700">
+              Your Indeed applicants will show up here once your Indeed account is linked. You&apos;ll see each
+              applicant, where they are in the process, and who to call next.
+            </p>
+            <p className="mt-3 rounded-xl bg-neutral-100 p-3 text-sm text-neutral-600">Coming soon: we&apos;re setting up the Indeed connection.</p>
+          </section>
+        )}
+
+        {tab === "settings" && (
+          <SettingsForm companyName={partner.companyName} logoUrl={partner.logoUrl} settings={partner.settings} />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function LinksTab({
+  bookingLink,
+  referrers,
+  counts,
+  color,
+}: {
+  bookingLink: string;
+  referrers: { code: string; name: string }[];
+  counts: Record<string, number>;
+  color: string;
+}) {
+  return (
+    <div className="space-y-4">
+      <section className="rounded-2xl bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-bold text-neutral-900">Your booking link</h2>
+        <p className="mt-1 text-sm text-neutral-600">Send this to clients, put it on your website, Google profile and texts. They can only pick open times, so nobody gets double-booked.</p>
+        <CopyLink url={bookingLink} color={color} />
+      </section>
+      {referrers.map((r) => (
+        <section key={r.code} className="rounded-2xl bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-neutral-900">{r.name}&apos;s referral link</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Same page, but every booking through it is marked &quot;Sent by {r.name}&quot; on your schedule.
+          </p>
+          <CopyLink url={`${bookingLink}?ref=${r.code}`} color={color} />
+          <p className="mt-3 text-sm font-semibold text-neutral-800">
+            {counts[r.code] ?? 0} booking{(counts[r.code] ?? 0) === 1 ? "" : "s"} so far
+          </p>
+        </section>
+      ))}
+    </div>
+  );
+}
