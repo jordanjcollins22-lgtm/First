@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const TABS = [
   { key: "schedule", label: "Schedule" },
   { key: "links", label: "Links" },
-  { key: "hiring", label: "Hiring" },
+  { key: "hiring", label: "Team" },
   { key: "settings", label: "Settings" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
@@ -59,14 +59,28 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
         )}
 
         {tab === "hiring" && (
-          <section className="rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-lg font-bold text-neutral-900">Hiring</h2>
-            <p className="mt-2 text-neutral-700">
-              Your Indeed applicants will show up here once your Indeed account is linked. You&apos;ll see each
-              applicant, where they are in the process, and who to call next.
-            </p>
-            <p className="mt-3 rounded-xl bg-neutral-100 p-3 text-sm text-neutral-600">Coming soon: we&apos;re setting up the Indeed connection.</p>
-          </section>
+          <div className="space-y-3">
+            {[
+              {
+                title: "Who does what",
+                body: "One owner for every job in the company: sales, scheduling, inspections, crews, office. No more two people doing the same thing, or nobody doing it.",
+              },
+              {
+                title: "Sales team",
+                body: "Hire sales reps to run your inspections and close, with a simple script, a scoreboard and commission per closed roof.",
+              },
+              {
+                title: "Technicians",
+                body: "Your Indeed applicants show up here once your Indeed account is linked: each applicant, where they are in the process, and who to call next.",
+              },
+            ].map((c) => (
+              <section key={c.title} className="rounded-2xl bg-white p-5 shadow-sm">
+                <h2 className="text-lg font-bold text-neutral-900">{c.title}</h2>
+                <p className="mt-2 text-neutral-700">{c.body}</p>
+                <p className="mt-3 rounded-xl bg-neutral-100 p-3 text-sm text-neutral-600">Coming soon</p>
+              </section>
+            ))}
+          </div>
         )}
 
         {tab === "settings" && (
