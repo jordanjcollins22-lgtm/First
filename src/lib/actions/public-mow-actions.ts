@@ -19,6 +19,7 @@ import { dayLabel, isOpenDay, MOW_DAYS_AHEAD, openMowDays, type MowDay } from "@
 import { paidAlert, requestAlert } from "@/lib/mow-messages";
 import { dateKeyIn } from "@/lib/time-zone";
 import { insideServiceArea } from "@/lib/service-area";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * The quick mow page: an address, a price, a card. Bought by somebody with
@@ -395,6 +396,7 @@ export async function startMowOrder(input: { orderId: string; tier: string; day:
 
     const session = await stripeClient().checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer_email: order.email,
       line_items: [
         {

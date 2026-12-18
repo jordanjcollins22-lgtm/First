@@ -7,6 +7,7 @@ import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
 import { dollars, passExpiry } from "@/lib/community-groups";
 import { makeCode } from "@/lib/outreach-links";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * A local business paying to post in one of our groups.
@@ -103,6 +104,7 @@ export async function buyGroupPass(input: {
     const stripe = stripeClient();
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer_email: input.email.trim() || undefined,
       customer_creation: "always",
       line_items: [

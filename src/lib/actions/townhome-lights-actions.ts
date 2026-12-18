@@ -25,6 +25,7 @@ import {
   townhomeTotalCents,
   type TownhomePackage,
 } from "@/lib/townhome-lights";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * The townhome lights special: pick a package, type your details, pay.
@@ -155,6 +156,7 @@ export async function startTownhomeLightsOrder(raw: {
     ];
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer_email: email,
       customer_creation: "always",
       line_items: lineItems,
