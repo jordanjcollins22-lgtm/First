@@ -72,7 +72,7 @@ export function BookingForm(props: {
         try {
           const file = await shrinkImage(original).catch(() => original);
           const type = /^image\/(png|webp)$/.test(file.type) ? file.type : "image/jpeg";
-          const slot = await startBookingPhoto({ draftId, type, size: file.size });
+          const slot = await startBookingPhoto({ draftId, type, size: file.size, slug: props.slug });
           if (!slot.ok) return set({ error: slot.error });
           const sent = await createClient().storage.from(BUCKET).uploadToSignedUrl(slot.path, slot.uploadToken, file, { contentType: type });
           if (sent.error) return set({ error: "Didn't upload. Tap to remove and try again." });

@@ -41,7 +41,8 @@ function fail(err: unknown): Failed {
 
 /* ----------------------------------------------------------- client side */
 
-export async function startBookingPhoto(input: { draftId: string; type: string; size: number }) {
+export async function startBookingPhoto(input: { draftId: string; type: string; size: number; slug?: string }) {
+  if (input.slug === "demo") return { ok: false as const, error: "Photos upload on the real page (this is the demo)." };
   try {
     return await bookingPhotoSlot(input);
   } catch (err) {
@@ -98,6 +99,8 @@ export async function bookPartnerTime(raw: {
     if (address.length < 5) return { ok: false, message: "Enter the address." };
     if (!isBookable(partner.settings, raw.date, raw.time))
       return { ok: false, message: "That time isn't open anymore. Please pick another." };
+    // The demo page shows the whole flow but saves and sends nothing.
+    if (partner.id === "demo") return { ok: true, label: bookingLabel(raw.date, raw.time) };
     const ref = referrerFor(partner.settings, raw.ref);
     const photos = await photosInDraft(raw.draftId);
     const { error } = await db()

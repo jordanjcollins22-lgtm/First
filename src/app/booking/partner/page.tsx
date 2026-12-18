@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { PartnerHeader } from "@/components/partner-booking/partner-header";
 import { outboundBaseUrl } from "@/lib/base-url";
-import { bookingsFor, currentBookingPartner, referralCounts } from "@/lib/data/partner-booking-data";
+import { bookingsFor, currentBookingPartner, demoBookings, demoPartner, referralCounts } from "@/lib/data/partner-booking-data";
 import { easternToday } from "@/lib/partner-booking";
 import { BookingList, CopyLink, LogoutButton, SettingsForm } from "./partner-ui";
 
@@ -17,13 +17,16 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
-type Props = { searchParams: Promise<{ tab?: string }> };
+type Props = { searchParams: Promise<{ tab?: string; demo?: string }> };
 
 /** The partner's own page: schedule, booking links, hiring (soon) and settings. */
 export default async function SchedulePartnerPage({ searchParams }: Props) {
-  const partner = await currentBookingPartner();
+  const sp = await searchParams;
+  // ?demo=1: the made-up company and sample bookings, no login, nothing saved.
+  const demo = sp.demo === "1";
+  const partner = demo ? demoPartner() : await currentBookingPartner();
   if (!partner) redirect("/booking/login");
-  const want = (await searchParams).tab;
+  const want = sp.tab;
   const tab: Tab = TABS.some((t) => t.key === want) ? (want as Tab) : "schedule";
   const color = partner.settings.brandColor;
   const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
@@ -37,7 +40,7 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
           {TABS.map((t) => (
             <Link
               key={t.key}
-              href={`/booking/partner?tab=${t.key}`}
+              href={`/booking/partner?tab=${t.key}${demo ? "&demo=1" : ""}`}
               className="flex-1 border-b-2 py-3 text-center text-sm font-semibold"
               style={t.key === tab ? { borderColor: color, color } : { borderColor: "transparent", color: "#525252" }}
             >
@@ -47,13 +50,13 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
         </div>
       </nav>
       <main className="mx-auto w-full max-w-xl px-4 pb-16 pt-4">
-        {tab === "schedule" && <BookingList bookings={await bookingsFor(partner.id)} today={easternToday()} color={color} />}
+        {tab === "schedule" && <BookingList bookings={demo ? demoBookings(easternToday()) : await bookingsFor(partner.id)} today={easternToday()} color={color} />}
 
         {tab === "links" && (
           <LinksTab
             bookingLink={bookingLink}
             referrers={partner.settings.referrers}
-            counts={await referralCounts(partner.id)}
+            counts={demo ? { js: 1 } : await referralCounts(partner.id)}
             color={color}
           />
         )}

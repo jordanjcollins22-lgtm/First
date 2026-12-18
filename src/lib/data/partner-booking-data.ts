@@ -76,7 +76,40 @@ async function toPartner(row: any): Promise<BookingPartner> {
   };
 }
 
+/**
+ * /booking/demo: a made-up roofing company, so the page can be shown before
+ * any real partner is set up. Nothing about it touches the database.
+ */
+export const DEMO_SLUG = "demo";
+export function demoPartner(): BookingPartner {
+  return {
+    id: "demo",
+    slug: DEMO_SLUG,
+    username: "demo",
+    companyName: "Signature Restoration",
+    logoPath: null,
+    logoUrl: null,
+    settings: mergePartnerBooking({ phone: "(410) 555-0100", brandColor: "#7f1d1d" }),
+  };
+}
+
+/** Sample bookings for the demo schedule (made-up people). */
+export function demoBookings(today: string): PartnerBooking[] {
+  const day = (n: number) => {
+    const d = new Date(`${today}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const base = { photos: [], photoUrls: [], isTest: false, createdAt: "" };
+  return [
+    { ...base, id: "d1", date: day(1), time: "10:00", name: "Mary Sample", email: "mary@example.com", phone: "+14105550123", address: "12 Main St, Bel Air, MD 21014", notes: "Shingles blew off in the last storm, small leak over the kitchen.", refCode: "js", refName: "JS Landscaping", status: "booked" },
+    { ...base, id: "d2", date: day(1), time: "12:00", name: "Tom Example", email: "tom@example.com", phone: "+14105550199", address: "4 Oak Ct, Abingdon, MD 21009", notes: "Roof is 22 years old, want a quote to replace.", refCode: null, refName: null, status: "booked" },
+    { ...base, id: "d3", date: day(3), time: "14:00", name: "Linda Demo", email: "linda@example.com", phone: "+14105550142", address: "88 Ridge Rd, Fallston, MD 21047", notes: "Insurance claim for hail damage.", refCode: null, refName: null, status: "booked" },
+  ];
+}
+
 export async function partnerBySlug(slug: string): Promise<BookingPartner | null> {
+  if (slug === DEMO_SLUG) return demoPartner();
   if (!/^[a-z0-9-]{2,60}$/.test(slug)) return null;
   const { data } = await db()
     .from("booking_partners")
@@ -127,6 +160,7 @@ export async function sessionKeyForLogin(username: string, password: string): Pr
 
 /** Live bookings' times from today on: "YYYY-MM-DD HH:MM". */
 export async function takenSlots(partnerId: string): Promise<string[]> {
+  if (partnerId === "demo") return [];
   const { data } = await db()
     .from("partner_bookings")
     .select("slot_date, slot_time")
