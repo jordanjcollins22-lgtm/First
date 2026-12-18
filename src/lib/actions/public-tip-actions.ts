@@ -208,7 +208,9 @@ export async function settleTip(tipId: string): Promise<void> {
         status: "paid",
         // What Stripe says arrived, not what we asked for. A client who edited
         // the amount in the sheet gets credited what they actually sent.
-        amount_cents: session.amount_total ?? undefined,
+        // On a final invoice the tip shares a checkout with the bill, so the
+        // session says how much of the total was the tip.
+        amount_cents: Number(session.metadata?.tip_cents) > 0 ? Number(session.metadata?.tip_cents) : session.amount_total ?? undefined,
         paid_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })

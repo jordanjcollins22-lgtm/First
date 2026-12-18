@@ -6,6 +6,7 @@ import { isStripeConfigured } from "@/lib/env";
 import { stripeClient } from "@/lib/stripe-customer";
 import { outboundBaseUrl } from "@/lib/base-url";
 import { absolute } from "@/lib/proposal-flow";
+import { sendOutbound } from "@/lib/email/outbound";
 import {
   DEMO_PARTNER_ID,
   demoCreate,
@@ -14,20 +15,40 @@ import {
   demoUpdate,
   isDemoSlug,
 } from "@/lib/data/detail-demo";
-import { currentPartner, keyForLogin, partnerQuote, detailQuoteBySlug, PARTNER_COOKIE } from "@/lib/data/detail-quotes-data";
+import {
+  currentPartner,
+  keyForLogin,
+  passwordMatches,
+  partnerQuote,
+  detailQuoteBySlug,
+  partnerIdForSlug,
+  takenSlots,
+  PARTNER_COOKIE,
+} from "@/lib/data/detail-quotes-data";
 import { cookies } from "next/headers";
 import { DEMO_KEY } from "@/lib/data/detail-demo";
 import {
   addOnPnl,
   completionTime,
+  isSlot,
+  mergeBooking,
   mergeSettings,
+  openDays,
+  slotLabel,
   pricePicks,
   quotePrice,
   settingsProblems,
   VEHICLE_TYPES,
   type DetailAddOn,
+  type DetailProduct,
+  type DetailDiscount,
+  applyDiscount,
+  shortMoney,
+  type ProductUse,
+  withCosts,
   type DetailExpense,
   type DetailPick,
+  type DetailQuote,
   type DetailSettings,
   type DetailVehicle,
 } from "@/lib/detail-quotes";
@@ -58,7 +79,9 @@ function fail(err: unknown): Failed {
 }
 
 /** A blank quote with Apex's standard service and add-on menu, ready to fill in. */
-export async function createDetailQuote(): Promise<{ ok: true; id: string } | Failed> {
+export async function createDetailQuote(): Promise<
+  { ok: true; id: string } | Failed
+> {
   try {
     const partner = await currentPartner();
     if (!partner) return { ok: false, message: "Please log in again." };
@@ -98,6 +121,8 @@ export interface DetailQuoteInput {
   vehicles: DetailVehicle[];
   expenses: DetailExpense[];
   notes: string[];
+  /** Key of the one discount from Settings, or empty for none. */
+  discountKey?: string;
 }
 
 function cents(n: unknown): number {
@@ -137,6 +162,7 @@ function clean(input: DetailQuoteInput): DetailQuoteInput {
       .map((n) => text(n, 300))
       .filter(Boolean)
       .slice(0, 10),
+    discountKey: text(input.discountKey ?? "", 40),
   };
 }
 
@@ -154,7 +180,8 @@ function quoteBlockers(q: DetailQuoteInput): string[] {
  * from the partner's Settings, with the price raised just enough to keep 50%
  * if this job's expenses call for it. With approve, the client link turns on.
  */
-export async function saveDetailQuote(id: string,
+export async function saveDetailQuote(
+  id: string,
   input: DetailQuoteInput,
   approve: boolean,
 ): Promise<{ ok: true; slug: string; status: string } | Failed> {
@@ -176,6 +203,17 @@ export async function saveDetailQuote(id: string,
     }
     const s = partner.settings;
     const price = quotePrice(s, q.vehicles, q.expenses, partner.feeBps);
+    const d = applyDiscount(
+      price.baseCents,
+      s.discounts.find((x) => x.key === q.discountKey),
+      q.expenses,
+      partner.feeBps,
+    );
+    if (approve && d.tooBig)
+      return {
+        ok: false,
+        message: `That discount takes this job under 50%. The most it can take off is ${shortMoney(d.maxOffCents)}.`,
+      };
     const addOns = s.addOns.filter(
       (a) => a.label.trim() && a.cents > 0 && addOnPnl(a, partner.feeBps).ok,
     );
@@ -189,7 +227,8 @@ export async function saveDetailQuote(id: string,
       vehicles: q.vehicles,
       expenses: q.expenses,
       notes: q.notes,
-      baseCents: price.baseCents,
+      baseCents: d.baseCents,
+      discount: d.discount,
       addOns,
       serviceTitle: s.serviceTitle,
       serviceSubtitle: s.serviceSubtitle,
@@ -214,6 +253,7 @@ export async function saveDetailQuote(id: string,
         expenses: fields.expenses,
         notes: fields.notes,
         base_cents: fields.baseCents,
+        discount: fields.discount,
         add_ons: fields.addOns,
         service_title: fields.serviceTitle,
         service_subtitle: fields.serviceSubtitle,
@@ -237,7 +277,8 @@ export async function saveDetailQuote(id: string,
 }
 
 /** The partner's Settings. Add-ons that don't keep 50% can't be saved. */
-export async function saveDetailSettings(input: DetailSettings,
+export async function saveDetailSettings(
+  input: DetailSettings,
 ): Promise<{ ok: true } | Failed> {
   try {
     const partner = await currentPartner();
@@ -249,7 +290,19 @@ export async function saveDetailSettings(input: DetailSettings,
         priceCents: cents(raw.vehicles[t].priceCents),
         hours: Math.min(24, Math.max(0, Number(raw.vehicles[t].hours) || 0)),
       };
-    const s: DetailSettings = {
+    const products = arr<DetailProduct>(raw.products)
+      .slice(0, 40)
+      .map((p, i) => ({
+        id: text(p.id, 40).replace(/[^a-z0-9-]/gi, "") || `p-${i + 1}`,
+        name: text(p.name, 80),
+        url: /^https?:\/\//i.test(String(p.url ?? "")) ? text(p.url, 500) : "",
+        priceCents: cents(p.priceCents),
+        size: Math.min(100000, Math.max(0, Number(p.size) || 0)),
+        unit: text(p.unit, 20),
+        perDetail: Math.min(100000, Math.max(0, Number(p.perDetail) || 0)),
+      }))
+      .filter((p) => p.name);
+    const s: DetailSettings = withCosts({
       serviceTitle: text(raw.serviceTitle, 80) || "Complete Detail",
       serviceSubtitle: text(raw.serviceSubtitle, 80),
       serviceBlurb: text(raw.serviceBlurb, 400),
@@ -263,7 +316,12 @@ export async function saveDetailSettings(input: DetailSettings,
         .slice(0, 15),
       vehicles,
       laborRateCents: cents(raw.laborRateCents),
-      suppliesPerVehicleCents: cents(raw.suppliesPerVehicleCents),
+      suppliesPerVehicleCents: 0,
+      products,
+      materialMarkupPct: Math.min(
+        500,
+        Math.max(0, Number(raw.materialMarkupPct) || 0),
+      ),
       travelCents: cents(raw.travelCents),
       addOns: arr<DetailAddOn>(raw.addOns)
         .slice(0, 20)
@@ -271,11 +329,34 @@ export async function saveDetailSettings(input: DetailSettings,
           key: text(a.key, 40).replace(/[^a-z0-9-]/gi, "") || `addon-${i + 1}`,
           label: text(a.label, 80),
           cents: cents(a.cents),
-          costCents: cents(a.costCents),
+          costCents: 0,
+          minutes: Math.min(600, Math.max(0, Number(a.minutes) || 0)),
+          uses: arr<ProductUse>(a.uses)
+            .filter((u) => products.some((p) => p.id === u.productId))
+            .map((u) => ({
+              productId: u.productId,
+              amount: Math.min(100000, Math.max(0, Number(u.amount) || 0)),
+            }))
+            .filter((u) => u.amount > 0)
+            .slice(0, 10),
         }))
         .filter((a) => a.label && a.cents > 0),
+      discounts: arr<DetailDiscount>(raw.discounts)
+        .slice(0, 20)
+        .map((x, i) => ({
+          key: text(x.key, 40).replace(/[^a-z0-9-]/gi, "") || `disc-${i + 1}`,
+          label: text(x.label, 60),
+          kind:
+            x.kind === "dollars" ? ("dollars" as const) : ("percent" as const),
+          amount:
+            x.kind === "dollars"
+              ? cents(x.amount)
+              : Math.min(100, Math.max(0, Number(x.amount) || 0)),
+        }))
+        .filter((x) => x.label && x.amount > 0),
       cancellation: raw.cancellation,
-    };
+      booking: mergeBooking(raw.booking),
+    });
     const problems = settingsProblems(s, partner.feeBps);
     if (problems.length) return { ok: false, message: problems[0] };
 
@@ -294,7 +375,8 @@ export async function saveDetailSettings(input: DetailSettings,
   }
 }
 
-export async function deleteDetailQuote(id: string,
+export async function deleteDetailQuote(
+  id: string,
 ): Promise<{ ok: true } | Failed> {
   try {
     const partner = await currentPartner();
@@ -307,11 +389,12 @@ export async function deleteDetailQuote(id: string,
       await demoDelete(id);
       return { ok: true };
     }
-    await createAdminClient()
+    const { error } = await createAdminClient()
       .from("detail_quotes")
       .delete()
       .eq("id", id)
       .eq("partner_id", partner.id);
+    if (error) throw error;
     return { ok: true };
   } catch (err) {
     return fail(err);
@@ -355,7 +438,7 @@ export async function startDetailCheckout(input: {
             currency: "usd",
             unit_amount: quote.baseCents,
             product_data: {
-              name: `Apex Shine: ${quote.serviceTitle}${vehicles ? ` (${vehicles})` : ""}`,
+              name: `Apex Shine: ${quote.serviceTitle}${vehicles ? ` (${vehicles})` : ""}${quote.discount ? `, ${quote.discount.label} applied` : ""}`,
               ...(quote.address ? { description: quote.address } : {}),
             },
           },
@@ -402,27 +485,157 @@ export async function startDetailCheckout(input: {
   }
 }
 
-const SESSION = { path: "/detail", httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, maxAge: 60 * 60 * 24 * 30 };
-
-/** Log the partner in. A wrong try waits a second, so guessing is slow. */
-export async function loginDetailPartner(username: string, password: string): Promise<{ ok: true } | Failed> {
+/**
+ * The client picks their day and start time after paying. Only a paid quote
+ * with no time yet, and only a time that's still open on Apex's schedule.
+ */
+export async function bookDetailSlot(input: {
+  slug: string;
+  slot: string;
+}): Promise<{ ok: true; label: string } | Failed> {
   try {
-    const key = await keyForLogin(String(username ?? ""), String(password ?? ""));
-    if (!key) {
-      await new Promise((r) => setTimeout(r, 1000));
-      return { ok: false, message: "That username and password don't match." };
+    if (isDemoSlug(input.slug))
+      return { ok: false, message: "Demo link: nothing is booked." };
+    const quote = await detailQuoteBySlug(input.slug, false);
+    if (!quote) return { ok: false, message: "This quote wasn't found." };
+    if (quote.status !== "paid")
+      return { ok: false, message: "Please pay first, then pick your time." };
+    if (quote.bookedFor)
+      return {
+        ok: false,
+        message: `You're already booked for ${slotLabel(quote.bookedFor)}. Text us to change it.`,
+      };
+    if (!isSlot(input.slot))
+      return { ok: false, message: "Pick a day and time." };
+    const partnerId = await partnerIdForSlug(quote.slug);
+    if (!partnerId) return { ok: false, message: "This quote wasn't found." };
+    const open = openDays(quote.booking, await takenSlots(partnerId));
+    const [date, time] = input.slot.split(" ");
+    if (!open.some((d) => d.date === date && d.times.includes(time)))
+      return {
+        ok: false,
+        message: "That time was just taken. Please pick another.",
+      };
+    const label = slotLabel(input.slot);
+    const { data, error } = await createAdminClient()
+      .from("detail_quotes")
+      .update({
+        booked_for: input.slot,
+        service_date: label,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", quote.id)
+      .is("booked_for", null)
+      .select("id");
+    if (error) {
+      // The unique index: someone else got this time a moment ago.
+      if (error.code === "23505")
+        return {
+          ok: false,
+          message: "That time was just taken. Please pick another.",
+        };
+      throw error;
     }
-    (await cookies()).set(PARTNER_COOKIE, key, SESSION);
-    return { ok: true };
+    if (!data?.length)
+      return { ok: false, message: "You're already booked. Text us to change it." };
+    // Tell Apex right away. A failed email never undoes the booking.
+    await emailNewBooking(quote, label).catch((err) =>
+      console.error("couldn't email Apex about a booking:", err),
+    );
+    return { ok: true, label };
   } catch (err) {
     return fail(err);
   }
 }
 
-/** The demo, with made-up quotes only. */
-export async function startDetailDemo(): Promise<{ ok: true }> {
-  (await cookies()).set(PARTNER_COOKIE, DEMO_KEY, { ...SESSION, maxAge: 60 * 60 * 24 });
-  return { ok: true };
+/** The booking email to Apex: when, who, where, and what to do on each car. */
+async function emailNewBooking(quote: DetailQuote, label: string) {
+  const to = quote.booking.notifyEmail;
+  if (!to) return;
+  const admin = createAdminClient();
+  // Apex has no organization of its own: send from JS's verified domain.
+  const { data: domain } = await admin
+    .from("email_domains")
+    .select("organization_id")
+    .eq("stream", "transactional")
+    .eq("status", "verified")
+    .limit(1)
+    .maybeSingle();
+  if (!domain) {
+    console.error("no verified email domain for the Apex booking email");
+    return;
+  }
+  const picks = pricePicks(quote, quote.picks);
+  const cars = quote.vehicles.map((v) => {
+    const extra = picks
+      .filter((p) => p.vehicle.key === v.key)
+      .map((p) => p.addOn.label);
+    return `- ${v.name || v.type}: ${quote.serviceTitle}${extra.length ? ` + ${extra.join(", ")}` : ""}`;
+  });
+  const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
+  const text = [
+    `${quote.clientName || "A client"} just booked their detail.`,
+    "",
+    `When: ${label}`,
+    `Where: ${quote.address || "(no address on the quote)"}`,
+    `Paid: ${shortMoney(quote.amountPaidCents ?? 0)}`,
+    "",
+    "What to do:",
+    ...cars,
+    ...(quote.request ? ["", `They asked for: ${quote.request}`] : []),
+    "",
+    `Your schedule: ${base}/detail/partner`,
+  ].join("\n");
+  const res = await sendOutbound({
+    organizationId: domain.organization_id,
+    to,
+    subject: `New booking: ${quote.clientName || "client"}, ${label}`,
+    text,
+    fromName: "Apex Shine bookings",
+  });
+  if (!res.ok) console.error("Apex booking email failed:", res.message);
+}
+
+const DEMO_PASSWORD_HASH =
+  "27476dcb34e94f2c673b6d6237620951:dbd6294f45db1cc84a04e3eddb0bf35a9e9468aa40b1003eff907f0842c9c208e62de85403a61a29f30d7d1ba078fc907759a2448a0f3d92583ad15c2fe088d6";
+
+const SESSION = {
+  path: "/detail",
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  maxAge: 60 * 60 * 24 * 30,
+};
+
+/** Log the partner in. A wrong try waits a second, so guessing is slow. */
+export async function loginDetailPartner(
+  username: string,
+  password: string,
+): Promise<{ ok: true } | Failed> {
+  try {
+    const name = String(username ?? "")
+      .trim()
+      .toLowerCase();
+    // Demo login: made-up quotes kept in a cookie, nothing touches the database.
+    const key =
+      name === "demo"
+        ? passwordMatches(String(password ?? ""), DEMO_PASSWORD_HASH)
+          ? DEMO_KEY
+          : null
+        : await keyForLogin(name, String(password ?? ""));
+    if (!key) {
+      await new Promise((r) => setTimeout(r, 1000));
+      return { ok: false, message: "That username and password don't match." };
+    }
+    (await cookies()).set(
+      PARTNER_COOKIE,
+      key,
+      key === DEMO_KEY ? { ...SESSION, maxAge: 60 * 60 * 24 } : SESSION,
+    );
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
 }
 
 export async function logoutDetailPartner(): Promise<{ ok: true }> {

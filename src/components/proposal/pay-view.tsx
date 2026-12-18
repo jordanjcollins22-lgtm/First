@@ -20,6 +20,7 @@ import {
 import type { OfflineMethod } from "@/lib/collect-payment";
 import { PREVIEW_BLOCKED, schedulePath } from "@/lib/proposal-flow";
 import { SameDayBanner } from "@/components/proposal/same-day-banner";
+import { checkTipAmount, type TipOption } from "@/lib/tips";
 import { PayInPlace } from "@/components/proposal/pay-in-place";
 
 function money(cents: number): string {
@@ -45,7 +46,13 @@ export function PayView({
   sameDayEndsAt = null,
   sameDayCents = 0,
   sameDaySalting = true,
+  tipOptions = null,
+  finalInvoice = false,
 }: {
+  /** Suggested tips, when this page asks for one (final invoices). Null hides the tip box. */
+  tipOptions?: TipOption[] | null;
+  /** The bill for finished work rather than a deposit on a new job. */
+  finalInvoice?: boolean;
   /** False when the free salting was switched off on this proposal. */
   sameDaySalting?: boolean;
   /** The same-day 10% in the price shown, which cash or check gives back. */
@@ -73,6 +80,48 @@ export function PayView({
   // Cash or check: the choice, then the confirmation before moving on.
   const [offline, setOffline] = useState<"closed" | "choosing" | "done">("closed");
   const [offlineMessage, setOfflineMessage] = useState<string | null>(null);
+  // The tip, in cents. Zero is "no tip", which is the default: a tip box
+  // that starts on an amount is a tip somebody did not choose to leave.
+  const [tipCents, setTipCents] = useState(0);
+  const [customTip, setCustomTip] = useState("");
+  const [tipError, setTipError] = useState<string | null>(null);
+  // A final invoice asks how they want to pay first, then shows only that
+  // way. Two payment panels at once read as two bills.
+  const stepped = finalInvoice;
+  const [method, setMethod] = useState<"card" | "bank" | "cash" | null>(null);
+  const shows = (m: "card" | "bank" | "cash") => !stepped || method === m;
+
+  function pickMethod(m: "card" | "bank" | "cash" | null) {
+    setError(null);
+    setMethod(m);
+    setOffline(m === "cash" ? "choosing" : "closed");
+    if (m !== "card") pickTip(0);
+  }
+  // Shown in the internal preview too, so the office sees what the client will.
+  const asksForTip = Boolean(tipOptions && tipOptions.length > 0 && (canCharge || preview));
+
+  function pickTip(cents: number) {
+    setCustomTip("");
+    setTipError(null);
+    setTipCents(cents);
+  }
+
+  function typeTip(value: string) {
+    setCustomTip(value);
+    if (!value.trim()) {
+      setTipError(null);
+      setTipCents(0);
+      return;
+    }
+    const checked = checkTipAmount(value);
+    if (checked.ok) {
+      setTipError(null);
+      setTipCents(checked.cents);
+    } else {
+      setTipError(checked.message);
+      setTipCents(0);
+    }
+  }
 
   function chooseOffline(method: OfflineMethod) {
     if (preview) {
@@ -104,9 +153,19 @@ export function PayView({
     setError(null);
     setBusyId(overTime ? "over_time" : byBank ? "bank" : option.id);
 
+    // A tip rides on the card payment for the whole amount only. The bank
+    // and Klarna pay the bill; a tip on those is left at the door.
+    const tip = asksForTip && option.id === "full" && !overTime && !byBank ? tipCents : 0;
+    if (tip > 0 && tipError) {
+      setBusyId(null);
+      setError(tipError);
+      return;
+    }
+
     // Straight to the wallet sheet where we can. The redirect below is the
     // fallback for a business that has not put its publishable key in yet.
-    if (publishableKey) {
+    // A tip always goes through checkout, where it is a line of its own.
+    if (publishableKey && tip === 0) {
       start(async () => {
         const result = await startProposalPayment({
           token,
@@ -131,6 +190,7 @@ export function PayView({
         instalments: 1,
         overTime,
         byBank,
+        tipCents: tip,
       });
       if (!result.ok) {
         setBusyId(null);
@@ -156,9 +216,11 @@ export function PayView({
         {/* Not "how would you like to pay" any more. There is one way, and
             asking a question with one answer reads like something is
             missing. */}
-        <h1 className="mt-1 text-2xl font-bold">Last step</h1>
+        <h1 className="mt-1 text-2xl font-bold">{finalInvoice ? "Final invoice" : "Last step"}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Settle up and pick the day you would like us.
+          {finalInvoice
+            ? `Your balance for the finished work is ${money(context.totalCents)}.`
+            : "Settle up and pick the day you would like us."}
         </p>
       </div>
 
@@ -179,7 +241,71 @@ export function PayView({
         />
       ) : (
         <>
-      {options.map((option) => {
+      {stepped && method === null && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
+          <p className="font-semibold">How would you like to pay?</p>
+          <Button type="button" size="xl" className="w-full" onClick={() => pickMethod("card")}>
+            Card, Apple Pay or Google Pay
+          </Button>
+          {canCharge && (
+            <Button type="button" size="xl" variant="outline" className="w-full" onClick={() => pickMethod("bank")}>
+              Bank transfer (no fee)
+            </Button>
+          )}
+          <Button type="button" size="xl" variant="outline" className="w-full" onClick={() => pickMethod("cash")}>
+            Cash or check
+          </Button>
+        </div>
+      )}
+
+      {asksForTip && shows("card") && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
+          <div>
+            <p className="font-semibold">Add a tip for the crew</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Optional. Every dollar goes to the people who did the work.
+            </p>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            <Button
+              type="button"
+              size="lg"
+              variant={tipCents === 0 && !customTip ? "default" : "outline"}
+              onClick={() => pickTip(0)}
+            >
+              No tip
+            </Button>
+            {tipOptions!.map((tip) => (
+              <Button
+                key={tip.cents}
+                type="button"
+                size="lg"
+                variant={tipCents === tip.cents && !customTip ? "default" : "outline"}
+                className="flex h-auto flex-col py-2"
+                onClick={() => pickTip(tip.cents)}
+              >
+                <span>{tip.label}</span>
+                {tip.note && <span className="text-[11px] font-normal opacity-80">{tip.note}</span>}
+              </Button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Other amount $</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={customTip}
+              onChange={(e) => typeTip(e.target.value)}
+              placeholder="0"
+              aria-label="Tip amount"
+              className="h-10 w-28 rounded-lg border border-border bg-background px-3 text-base"
+            />
+          </label>
+          {tipError && <p className="text-sm text-destructive">{tipError}</p>}
+        </div>
+      )}
+
+      {shows("card") && options.map((option) => {
         const amount = option.keepsDiscount
           ? context.totalCents
           : context.totalCents + context.discountCents;
@@ -189,8 +315,12 @@ export function PayView({
             className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4"
           >
             <div>
-              <p className="font-semibold">{option.label}</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">{option.detail}</p>
+              <p className="font-semibold">{finalInvoice && option.id === "full" ? "Pay by card" : option.label}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {finalInvoice && option.id === "full"
+                  ? "Card, Apple Pay or Google Pay on the next screen. Your receipt is emailed to you."
+                  : option.detail}
+              </p>
             </div>
 
             <Button
@@ -205,7 +335,9 @@ export function PayView({
                 ? canCharge
                   ? "Opening secure checkout…"
                   : "Just a moment…"
-                : `${canCharge ? "Pay" : "Confirm"} ${money(amount)}`}
+                : asksForTip && option.id === "full" && tipCents > 0
+                  ? `Pay ${money(amount)} + ${money(tipCents)} tip by card`
+                  : `${canCharge ? "Pay" : "Confirm"} ${money(amount)}${asksForTip && option.id === "full" ? " by card" : ""}`}
             </Button>
 
             {/* Before the tap, never on the receipt. A surcharge has to be
@@ -214,6 +346,7 @@ export function PayView({
             {canCharge && surchargeCents(amount) > 0 && (
               <p className="text-center text-xs text-muted-foreground">
                 {surchargeNotice(amount)}
+                {asksForTip && option.id === "full" && " No fee on the tip."}
               </p>
             )}
           </div>
@@ -223,7 +356,7 @@ export function PayView({
       {/* Paying straight from their bank (ACH), free to the client, for
           somebody who would otherwise write a check and drive it over. Only on the in-page form, which is where the bank sign-in
           lives. */}
-      {canCharge && options.some((o) => o.id === "full") && (
+      {canCharge && shows("bank") && options.some((o) => o.id === "full") && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
           <div>
             <p className="font-semibold">Pay from your bank</p>
@@ -247,7 +380,8 @@ export function PayView({
       {/* Paying over time: the lender pays us in full now and the client
           pays them monthly, so nothing here commits the business to terms.
           Only where we can take a payment at all. */}
-      {canCharge && options.some((o) => o.id === "full") && (
+      {/* Not on a final invoice: the work is done and the bill is small. */}
+      {canCharge && !finalInvoice && options.some((o) => o.id === "full") && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
           <div>
             <p className="font-semibold">Pay over time</p>
@@ -273,7 +407,7 @@ export function PayView({
           card fee. Off to the side until asked for: the card button is the
           one most people want, and a choice presented as equal gets taken
           by people who did not mean to. */}
-      {offline === "done" && offlineMessage ? (
+      {stepped && method !== "cash" ? null : offline === "done" && offlineMessage ? (
         <div className="rounded-2xl border border-primary/40 bg-primary/5 p-4 text-center text-sm">{offlineMessage}</div>
       ) : offline === "choosing" ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
@@ -296,13 +430,21 @@ export function PayView({
               {busyId === "cash" ? "Just a moment…" : "Cash"}
             </Button>
           </div>
-          <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setOffline("closed")}>
-            Never mind, I&apos;ll pay by card
-          </button>
+          {!stepped && (
+            <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setOffline("closed")}>
+              Never mind, I&apos;ll pay by card
+            </button>
+          )}
         </div>
       ) : (
         <button type="button" className="text-center text-sm text-primary underline" onClick={() => setOffline("choosing")}>
           Rather pay by cash or check?
+        </button>
+      )}
+
+      {stepped && method !== null && offline !== "done" && (
+        <button type="button" className="text-center text-sm text-primary underline" onClick={() => pickMethod(null)}>
+          Change how I pay
         </button>
       )}
 

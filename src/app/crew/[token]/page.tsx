@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { FocusableSiteMap } from "@/components/proposal/focusable-site-map";
 import { CrewPhoto } from "@/components/crew/crew-photo";
+import { CrewReportForm } from "@/components/crew/report-form";
 import { LotPicker } from "@/components/intake/lot-picker";
 import { canvasImageUrl } from "@/lib/canvas-image-url";
 import { crewZoneLabel, jobIdFromCrewToken } from "@/lib/crew-link";
-import { loadCrewJob } from "@/lib/data/crew-job";
+import { loadCrewJob, loadCrewLayout } from "@/lib/data/crew-job";
+import { loadCrewReports } from "@/lib/data/crew-reports";
 import { fetchLotFromCounty } from "@/lib/data/lot-map";
 import { isSupabaseConfigured } from "@/lib/env";
 import { PREVIEW } from "@/lib/storage-image-url";
@@ -28,6 +31,8 @@ function dayLabel(day: string): string {
 /**
  * The crew's page for one job, opened from a texted link with no login:
  * the address, what's left to do on this visit and any hazard, the scope area by area, the site map and the photos.
+ * At the bottom a technician can report from the job: the client is asking for more work, or something had to go in
+ * a different spot (those stay on the page as "Changed on site" until the office reprints the sheet).
  * Nothing about money: no client price and no crew pay (the link gets forwarded to contractors, whose fee only the
  * office knows). The office's project notes stay off it (hazards are still picked out of them).
  */
@@ -45,9 +50,15 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
     );
   }
 
-  const hasMap = Boolean(job.siteImagePath && job.siteImageTransform);
+  const reports = await loadCrewReports(job.jobId);
+  const moved = reports.filter((r) => r.kind === "position_change");
+  const asked = reports.filter((r) => r.kind === "extra_work");
+  const areas = [...new Set(job.zones.map((z, i) => crewZoneLabel(z.zoneName, i + 1)))];
+
+  const layout = await loadCrewLayout(job.jobId);
+  const hasMap = !layout && Boolean(job.siteImagePath && job.siteImageTransform);
   const lot =
-    !hasMap && job.lat != null && job.lng != null ? await fetchLotFromCounty(job.lat, job.lng, job.address).catch(() => null) : null;
+    !layout && !hasMap && job.lat != null && job.lng != null ? await fetchLotFromCounty(job.lat, job.lng, job.address).catch(() => null) : null;
   const drawn = job.zones.filter((z) => z.points.length >= 2);
   const frame =
     hasMap && drawn.length
@@ -84,6 +95,34 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
         </section>
       )}
 
+      {moved.length > 0 && (
+        <section id="reports" className="flex flex-col gap-3 rounded-lg border-2 border-blue-600 bg-blue-50 p-4 text-blue-950">
+          <div>
+            <h2 className="text-sm font-bold uppercase tracking-wider">Changed on site</h2>
+            <p className="text-sm">Install it this way, not the way the printed sheet shows.</p>
+          </div>
+          {moved.map((r) => (
+            <article key={r.id} className="flex flex-col gap-2">
+              <p className="text-base font-medium leading-relaxed">
+                {r.area ? <span className="font-bold">{r.area}: </span> : null}
+                {r.note}
+              </p>
+              {r.photoPaths.length > 0 && (
+                <div className="flex snap-x gap-2 overflow-x-auto pb-1">
+                  {r.photoPaths.map((p) => (
+                    <CrewPhoto key={p} href={canvasImageUrl(p)} src={canvasImageUrl(p, PREVIEW)} alt="Where it is now" />
+                  ))}
+                </div>
+              )}
+              <p className="text-xs">
+                {r.reporterName ? `${r.reporterName}, ` : ""}
+                {dayLabel(r.createdAt.slice(0, 10))}
+              </p>
+            </article>
+          ))}
+        </section>
+      )}
+
       {job.leftToDo && (
         <section className="flex flex-col gap-1 rounded-lg border-2 border-primary p-4">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
@@ -91,6 +130,17 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
           </h2>
           <p className="text-base font-medium leading-relaxed">{job.leftToDo}</p>
           <p className="text-xs text-muted-foreground">The full scope is below for reference.</p>
+        </section>
+      )}
+
+      {layout && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Install layout</h2>
+          <a href={canvasImageUrl(layout)} target="_blank" rel="noopener noreferrer" className="block">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={canvasImageUrl(layout)} alt="Where each run goes" className="block h-auto w-full rounded-lg border" />
+          </a>
+          <p className="text-xs text-muted-foreground">Tap the picture to zoom in.</p>
         </section>
       )}
 
@@ -118,6 +168,12 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
           />
         </section>
       ) : null}
+
+      {(layout || hasMap || lot) && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The map is a guide and isn&apos;t always exact. If it doesn&apos;t match what you see on site, go by the photos below.
+        </p>
+      )}
 
       {job.zones.length > 0 && (
         <section className="flex flex-col gap-4">
@@ -163,6 +219,25 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
       )}
 
       {job.zones.length === 0 && !job.leftToDo && <p className="text-sm text-muted-foreground">No written scope yet. Check with the office.</p>}
+
+      {asked.length > 0 && (
+        <section id={moved.length ? undefined : "reports"} className="flex flex-col gap-2 rounded-lg border p-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Client asked for more · with the office</h2>
+          <ul className="list-disc pl-5 text-sm leading-relaxed">
+            {asked.map((r) => (
+              <li key={r.id}>
+                {r.area ? <span className="font-semibold">{r.area}: </span> : null}
+                {r.note}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">Not part of the job until the office adds it. Don&apos;t give a price.</p>
+        </section>
+      )}
+
+      <Suspense fallback={null}>
+        <CrewReportForm token={job.jobId} areas={areas} />
+      </Suspense>
 
       <p className="text-xs text-muted-foreground">Questions on site? Call the office before changing the plan.</p>
     </main>

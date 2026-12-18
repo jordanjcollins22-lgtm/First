@@ -1,14 +1,21 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { startDetailCheckout } from "@/lib/actions/public-detail-actions";
+import {
+  bookDetailSlot,
+  startDetailCheckout,
+} from "@/lib/actions/public-detail-actions";
 import {
   cancellationLines,
+  discountLabel,
   money,
   pricePicks,
   shortMoney,
+  slotLabel,
+  timeLabel,
   totalCents,
   type DetailQuote,
+  type OpenDay,
 } from "@/lib/detail-quotes";
 import {
   ApexHeader,
@@ -29,11 +36,14 @@ export function DetailQuoteView({
   quote,
   preview,
   embedded = false,
+  openDays = [],
 }: {
   quote: DetailQuote;
   preview: boolean;
   /** Inside the partner's preview screen, which has its own buttons. */
   embedded?: boolean;
+  /** Days and start times still open, once paid and not booked yet. */
+  openDays?: OpenDay[];
 }) {
   const paidCents =
     quote.status === "paid" ? (quote.amountPaidCents ?? 0) : null;
@@ -91,13 +101,16 @@ export function DetailQuoteView({
               Paid. Thank you!
             </div>
             <p className="mt-1 text-sm text-white/85">
-              We received {money(paidCents)}.
-              {quote.serviceDate
-                ? ` You're booked for ${quote.serviceDate}.`
-                : ""}{" "}
-              We&apos;ll text you to confirm the time, then we come to you.
+              We received {money(paidCents)}.{" "}
+              {quote.bookedFor
+                ? `You're booked for ${slotLabel(quote.bookedFor)}. We come to you, so just have the vehicle${many ? "s" : ""} there.`
+                : "One last step: pick the day and time you want us."}
             </p>
           </Panel>
+        )}
+
+        {paidCents != null && !quote.bookedFor && !embedded && (
+          <SchedulePicker slug={quote.slug} days={openDays} />
         )}
 
         {/* Vehicles */}
@@ -289,8 +302,20 @@ export function DetailQuoteView({
           <Panel className="rounded-tl-none">
             <div className="flex justify-between gap-3 text-[15px]">
               <span>{baseLabel}</span>
-              <span className="font-bold">{money(quote.baseCents)}</span>
+              <span className="font-bold">
+                {money(
+                  quote.discount ? quote.discount.beforeCents : quote.baseCents,
+                )}
+              </span>
             </div>
+            {quote.discount && (
+              <div className="mt-1.5 flex justify-between gap-3 text-sm font-bold text-green-400">
+                <span>
+                  {quote.discount.label} ({discountLabel(quote.discount)})
+                </span>
+                <span>−{money(quote.discount.cents)}</span>
+              </div>
+            )}
             {priced.map((p) => (
               <div
                 key={`${p.vehicle.key}:${p.addOn.key}`}
@@ -336,7 +361,10 @@ export function DetailQuoteView({
           </Panel>
         )}
         <Panel className="mt-5">
-          <div className="text-lg font-black uppercase" style={{ color: GOLD_TEXT }}>
+          <div
+            className="text-lg font-black uppercase"
+            style={{ color: GOLD_TEXT }}
+          >
             Cancellation policy
           </div>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
@@ -410,6 +438,120 @@ export function DetailQuoteView({
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+/** After paying: pick a day, then a start time, then confirm. */
+function SchedulePicker({ slug, days }: { slug: string; days: OpenDay[] }) {
+  const [date, setDate] = useState(days[0]?.date ?? "");
+  const [time, setTime] = useState("");
+  const [booked, setBooked] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const day = days.find((d) => d.date === date);
+
+  function confirm() {
+    if (!date || !time) return;
+    setError(null);
+    start(async () => {
+      const res = await bookDetailSlot({ slug, slot: `${date} ${time}` });
+      if (res.ok) setBooked(res.label);
+      else setError(res.message);
+    });
+  }
+
+  if (booked)
+    return (
+      <Panel className="mt-4 text-center">
+        <div className="text-xl font-black" style={{ color: GOLD_TEXT }}>
+          You&apos;re on the schedule
+        </div>
+        <p className="mt-1 text-white/85">{booked}</p>
+      </Panel>
+    );
+
+  return (
+    <div className="mt-4">
+      <GoldTab>Schedule your detail</GoldTab>
+      <Panel className="rounded-tl-none">
+        {days.length === 0 ? (
+          <p className="text-sm text-white/85">
+            No open times showing right now. We&apos;ll text you to set your
+            day.
+          </p>
+        ) : (
+          <>
+            <div className="text-xs font-bold uppercase text-white/70">
+              1. Pick a day
+            </div>
+            <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+              {days.map((d) => {
+                const on = d.date === date;
+                const [wd, md] = d.label.split(", ");
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => {
+                      setDate(d.date);
+                      setTime("");
+                    }}
+                    className="shrink-0 rounded-lg border px-3 py-2 text-center"
+                    style={
+                      on
+                        ? { background: GOLD, color: "#000", borderColor: GOLD_TEXT }
+                        : { borderColor: "rgba(255,255,255,0.25)" }
+                    }
+                  >
+                    <div className="text-xs font-bold uppercase">{wd}</div>
+                    <div className="text-sm font-black">{md}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-4 text-xs font-bold uppercase text-white/70">
+              2. Pick a start time
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {(day?.times ?? []).map((t) => {
+                const on = t === time;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTime(t)}
+                    className="rounded-lg border py-2.5 text-sm font-bold"
+                    style={
+                      on
+                        ? { background: GOLD, color: "#000", borderColor: GOLD_TEXT }
+                        : { borderColor: "rgba(255,255,255,0.25)" }
+                    }
+                  >
+                    {timeLabel(t)}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={confirm}
+              disabled={!time || pending}
+              className="mt-4 w-full rounded-xl py-3.5 text-base font-black uppercase text-black disabled:opacity-40"
+              style={{ background: GOLD }}
+            >
+              {pending
+                ? "Booking…"
+                : time && day
+                  ? `Book ${day.label} at ${timeLabel(time)}`
+                  : "Pick a day and time"}
+            </button>
+            {error && (
+              <p className="mt-2 text-center text-sm text-red-400">{error}</p>
+            )}
+          </>
+        )}
+      </Panel>
     </div>
   );
 }
