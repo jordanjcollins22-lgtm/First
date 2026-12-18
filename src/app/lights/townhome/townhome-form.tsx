@@ -176,7 +176,7 @@ export function TownhomeForm({ days }: { days: { key: string; label: string }[] 
           </form>
         </div>
       </div>
-      <p className="mt-4 text-center text-xs text-white/70">JS Landscaping, Harford County, MD</p>
+      <p className="mt-4 text-center text-xs text-neutral-500">JS Landscaping, Harford County, MD</p>
     </main>
   );
 }
