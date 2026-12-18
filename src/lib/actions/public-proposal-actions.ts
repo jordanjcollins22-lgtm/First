@@ -36,6 +36,7 @@ import { checkTipAmount } from "@/lib/tips";
 import type { Json } from "@/lib/supabase/database.types";
 import { dollars, firstNameOf, friendCreditFor } from "@/lib/client-referral";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * The client's Accept/Decline click — no logged-in user exists, so this runs
@@ -685,6 +686,11 @@ export async function choosePaymentPath(input: {
 
     // A tip only where the page asked for one, only by card for the whole
     // amount, and only an amount the tip page itself would take.
+    // Pay over time is only offered when the booking is signed, never on the
+    // bill for finished work.
+    if (input.overTime && isFinalInvoice(proposal.options)) {
+      return { ok: false, message: "Pay over time is only offered when you sign your booking." };
+    }
     let tipCents = 0;
     if ((input.tipCents ?? 0) > 0) {
       if (!isFinalInvoice(proposal.options) || option.id !== "full" || input.overTime) {
@@ -1153,12 +1159,17 @@ export async function startProposalPayment(input: {
     const admin = createAdminClient();
     const { data: proposal } = await admin
       .from("job_proposals")
-      .select("id, job_id, organization_id, status, total_cost, discount_amount, payment_path, scope_snapshot")
+      .select("id, job_id, organization_id, status, total_cost, discount_amount, payment_path, scope_snapshot, options")
       .eq("token", input.token)
       .maybeSingle();
 
     if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
     if (proposal.status !== "accepted") return { ok: false, message: "Accept the proposal first." };
+    // Pay over time is only offered when the booking is signed, never on the
+    // bill for finished work.
+    if (input.overTime && isFinalInvoice(proposal.options)) {
+      return { ok: false, message: "Pay over time is only offered when you sign your booking." };
+    }
     // The same-day 10% holds only if the money starts moving that day.
     proposal.discount_amount = (await dropSameDayIfDue(admin, proposal.id)) ?? proposal.discount_amount;
 
@@ -1225,7 +1236,7 @@ export async function startProposalPayment(input: {
           }
         : input.overTime && option.id === "full"
           ? { payment_method_types: [...OVER_TIME_METHODS] }
-          : { automatic_payment_methods: { enabled: true } }),
+          : { automatic_payment_methods: { enabled: true }, ...NO_PAY_LATER }),
       ...(existing ? { customer: existing } : {}),
       ...(contact?.email ? { receipt_email: contact.email } : {}),
       metadata: {

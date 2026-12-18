@@ -14,6 +14,7 @@ import { settleGroupPass } from "@/lib/actions/public-group-pass-actions";
 import { settleTip } from "@/lib/actions/public-tip-actions";
 import { settleSaltOrder } from "@/lib/actions/public-salt-actions";
 import { settleMowOrder } from "@/lib/actions/public-mow-actions";
+import { settleTownhomeLightsOrder } from "@/lib/actions/townhome-lights-actions";
 import { placeMerchOrderForSession } from "@/lib/actions/merch-actions";
 import { recordStripePayment } from "@/lib/actions/payment-plan-actions";
 import { getCurrentProfile } from "@/lib/data/team";
@@ -54,6 +55,16 @@ export async function recordCheckoutSession(session: Stripe.Checkout.Session): P
   // not job revenue, so it never reaches the payment rows below.
   if (session.metadata?.merch_order === "1") {
     await placeMerchOrderForSession(session).catch((err) => console.error("placeMerchOrder failed:", err));
+    return true;
+  }
+  // The townhome lights special makes its client and job only once paid, so
+  // it records its own payment against that job rather than waiting on a
+  // job_id the session could not carry.
+  const townhomeLeadId = session.metadata?.townhome_lead_id ?? null;
+  if (townhomeLeadId) {
+    await settleTownhomeLightsOrder(townhomeLeadId).catch((err) =>
+      console.error("settleTownhomeLightsOrder failed:", err)
+    );
     return true;
   }
   const admin = createAdminClient();

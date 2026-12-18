@@ -19,6 +19,7 @@ import { getJobCustomerContact } from "@/lib/job-customer";
 import { stripeClient, stripeCustomerFor } from "@/lib/stripe-customer";
 import { absolute, payPath, schedulePath } from "@/lib/proposal-flow";
 import { surchargeCents, SURCHARGE_LABEL } from "@/lib/card-surcharge";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 export interface CheckoutRequest {
   token: string;
@@ -90,7 +91,9 @@ export async function startProposalCheckout(
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
-    ...(input.overTime ? { payment_method_types: [...OVER_TIME_METHODS] } : {}),
+    // Pay over time only through its own button at signing; every other
+    // checkout takes the lenders off.
+    ...(input.overTime ? { payment_method_types: [...OVER_TIME_METHODS] } : NO_PAY_LATER),
     ...(existing
       ? { customer: existing }
       : {

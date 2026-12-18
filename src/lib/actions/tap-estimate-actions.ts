@@ -33,6 +33,7 @@ import { getBookingNotice } from "@/lib/data/public-booking";
 import { isStartDayOption } from "@/lib/start-day";
 import { dayOnly } from "@/lib/time-zone";
 import type { Json } from "@/lib/supabase/database.types";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -346,6 +347,7 @@ export async function startEstimatePayment(input: { token: string; pay: string }
   try {
     const session = await stripeClient().checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       ...(existing ? { customer: existing } : { customer_email: contact.email || undefined, customer_creation: "always" as const }),
       line_items: [
         { price_data: { currency: "usd", unit_amount: amountCents, product_data: { name: description } }, quantity: 1 },
