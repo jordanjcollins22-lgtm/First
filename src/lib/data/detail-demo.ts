@@ -6,6 +6,7 @@ import {
   DEFAULT_INTERIOR,
   DEFAULT_SETTINGS,
   mergeSettings,
+  monthlyOffer,
   type DetailQuote,
   type DetailSettings,
 } from "@/lib/detail-quotes";
@@ -64,11 +65,24 @@ export function newDemoSlug(): string {
   return `dddd${randomBytes(4).toString("hex")}`;
 }
 
-type Stored = Omit<
-  DetailQuote,
-  "exterior" | "interior" | "feeBps" | "cancellation" | "booking" | "picks" | "bookedFor"
-> &
-  Partial<Pick<DetailQuote, "picks" | "bookedFor">>;
+type Computed =
+  | "exterior"
+  | "interior"
+  | "feeBps"
+  | "cancellation"
+  | "booking"
+  | "picks"
+  | "bookedFor"
+  | "kind"
+  | "doneAt"
+  | "plan"
+  | "monthlyOffer"
+  | "referral"
+  | "referredByName"
+  | "referralRewardGivenAt"
+  | "clientPhone";
+
+type Stored = Omit<DetailQuote, Computed> & Partial<Pick<DetailQuote, Computed>>;
 
 function seed(): Stored[] {
   return [
@@ -144,6 +158,14 @@ function full(s: Stored, settings: DetailSettings): DetailQuote {
     booking: settings.booking,
     picks: s.picks ?? [],
     bookedFor: s.bookedFor ?? null,
+    kind: s.kind ?? "quote",
+    doneAt: s.doneAt ?? null,
+    plan: s.plan ?? null,
+    monthlyOffer: monthlyOffer(settings, s.vehicles, DEMO_FEE_BPS),
+    referral: settings.referral,
+    referredByName: s.referredByName ?? null,
+    referralRewardGivenAt: s.referralRewardGivenAt ?? null,
+    clientPhone: s.clientPhone ?? "",
   };
 }
 

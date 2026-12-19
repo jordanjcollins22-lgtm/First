@@ -18,6 +18,7 @@ import {
   type SaltSettings,
   type Surface,
 } from "@/lib/salt";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
  * Prepaid ice melt, bought by somebody who will never have an account.
@@ -187,6 +188,7 @@ export async function startSaltOrder(input: {
     const stripe = stripeClient();
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer_email: email,
       line_items: [
         {

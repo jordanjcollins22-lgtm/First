@@ -11,6 +11,7 @@ import { openFlyerRun } from "@/lib/data/public-flyer";
 import { isSoldOut, nextRunName, ACCEPTED_TYPES } from "@/lib/flyer-offer";
 import { HOUSE_SLOTS, SLOTS } from "@/lib/flyer";
 import { needsChecking, settlementFor, MAX_CHECKS_PER_LOAD } from "@/lib/flyer-settlement";
+import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /** Results rather than throws: a thrown Server Action loses its message in
  * production and reaches a paying advertiser as an unexplained crash. */
@@ -211,6 +212,7 @@ export async function payForFlyerSpot(input: {
     const stripe = stripeClient();
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      ...NO_PAY_LATER,
       customer_email: booking.email || undefined,
       customer_creation: "always",
       line_items: [

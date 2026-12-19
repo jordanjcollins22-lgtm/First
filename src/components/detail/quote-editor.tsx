@@ -10,6 +10,7 @@ import {
 import {
   addOnPnl,
   applyDiscount,
+  referralDiscount,
   discountLabel,
   money,
   parseDollars,
@@ -24,6 +25,7 @@ import {
   type DetailVehicle,
   type VehicleType,
 } from "@/lib/detail-quotes";
+import { DonePanel } from "@/components/detail/done-panel";
 import {
   ApexHeader,
   GOLD,
@@ -126,7 +128,17 @@ export function QuoteEditor({
       : toRows(predictExpenses(settings, quote.vehicles)),
   );
   const [notes, setNotes] = useState(quote.notes.join("\n"));
-  const [discountKey, setDiscountKey] = useState(quote.discount?.key ?? "");
+  // A referred friend starts with their friend discount on.
+  const [discountKey, setDiscountKey] = useState(
+    quote.discount?.key ??
+      (quote.referredByName && quote.status === "draft" ? "referral" : ""),
+  );
+  const discounts = quote.referredByName
+    ? [
+        referralDiscount(settings.referral, quote.referredByName),
+        ...settings.discounts,
+      ]
+    : settings.discounts;
 
   const [status, setStatus] = useState(quote.status);
   const [step, setStep] = useState<Step>("edit");
@@ -149,7 +161,7 @@ export function QuoteEditor({
     [expenses],
   );
   const price = quotePrice(settings, vehicles, parsedExpenses, feeBps);
-  const chosen = settings.discounts.find((x) => x.key === discountKey);
+  const chosen = discounts.find((x) => x.key === discountKey);
   const disc = applyDiscount(price.baseCents, chosen, parsedExpenses, feeBps);
   const pnl = servicePnl(disc.baseCents, parsedExpenses, feeBps);
   const addOns = settings.addOns.filter(
@@ -425,6 +437,17 @@ export function QuoteEditor({
             change now.
           </div>
         )}
+        {locked && quote.kind === "quote" && <DonePanel quote={quote} />}
+        {quote.referredByName && (
+          <div
+            className="mt-3 rounded-lg border px-3 py-2 text-sm"
+            style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+          >
+            🎁 Referred by {quote.referredByName}. Their friend discount is on
+            this quote. Text them at{" "}
+            {quote.clientPhone || "the number in the request"}.
+          </div>
+        )}
 
         <fieldset disabled={locked || pending} className="contents">
           <div className="mt-5">
@@ -590,7 +613,7 @@ export function QuoteEditor({
             </Panel>
           </div>
 
-          {settings.discounts.length > 0 && (
+          {discounts.length > 0 && (
             <div className="mt-5">
               <GoldTab>Discount</GoldTab>
               <Panel className="space-y-2 rounded-tl-none">
@@ -601,7 +624,7 @@ export function QuoteEditor({
                   onChange={(e) => setDiscountKey(e.target.value)}
                 >
                   <option value="">No discount</option>
-                  {settings.discounts.map((d) => (
+                  {discounts.map((d) => (
                     <option key={d.key} value={d.key}>
                       {d.label} ({discountLabel(d)})
                     </option>

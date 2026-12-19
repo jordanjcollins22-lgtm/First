@@ -3159,6 +3159,19 @@ export interface Database {
           paid_at: string | null;
           /** "YYYY-MM-DD HH:MM" Eastern, picked by the client after paying. */
           booked_for: string | null;
+          /** quote | monthly */
+          kind: string;
+          done_at: string | null;
+          plan_subscription_id: string | null;
+          /** active | cancelled */
+          plan_status: string | null;
+          plan_monthly_cents: number | null;
+          parent_quote_id: string | null;
+          plan_invoice_id: string | null;
+          referred_by: string | null;
+          referred_by_name: string | null;
+          referral_reward_given_at: string | null;
+          client_phone: string | null;
           created_at: string;
           updated_at: string;
         };

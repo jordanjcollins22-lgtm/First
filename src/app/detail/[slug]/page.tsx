@@ -4,7 +4,9 @@ import {
   partnerIdForSlug,
   settleDetailQuote,
   takenSlots,
+  planVisits,
 } from "@/lib/data/detail-quotes-data";
+import { settleDetailPlan } from "@/lib/data/detail-plan-data";
 import { openDays, type OpenDay } from "@/lib/detail-quotes";
 import { isDemoSlug } from "@/lib/data/detail-demo";
 import { DetailQuoteView } from "@/components/detail/detail-quote-view";
@@ -20,10 +22,12 @@ export default async function DetailQuotePage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { slug } = await params;
-  const { paid, preview, embed } = await searchParams;
+  const { paid, plan, preview, embed } = await searchParams;
 
   // Back from the card form: mark it paid here, so the page stops asking.
   if (typeof paid === "string") await settleDetailQuote(slug, paid);
+  // Back from signing up for the Monthly plan: switch it on and make the first visit.
+  if (typeof plan === "string") await settleDetailPlan(slug, plan);
 
   const quote = await detailQuoteBySlug(slug, preview === "1");
   if (!quote) notFound();
@@ -35,8 +39,11 @@ export default async function DetailQuotePage({
     open = openDays(quote.booking, partnerId ? await takenSlots(partnerId) : []);
   }
 
+  const visits = quote.plan ? await planVisits(quote.id) : [];
+
   return (
     <DetailQuoteView
+      visits={visits}
       quote={quote}
       preview={quote.status === "draft"}
       embedded={embed === "1"}
