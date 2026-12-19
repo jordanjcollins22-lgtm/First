@@ -32,7 +32,7 @@ export interface EstimateViewProps {
   map: { url: string; outline: string | null; width: number; height: number } | null;
   photoUrls: Record<string, string>;
   messages: Message[];
-  /** The paid evaluations on offer, for somebody not ready to put a deposit down. */
+  /** The evaluations on offer, for somebody not ready to put a deposit down (free while the Christmas special runs). */
   tiers: EvaluationTier[];
   /** Where they pick the visit time once they've paid. */
   scheduleHref: string;
@@ -85,9 +85,13 @@ export function EstimateView({
   const atVisit = estimate.price.lines.filter((l) => l.priceCents == null);
   const hasPrice = estimate.totalCents > 0;
   const paid = Boolean(estimate.paidAt);
-  const [tierId, setTierId] = useState<TierId>(hasPrice ? "measured" : "basic");
+  const [tierId, setTierId] = useState<TierId>(tiers.some((t) => t.id === "measured") && hasPrice ? "measured" : (tiers[0]?.id ?? "basic"));
   const tier = tierById(tiers, tierId);
   const paidTier = tierById(tiers, estimate.evaluationTier);
+  // Nothing was charged: a free evaluation (the Christmas special).
+  const nothingCharged = paid && (estimate.chargedCents ?? 0) === 0;
+  const allFree = tiers.length > 0 && tiers.every((t) => t.priceCents === 0);
+  const priceWords = (cents: number) => (cents === 0 ? "Free" : dollars(cents));
 
   function pay(choice: "deposit" | TierId) {
     setError(null);
@@ -129,11 +133,12 @@ export function EstimateView({
           <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-primary" />
           <div className="flex flex-1 flex-col gap-2">
             <p className="font-semibold">
-              {estimate.choice === "evaluation" ? `${paidTier?.name ?? "Evaluation"} booked and paid.` : "Deposit received. A team member will reach out."}
+              {estimate.choice === "evaluation" ? `${paidTier?.name ?? "Evaluation"} booked${nothingCharged ? "" : " and paid"}.` : "Deposit received. A team member will reach out."}
             </p>
             {estimate.choice === "evaluation" ? (
               <p className="text-sm text-muted-foreground">
-                {visit ? `We'll see you ${visit}. ` : ""}If you go ahead with the project, what you paid comes off the price.
+                {visit ? `We'll see you ${visit}. ` : ""}
+                {nothingCharged ? "There's no charge for the visit." : "If you go ahead with the project, what you paid comes off the price."}
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -225,7 +230,9 @@ export function EstimateView({
           {atVisit.length > 0 && <p className="text-sm text-muted-foreground">Plus anything we price at your visit.</p>}
           <p className="mt-3 text-base font-semibold">
             {paid
-              ? `Paid: ${dollars(estimate.chargedCents ?? 0)}, comes off your project`
+              ? nothingCharged
+                ? "Free evaluation booked"
+                : `Paid: ${dollars(estimate.chargedCents ?? 0)}, comes off your project`
               : `Deposit to hold your spot: ${dollars(estimate.depositCents)} (one third)`}
           </p>
         </section>
@@ -280,8 +287,15 @@ export function EstimateView({
 
           <div className="flex flex-col gap-3 rounded-2xl border border-border p-4">
             <div>
-              <h2 className="text-lg font-semibold">{hasPrice ? "Not ready yet? Book an evaluation" : "Book an evaluation"}</h2>
-              <p className="text-sm text-muted-foreground">We come out and go over everything with you. If you go ahead, what you pay comes off the project.</p>
+              {allFree && <p className="text-sm font-semibold uppercase tracking-wide text-primary">Christmas special</p>}
+              <h2 className="text-lg font-semibold">
+                {allFree ? (hasPrice ? "Not ready yet? Book a free evaluation" : "Book a free evaluation") : hasPrice ? "Not ready yet? Book an evaluation" : "Book an evaluation"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {allFree
+                  ? "We come out and go over everything with you, at no charge."
+                  : "We come out and go over everything with you. If you go ahead, what you pay comes off the project."}
+              </p>
             </div>
             <div className="flex flex-col gap-2" role="radiogroup" aria-label="Evaluations">
               {tiers.map((t) => {
@@ -297,7 +311,7 @@ export function EstimateView({
                   >
                     <span className="flex items-baseline justify-between gap-2">
                       <span className="font-semibold">{t.name}</span>
-                      <span className="font-semibold text-primary">{dollars(t.priceCents)}</span>
+                      <span className="font-semibold text-primary">{priceWords(t.priceCents)}</span>
                     </span>
                     <span className="mt-0.5 block text-sm text-muted-foreground">{t.blurb}</span>
                     {on && (
@@ -314,13 +328,17 @@ export function EstimateView({
               })}
             </div>
             <Button size="lg" variant={hasPrice ? "outline" : "default"} className="w-full" disabled={paying || !tier} onClick={() => pay(tierId)}>
-              {paying ? <Loader2 className="size-5 animate-spin" /> : tier ? `Book ${tier.name} for ${dollars(tier.priceCents)}` : "Pick one"}
+              {paying ? <Loader2 className="size-5 animate-spin" /> : tier ? (tier.priceCents === 0 ? "Book my free evaluation" : `Book ${tier.name} for ${dollars(tier.priceCents)}`) : "Pick one"}
             </Button>
           </div>
           <p className="text-center text-xs text-muted-foreground">
             {test
               ? "On the real link this goes to card payment. You pick your visit time right after."
-              : "Card, Apple Pay or Google Pay. A 3.5% card processing fee is added at checkout. You pick your visit time right after."}
+              : allFree
+                ? hasPrice
+                  ? "The deposit is by card, Apple Pay or Google Pay, with a 3.5% card processing fee added at checkout. The evaluation needs no card. You pick your visit time right after."
+                  : "No card needed. You pick your visit time right after."
+                : "Card, Apple Pay or Google Pay. A 3.5% card processing fee is added at checkout. You pick your visit time right after."}
           </p>
         </section>
       )}
