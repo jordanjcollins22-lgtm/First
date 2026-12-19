@@ -8,6 +8,10 @@ import { absolute } from "@/lib/proposal-flow";
 import { findDuplicateCustomer, findDuplicateProperty, mergeableFields } from "@/lib/dedupe";
 import { ensureClientAccount } from "@/lib/data/client-accounts";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
+import { serviceZone, type AreaZone } from "@/lib/service-area";
+import { notifyTeamMember } from "@/lib/notifications";
+import { fbcFromClickId, metaEndpoint, metaEvent, type MetaEventInput } from "@/lib/meta-capi";
+import { headers } from "next/headers";
 import {
   isSurface,
   saltSettingsFrom,
@@ -41,6 +45,74 @@ export type SaltResult = { ok: true; url: string } | { ok: false; message: strin
 function describe(err: unknown): string {
   console.error("salt action failed:", err);
   return "Something went wrong on our end. Please try again.";
+}
+
+/**
+ * Texts the account managers and owners the moment somebody reaches the
+ * card sheet and again when they pay. Somebody who got as far as the card
+ * form and stopped is the warmest lead there is, and the call in the next
+ * five minutes is what turns them into a booking.
+ */
+async function alertTeam(admin: ReturnType<typeof createAdminClient>, orgId: string, body: string, dedupeKey: string): Promise<void> {
+  const { data: people } = await admin
+    .from("profile_roles")
+    .select("profile_id, role_name, profiles!inner(organization_id)")
+    .in("role_name", ["account manager", "admin", "owner"])
+    .eq("profiles.organization_id", orgId);
+  const ids = [...new Set((people ?? []).map((p) => (p as { profile_id: string }).profile_id))];
+  await Promise.all(ids.map((id) => notifyTeamMember(id, "proposal_responses", body, { dedupeKey: `${dedupeKey}:${id}` }).catch(() => false)));
+}
+
+/** Who is asking, for matching the sale to the ad on Meta's side. */
+async function requester(): Promise<{ ip: string | null; userAgent: string | null }> {
+  try {
+    const list = await headers();
+    return { ip: list.get("x-forwarded-for")?.split(",")[0]?.trim() || null, userAgent: list.get("user-agent")?.slice(0, 400) || null };
+  } catch {
+    return { ip: null, userAgent: null };
+  }
+}
+
+/** One event to Meta, so the ad learns who books. Off, quietly, until the pixel and token are set. */
+async function reportToMeta(input: MetaEventInput): Promise<boolean> {
+  const endpoint = metaEndpoint(process.env.META_PIXEL_ID, process.env.META_CAPI_TOKEN);
+  if (!endpoint) return false;
+  try {
+    const testCode = process.env.META_TEST_EVENT_CODE;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data: [metaEvent(input)], ...(testCode ? { test_event_code: testCode } : {}) }),
+      signal: AbortSignal.timeout(6000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The five digit zip at the end of an address line, when there is one. */
+function zipOf(address: string): string | null {
+  return address.match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/)?.[1] ?? null;
+}
+
+export type SaltAreaCheck = {
+  zone: AreaZone | "unknown";
+  lat: number | null;
+  lng: number | null;
+};
+
+/**
+ * Step one of the page: is this house somewhere we salt?
+ *
+ * Never a refusal. A house past the usual area still gets its price; the
+ * page just says a person will confirm the route, which is the business's
+ * own rule (we never auto-decline a lead for being far).
+ */
+export async function checkSaltAddress(input: { address: string; lat?: number | null; lng?: number | null }): Promise<SaltAreaCheck> {
+  const placed = await placeAddress(input.address.trim(), input.lat, input.lng);
+  if (!placed) return { zone: "unknown", lat: null, lng: null };
+  return { zone: serviceZone(placed.lat, placed.lng), lat: placed.lat, lng: placed.lng };
 }
 
 export interface SaltOffer {
@@ -126,6 +198,11 @@ export async function startSaltOrder(input: {
   /** From the address suggestion they picked, when they picked one. */
   lat?: number | null;
   lng?: number | null;
+  /** The ad click, when they came from one: fbclid from the link and the _fbp cookie. */
+  fbclid?: string | null;
+  fbp?: string | null;
+  /** Where they came from (utm_source / utm_campaign), kept on the order's note. */
+  source?: string | null;
 }): Promise<SaltResult> {
   try {
     const name = input.name.trim();
@@ -136,6 +213,8 @@ export async function startSaltOrder(input: {
     if (!email.includes("@")) return { ok: false, message: "That email does not look right." };
     if (address.length < 6) return { ok: false, message: "We need the full address to find you." };
     if (!isSurface(input.surface)) return { ok: false, message: "Pick what you would like salted." };
+    const phone = input.phone?.trim() ?? "";
+    if (phone.replace(/\D/g, "").length < 10) return { ok: false, message: "We need a mobile number to reach you about your route." };
 
     const { admin, org } = await offering();
     if (!org) return { ok: false, message: "We are not taking orders right now." };
@@ -169,7 +248,7 @@ export async function startSaltOrder(input: {
         name: name.slice(0, 120),
         email: email.slice(0, 200),
         address: address.slice(0, 300),
-        phone: input.phone?.trim().slice(0, 40) || null,
+        phone: phone.slice(0, 40),
         lat: placed?.lat ?? null,
         lng: placed?.lng ?? null,
         surface: input.surface,
@@ -178,7 +257,7 @@ export async function startSaltOrder(input: {
         per_treatment_cents: quote.perTreatmentCents,
         amount_cents: quote.totalCents,
         status: "unpaid",
-        note: input.note?.trim().slice(0, 500) || null,
+        note: [input.note?.trim(), input.source ? `Source: ${input.source.trim().slice(0, 80)}` : null].filter(Boolean).join("\n").slice(0, 500) || null,
       })
       .select("id")
       .single();
@@ -197,7 +276,7 @@ export async function startSaltOrder(input: {
             unit_amount: quote.perTreatmentCents,
             product_data: {
               name: `Ice melt, ${SURFACE_LABEL[input.surface]}${input.petFriendly ? ", pet safe" : ""}`,
-              description: `${quote.treatments} prepaid treatments at ${address}. Calcium chloride, never rock salt.`,
+              description: `${quote.treatments} prepaid treatments at ${address}. Snow melt, never rock salt. Unused treatments carry over to next winter.`,
             },
           },
           quantity: quote.treatments,
@@ -214,6 +293,29 @@ export async function startSaltOrder(input: {
       .from("salt_orders")
       .update({ checkout_session_id: session.id, updated_at: new Date().toISOString() })
       .eq("id", order.id);
+
+    // Speed to lead: they are on the card sheet right now. If they stop
+    // there, this text is how somebody calls them within five minutes.
+    await alertTeam(
+      admin,
+      org.id as string,
+      `Salting: ${name} (${phone}) is paying for ${quote.treatments} treatments, ${SURFACE_LABEL[input.surface].toLowerCase()}, ${money(quote.totalCents)}, at ${address}. If no "paid" text follows in 10 minutes, call them.`,
+      `salt:start:${order.id}`
+    ).catch(() => {});
+    const who = await requester();
+    await reportToMeta({
+      name: "Lead",
+      eventId: `salt:${order.id}:lead`,
+      at: new Date(),
+      sourceUrl: absolute(baseUrl, "/salt"),
+      email,
+      phone,
+      zip: zipOf(address),
+      fbc: fbcFromClickId(input.fbclid, new Date()),
+      fbp: input.fbp ?? null,
+      ip: who.ip,
+      userAgent: who.userAgent,
+    }).catch(() => false);
 
     return { ok: true, url: session.url };
   } catch (err) {
@@ -308,6 +410,25 @@ export async function settleSaltOrder(orderId: string): Promise<void> {
 
     // A way back in with no password, the same as a booked evaluation gets.
     await ensureClientAccount({ customerId: placed.customerId, email: order.email }).catch(() => null);
+
+    const amount = session.amount_total ?? null;
+    await alertTeam(
+      admin,
+      order.organization_id,
+      `Salting PAID: ${order.name} (${order.phone ?? "no phone"}), ${order.treatments} treatments, ${SURFACE_LABEL[order.surface as Surface] ?? order.surface}${amount != null ? `, ${money(amount)}` : ""}, ${order.address}. They're on the route.`,
+      `salt:paid:${order.id}`
+    ).catch(() => {});
+    const base = (await outboundBaseUrl()) || "";
+    await reportToMeta({
+      name: "Purchase",
+      eventId: `salt:${order.id}:purchase`,
+      at: new Date(),
+      sourceUrl: absolute(base, "/salt"),
+      email: order.email,
+      phone: order.phone ?? "",
+      zip: zipOf(order.address),
+      valueCents: amount,
+    }).catch(() => false);
   } catch (err) {
     console.error("couldn't settle a salt order:", err);
   }
