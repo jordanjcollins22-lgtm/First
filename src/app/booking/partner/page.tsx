@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+
+import { partnerFor } from "@/lib/partner-preview-image";
 import { ArrowLeft, Settings } from "lucide-react";
 
 import { PartnerHeader } from "@/components/partner-booking/partner-header";
@@ -16,6 +19,11 @@ import { easternToday } from "@/lib/partner-booking";
 import { CopyLink, LogoutButton, ScheduleView, SettingsForm } from "./partner-ui";
 import { StormMapLoader } from "./storm-map-loader";
 import { TeamEditor } from "./team-ui";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const partner = await partnerFor(undefined);
+  return { title: `${partner.companyName} · Your schedule`, description: `${partner.companyName}: bookings, team and storm map.` };
+}
 
 export const dynamic = "force-dynamic";
 
