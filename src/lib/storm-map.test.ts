@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cellOf, hailColor, hailHistory, hailWords, HAIL_STEPS, parcelAddress, toDoorStatus, type HailData } from "./storm-map";
+import { cellOf, parseAddressQuery, hailColor, hailHistory, hailWords, HAIL_STEPS, parcelAddress, toDoorStatus, type HailData } from "./storm-map";
 
 const data: HailData = {
   source: "test",
@@ -36,5 +36,12 @@ describe("storm map", () => {
     expect(parcelAddress({ P_ST_NO: 19, P_ST_NAME: "ATWOOD", P_ST_TYPE: "RD", P_CITY: "BEL AIR" })).toBe("19 Atwood Rd, Bel Air");
     expect(parcelAddress({ P_ST_NO: 0, P_ST_NAME: "ATWOOD" })).toBeNull();
     expect(toDoorStatus("bogus")).toBe("none");
+  });
+
+  it("reads a typed address", () => {
+    expect(parseAddressQuery("19 Atwood Rd, Bel Air")).toEqual({ number: 19, street: "ATWOOD" });
+    expect(parseAddressQuery("30 E Pennsylvania Ave")).toEqual({ number: 30, street: "PENNSYLVANIA" });
+    expect(parseAddressQuery("12 Main St'; drop")).toEqual({ number: 12, street: "MAIN" });
+    expect(parseAddressQuery("Main St")).toBeNull();
   });
 });

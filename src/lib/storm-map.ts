@@ -102,3 +102,20 @@ export function parcelAddress(a: Record<string, unknown>): string | null {
 export const HOUSE_MIN_ZOOM = 15;
 /** The box the map may ask for, about 1.5 km a side. */
 export const MAX_BOX_DEG = 0.02;
+
+const DIRECTIONS = new Set(["N", "S", "E", "W", "NORTH", "SOUTH", "EAST", "WEST", "NE", "NW", "SE", "SW"]);
+
+/**
+ * "19 Atwood Rd, Bel Air" -> { number: 19, street: "ATWOOD" }: the house
+ * number and the first word of the street name, which is what the county's
+ * parcel records match on. Only letters and digits get through to the query.
+ */
+export function parseAddressQuery(q: string): { number: number; street: string } | null {
+  const words = q.toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const i = words.findIndex((w) => /^\d{1,6}$/.test(w));
+  if (i < 0) return null;
+  const rest = words.slice(i + 1);
+  const street = rest.find((w, j) => !(j === 0 && DIRECTIONS.has(w) && rest.length > 1));
+  if (!street) return null;
+  return { number: Number(words[i]), street: street.slice(0, 22) };
+}

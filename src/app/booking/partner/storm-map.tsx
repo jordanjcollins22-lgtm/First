@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import mapboxgl from "mapbox-gl";
-import { CloudHail, List, Loader2, LocateFixed, Maximize2, Minimize2, X } from "lucide-react";
+import { CloudHail, List, Search, Loader2, LocateFixed, Maximize2, Minimize2, X } from "lucide-react";
 
-import { loadStormHouses, saveDoor } from "@/lib/actions/partner-schedule-actions";
+import { loadStormHouses, saveDoor, searchStormAddress } from "@/lib/actions/partner-schedule-actions";
 import { publicEnv } from "@/lib/public-env";
 import {
   DOOR_STATUSES,
@@ -86,6 +86,10 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
   const [full, setFull] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [tick, setTick] = useState(0);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<MapHouse[] | null>(null);
+  const [searching, startSearch] = useTransition();
+  const [searchNote, setSearchNote] = useState<string | null>(null);
 
   // Storms with at least penny-size hail somewhere in the county, newest first.
   const storms = useMemo(
@@ -261,7 +265,26 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
     );
   }
 
+  function search(e: React.FormEvent) {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) return;
+    if (!/\d/.test(q)) return setSearchNote("Type the house number and street, like 19 Atwood Rd.");
+    setSearchNote(null);
+    setFound(null);
+    startSearch(async () => {
+      const res = await searchStormAddress({ q, demo });
+      if (!res.ok) return setSearchNote(res.message);
+      if (res.houses.length === 0) return setSearchNote("No Harford County address matches that. Check the number and street.");
+      for (const h of res.houses) housesRef.current.set(h.key, h);
+      redraw();
+      if (res.houses.length === 1) goTo(res.houses[0]);
+      else setFound(res.houses);
+    });
+  }
+
   function goTo(h: MapHouse) {
+    setFound(null);
     setListOpen(false);
     mapRef.current?.flyTo({ center: [h.lng, h.lat], zoom: 18.5 });
     openHouse(h);
@@ -325,6 +348,33 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
             ))}
           </select>
         </label>
+        <form onSubmit={search} className="mt-3 flex gap-2">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Look up an address, like 19 Atwood Rd"
+            enterKeyHint="search"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2.5 text-base"
+          />
+          <button type="submit" disabled={searching} aria-label="Search" className="flex items-center gap-1 rounded-lg bg-neutral-900 px-4 font-semibold text-white disabled:opacity-50">
+            {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+          </button>
+        </form>
+        {searchNote && <p className="mt-2 text-sm text-red-600">{searchNote}</p>}
+        {found && (
+          <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
+            {found.map((h) => (
+              <li key={h.key}>
+                <button onClick={() => goTo(h)} className="w-full px-3 py-2.5 text-left text-sm font-semibold text-neutral-900">
+                  {h.address}
+                  <span className="block text-xs font-normal text-neutral-500">
+                    {h.hail.length ? `${h.hail.length} hail ${h.hail.length === 1 ? "storm" : "storms"}, biggest ${inches(Math.max(...h.hail.map((x) => x.mm)))}"` : "No hail since 2020"}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="mt-2 text-xs text-neutral-500">
           {knockedCount > 0 && <strong className="text-neutral-800">{knockedCount} {knockedCount === 1 ? "door" : "doors"} logged. </strong>}
           {storms.length} storms with penny-size hail or bigger hit Harford County since Oct 2020. Hail sizes are NOAA radar estimates.
