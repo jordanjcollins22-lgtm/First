@@ -12,6 +12,7 @@ import { readAdClick, type AdClick } from "@/lib/ad-click";
 import { cn } from "@/lib/utils";
 import { isMapboxConfigured } from "@/lib/public-env";
 import { marylandFirst, plainAddress, reverseGeocode, searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
+import { dollars, FRIEND_CREDIT_CENTS } from "@/lib/client-referral";
 import { recordBookingVisit, recordDetailsShown, recordLocateResult, startPublicLead } from "@/lib/actions/public-booking-actions";
 import { assignedVariant, type AddressEntry, type AddressVariant } from "@/lib/booking-test";
 import type { PublicService } from "@/lib/data/public-booking";
@@ -109,6 +110,8 @@ export function BookingWizard({
   services,
   linkRef,
   referralCode,
+  friendCode = null,
+  friendName = null,
   proof = NO_PROOF,
   service = null,
   preview = false,
@@ -128,6 +131,10 @@ export function BookingWizard({
    * it is a code we issued. A stranger can put anything in a URL.
    */
   referralCode: string | null;
+  /** The ?friend= off a client's share link; the server checks it. */
+  friendCode?: string | null;
+  /** The first name of the client who sent them, when the code is real. */
+  friendName?: string | null;
   /** The reviews and news story the landing card shows. */
   proof?: BookingProof;
   /** The work the person asked about, from the link they came through. */
@@ -387,6 +394,7 @@ export function BookingWizard({
           lng: address.lng,
           requestedServiceTypeIds: askedAbout ? [askedAbout.service_type_id] : [],
           referralCode,
+          friendCode,
           bookingVariant: variant,
           addressEntry,
           visitId: visitIdRef.current,
@@ -529,6 +537,11 @@ export function BookingWizard({
         landing && !preview ? "h-[100dvh] py-3" : "py-6 sm:py-10"
       )}
     >
+      {friendName && (
+        <p className="rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-center text-sm font-medium">
+          {friendName} sent you {dollars(FRIEND_CREDIT_CENTS)} off your first job. It comes off when you accept your proposal.
+        </p>
+      )}
       {test && (
         <p className="rounded-xl border-2 border-dashed border-amber-500/60! bg-amber-500/10 px-3 py-2 text-center text-xs font-medium">
           Test link: go through it like a real booking. Nothing is charged and no visit is booked.

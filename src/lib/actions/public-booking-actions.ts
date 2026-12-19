@@ -30,6 +30,7 @@ import { readPhotoQuotes, waitingPhotoQuoteJob } from "@/lib/data/photo-quotes";
 import { sendEvaluationConfirmationNow, sendPhotoQuoteLinkNow } from "@/lib/data/booking-notices";
 import { recordFunnelStep } from "@/lib/data/funnel-events";
 import { alertNewLead } from "@/lib/data/new-lead-alert";
+import { resolveFriendCode } from "@/lib/data/client-referral";
 import { shortWhen } from "@/lib/time-zone";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -56,6 +57,8 @@ export interface SubmitPublicBookingInput {
   budgetRange: string;
   /** The code off a posted recommendation link, if this came through one. */
   referralCode?: string | null;
+  /** The code off a client's share link (?friend=), if a client sent them. */
+  friendCode?: string | null;
   /** The address test: which side this browser was on, how the address went in, and the visit it came from. */
   bookingVariant?: AddressVariant | null;
   addressEntry?: AddressEntry | null;
@@ -371,6 +374,9 @@ async function makePublicBooking(input: SubmitPublicBookingInput): Promise<Publi
   // and a made-up code stored on a job would show up as a booking credited to
   // a group nobody ever posted in.
   const referralCode = await knownReferralCode(admin, input.organizationId, input.referralCode);
+  // The client who sent them, never themselves (a client re-booking through their own link).
+  const friendOf = await resolveFriendCode(admin, input.organizationId, input.friendCode);
+  const referredByCustomerId = friendOf && friendOf.customerId !== customerId ? friendOf.customerId : null;
 
   // A photo quote, or a visit for a property that already has one waiting,
   // stays on that one job: the office's "needs a visit" link and a second
@@ -390,6 +396,9 @@ async function makePublicBooking(input: SubmitPublicBookingInput): Promise<Publi
     client_notes: input.notes.trim() || null,
     budget_range: budgetRange || null,
     referred_by_profile_id: input.referredByProfileId,
+    // Only written when there is one, so the column being missing before the
+    // migration is pasted breaks nothing for everybody else.
+    ...((referredByCustomerId ? { referred_by_customer_id: referredByCustomerId } : {}) as Record<string, never>),
     ...cleanHeardAbout(input.heardAbout, input.heardAboutDetail),
   };
 
