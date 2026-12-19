@@ -61,6 +61,68 @@ export function hailHistory(data: HailData, lat: number, lng: number): { date: s
   return out.sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
+/**
+ * Wind (Jordan 2026-12-19): National Weather Service reports of trees, wires and
+ * roofs blown down, plus measured gusts (scripts/pull-harford-wind.py). Model gust
+ * maps undercount thunderstorm wind here, so a house's wind = reports near it.
+ */
+export type WindReport = {
+  date: string;
+  utc: string;
+  lat: number;
+  lng: number;
+  /** mph: measured, or estimated from the damage; null when not given. */
+  mph: number | null;
+  measured: boolean;
+  kind: "Wind" | "Tornado";
+  place: string;
+  text: string;
+};
+export type WindData = { source: string; reports: WindReport[] };
+
+/** A report counts for a house when it was within this many miles. */
+export const WIND_NEAR_MILES = 1;
+/** The house sheet also lists reports out to this distance. */
+export const WIND_LIST_MILES = 2;
+
+export function milesBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const dLat = (lat2 - lat1) * 69.05;
+  const dLng = (lng2 - lng1) * 69.17 * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180));
+  return Math.sqrt(dLat * dLat + dLng * dLng);
+}
+
+/** Wind reports within `miles` of a spot, newest first, with how far away each was. */
+export function windNear(data: WindData, lat: number, lng: number, miles = WIND_LIST_MILES): (WindReport & { miles: number })[] {
+  const out: (WindReport & { miles: number })[] = [];
+  for (const r of data.reports) {
+    const d = milesBetween(lat, lng, r.lat, r.lng);
+    if (d <= miles) out.push({ ...r, miles: Math.round(d * 10) / 10 });
+  }
+  return out.sort((a, b) => (a.utc < b.utc ? 1 : -1));
+}
+
+/** Strength of a report for coloring: tornado counts as the top step; no number = damaging (58). */
+export const windMph = (r: Pick<WindReport, "mph" | "kind">) => (r.kind === "Tornado" ? 90 : r.mph ?? 58);
+
+/** Circle fill by wind. The NWS calls 58 mph and up "severe", where shingles start to go. */
+export const WIND_STEPS: { minMph: number; color: string; label: string }[] = [
+  { minMph: 1, color: "#93c5fd", label: "Under 58 mph" },
+  { minMph: 58, color: "#3b82f6", label: "58–69 mph" },
+  { minMph: 70, color: "#1e3a8a", label: "70+ mph or tornado" },
+];
+
+export function windColor(mph: number): string {
+  let color = HAIL_STEPS[0].color;
+  for (const s of WIND_STEPS) if (mph >= s.minMph) color = s.color;
+  return color;
+}
+
+export function windWords(r: Pick<WindReport, "mph" | "kind" | "measured">): string {
+  if (r.kind === "Tornado") return "Tornado";
+  if (r.mph == null) return "Damaging wind";
+  return `${r.mph} mph ${r.measured ? "measured" : "est."}`;
+}
+
 /** Where we are with a house. "none" = nobody has knocked yet. */
 export const DOOR_STATUSES = [
   { value: "none", label: "Not yet", color: "#ffffff" },

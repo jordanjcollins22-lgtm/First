@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import mapboxgl from "mapbox-gl";
-import { CloudHail, List, Search, Loader2, LocateFixed, Maximize2, Minimize2, X } from "lucide-react";
+import { CloudHail, List, Search, Loader2, LocateFixed, Maximize2, Minimize2, Wind, X } from "lucide-react";
 
 import { loadStormHouses, saveDoor, searchStormAddress } from "@/lib/actions/partner-schedule-actions";
 import { publicEnv } from "@/lib/public-env";
@@ -15,15 +15,31 @@ import {
   HOUSE_MIN_ZOOM,
   inches,
   MAX_BOX_DEG,
+  WIND_NEAR_MILES,
+  WIND_STEPS,
+  windColor,
+  windMph,
+  windNear,
+  windWords,
   type DoorStatus,
   type HailData,
   type House,
+  type WindData,
+  type WindReport,
 } from "@/lib/storm-map";
 
 import "mapbox-gl/dist/mapbox-gl.css";
 
 type MapHouse = House & { hail: { date: string; mm: number }[] };
 type Logged = { status: DoorStatus; note: string };
+type NearReport = WindReport & { miles: number };
+/** What the circles show (Jordan 2026-12-19: add wind damage). */
+type Mode = "both" | "hail" | "wind";
+const MODES: { value: Mode; label: string }[] = [
+  { value: "both", label: "Hail + wind" },
+  { value: "hail", label: "Hail" },
+  { value: "wind", label: "Wind" },
+];
 
 /** "ALL" = the biggest hail each spot has had since Oct 2020. */
 const ALL = "all";
@@ -37,6 +53,40 @@ const dateLabel = (d: string) =>
 function hailFor(h: MapHouse, storm: string): number {
   if (storm === ALL) return h.hail.reduce((m, x) => Math.max(m, x.mm), 0);
   return h.hail.find((x) => x.date === storm)?.mm ?? 0;
+}
+
+/** The strongest wind report within a mile of a house, in the storm picked (or ever). */
+function windFor(near: NearReport[], storm: string): number {
+  let best = 0;
+  for (const r of near) {
+    if (r.miles > WIND_NEAR_MILES || (storm !== ALL && r.date !== storm)) continue;
+    best = Math.max(best, windMph(r));
+  }
+  return best;
+}
+
+/** What a house scores in the current view: its color, and whether it counts as hit. */
+function score(mm: number, mph: number, mode: Mode): { fill: string; hit: boolean } {
+  const hailHit = mm >= 12.7;
+  const windHit = mph > 0;
+  if (mode === "hail") return { fill: hailColor(mm), hit: hailHit };
+  if (mode === "wind") return { fill: windColor(mph), hit: windHit };
+  return { fill: hailHit ? hailColor(mm) : windColor(mph), hit: hailHit || windHit };
+}
+
+/** NWS wind reports as map pins, for one storm day or all of them. */
+function windPins(wind: WindData, storm: string): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: wind.reports
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => storm === ALL || r.date === storm)
+      .map(({ r, i }) => ({
+        type: "Feature" as const,
+        properties: { i, color: windColor(windMph(r)) },
+        geometry: { type: "Point" as const, coordinates: [r.lng, r.lat] },
+      })),
+  };
 }
 
 /** The radar's hail squares for one storm, or the biggest per square across all of them. */
@@ -65,7 +115,7 @@ function swath(data: HailData, storm: string): GeoJSON.FeatureCollection {
   };
 }
 
-export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
+export function StormMap({ data, wind, demo }: { data: HailData; wind: WindData; demo: boolean }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const housesRef = useRef(new Map<string, MapHouse>());
@@ -90,32 +140,63 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
   const [found, setFound] = useState<MapHouse[] | null>(null);
   const [searching, startSearch] = useTransition();
   const [searchNote, setSearchNote] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("both");
+  const modeRef = useRef<Mode>("both");
+  const [pin, setPin] = useState<WindReport | null>(null);
+  // Wind reports near each house, worked out once per house.
+  const nearRef = useRef(new Map<string, NearReport[]>());
+  const nearOf = useCallback(
+    (h: { key: string; lat: number; lng: number }) => {
+      let near = nearRef.current.get(h.key);
+      if (!near) {
+        near = windNear(wind, h.lat, h.lng);
+        nearRef.current.set(h.key, near);
+      }
+      return near;
+    },
+    [wind],
+  );
 
   // Storms with at least penny-size hail somewhere in the county, newest first.
   const storms = useMemo(
     () => data.days.filter((d) => d.maxMm >= 19).slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
     [data],
   );
+  // Days the NWS logged wind damage in the county, newest first.
+  const windDays = useMemo(() => {
+    const days = new Map<string, { date: string; count: number; top: WindReport }>();
+    for (const r of wind.reports) {
+      const d = days.get(r.date);
+      if (!d) days.set(r.date, { date: r.date, count: 1, top: r });
+      else {
+        d.count += 1;
+        if (windMph(r) > windMph(d.top)) d.top = r;
+      }
+    }
+    return [...days.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [wind]);
 
   const houseData = useCallback((): GeoJSON.FeatureCollection => {
     const features: GeoJSON.Feature[] = [];
     for (const h of housesRef.current.values()) {
       const mm = hailFor(h, stormRef.current);
+      const mph = windFor(nearOf(h), stormRef.current);
+      const { fill, hit } = score(mm, mph, modeRef.current);
       const logged = loggedRef.current.get(h.key);
       features.push({
         type: "Feature",
         properties: {
           key: h.key,
-          fill: hailColor(mm),
+          fill,
           ring: doorColor(logged?.status ?? "none"),
           knocked: logged && logged.status !== "none" ? 1 : 0,
-          hit: mm >= 12.7 ? 1 : 0,
+          hit: hit ? 1 : 0,
         },
         geometry: { type: "Point", coordinates: [h.lng, h.lat] },
       });
     }
     return { type: "FeatureCollection", features };
-  }, []);
+  }, [nearOf]);
 
   const redraw = useCallback(() => {
     const map = mapRef.current;
@@ -184,6 +265,24 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
     map.on("load", () => {
       map.addSource("swath", { type: "geojson", data: swath(data, stormRef.current) });
       map.addLayer({ id: "swath", type: "fill", source: "swath", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.4 } });
+      map.addSource("wind", { type: "geojson", data: windPins(wind, stormRef.current) });
+      map.addLayer({
+        id: "wind",
+        type: "circle",
+        source: "wind",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 9],
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.on("click", "wind", (e) => {
+        const i = e.features?.[0]?.properties?.i as number | undefined;
+        if (i != null && wind.reports[i]) setPin(wind.reports[i]);
+      });
+      map.on("mouseenter", "wind", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "wind", () => (map.getCanvas().style.cursor = ""));
       map.addSource("houses", { type: "geojson", data: houseData() });
       map.addLayer({
         id: "houses",
@@ -213,7 +312,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
       map.remove();
       mapRef.current = null;
     };
-  }, [data, demo, fetchView, houseData]);
+  }, [data, wind, demo, fetchView, houseData]);
 
   function pickStorm(next: string) {
     setStorm(next);
@@ -221,21 +320,42 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
     const map = mapRef.current;
     if (!map?.isStyleLoaded()) return;
     (map.getSource("swath") as mapboxgl.GeoJSONSource | undefined)?.setData(swath(data, next));
+    (map.getSource("wind") as mapboxgl.GeoJSONSource | undefined)?.setData(windPins(wind, next));
     redraw();
-    // Show where that storm's hail fell; he zooms in on a street from there.
-    const day = data.days.find((d) => d.date === next);
-    if (day?.cells.length) {
-      const g = data.grid;
-      const rows = day.cells.map((c) => c[0]);
-      const cols = day.cells.map((c) => c[1]);
+    if (next === ALL) return;
+    // Show where that storm hit (hail squares and wind reports); he zooms in on a street from there.
+    const g = data.grid;
+    const lats: number[] = [];
+    const lngs: number[] = [];
+    for (const c of data.days.find((d) => d.date === next)?.cells ?? []) {
+      lats.push(g.north - c[0] * g.dlat, g.north - (c[0] + 1) * g.dlat);
+      lngs.push(g.west + c[1] * g.dlon, g.west + (c[1] + 1) * g.dlon);
+    }
+    for (const r of wind.reports) {
+      if (r.date !== next) continue;
+      lats.push(r.lat);
+      lngs.push(r.lng);
+    }
+    if (lats.length) {
       map.fitBounds(
         [
-          [g.west + Math.min(...cols) * g.dlon, g.north - (Math.max(...rows) + 1) * g.dlat],
-          [g.west + (Math.max(...cols) + 1) * g.dlon, g.north - Math.min(...rows) * g.dlat],
+          [Math.min(...lngs) - 0.005, Math.min(...lats) - 0.005],
+          [Math.max(...lngs) + 0.005, Math.max(...lats) + 0.005],
         ],
         { padding: 24, maxZoom: 15.5 },
       );
     }
+  }
+
+  function pickMode(next: Mode) {
+    setMode(next);
+    modeRef.current = next;
+    const map = mapRef.current;
+    if (!map?.isStyleLoaded()) return;
+    map.setLayoutProperty("swath", "visibility", next === "wind" ? "none" : "visible");
+    map.setLayoutProperty("wind", "visibility", next === "hail" ? "none" : "visible");
+    if (next === "hail") setPin(null);
+    redraw();
   }
 
   function openHouse(h: MapHouse) {
@@ -290,17 +410,20 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
     openHouse(h);
   }
 
-  // Houses in what's been loaded that were hit and nobody has knocked yet, biggest hail first.
+  // Houses in what's been loaded that were hit and nobody has knocked yet, worst first.
   const knockList = useMemo(() => {
     void tick;
-    const out: (MapHouse & { mm: number })[] = [];
+    const out: (MapHouse & { mm: number; mph: number; fill: string })[] = [];
     for (const h of housesRef.current.values()) {
       const mm = hailFor(h, storm);
+      const mph = windFor(nearOf(h), storm);
+      const { fill, hit } = score(mm, mph, mode);
       const status = loggedRef.current.get(h.key)?.status ?? "none";
-      if (mm >= 12.7 && status === "none") out.push({ ...h, mm });
+      if (hit && status === "none") out.push({ ...h, mm: mode === "wind" ? 0 : mm, mph: mode === "hail" ? 0 : mph, fill });
     }
-    return out.sort((a, b) => b.mm - a.mm).slice(0, 60);
-  }, [tick, storm]);
+    // Hail first (the bigger the better), then the strongest wind.
+    return out.sort((a, b) => b.mm - a.mm || b.mph - a.mph).slice(0, 60);
+  }, [tick, storm, mode, nearOf]);
 
   const knockedCount = useMemo(() => {
     void tick;
@@ -329,6 +452,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
   }
 
   const openHail = open ? open.hail : [];
+  const openWind = open ? nearOf(open) : [];
 
   return (
     <div className="space-y-3">
@@ -340,14 +464,36 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
             onChange={(e) => pickStorm(e.target.value)}
             className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm font-normal"
           >
-            <option value={ALL}>Biggest hail since Oct 2020</option>
-            {storms.map((d) => (
-              <option key={d.date} value={d.date}>
-                {dateLabel(d.date)}: up to {inches(d.maxMm)}&quot; ({hailWords(d.maxMm)})
-              </option>
-            ))}
+            <option value={ALL}>Every storm since 2020</option>
+            <optgroup label="Hail storms">
+              {storms.map((d) => (
+                <option key={`h${d.date}`} value={d.date}>
+                  {dateLabel(d.date)}: up to {inches(d.maxMm)}&quot; hail ({hailWords(d.maxMm)})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Wind storms">
+              {windDays.map((d) => (
+                <option key={`w${d.date}`} value={d.date}>
+                  {dateLabel(d.date)}: {d.count} wind {d.count === 1 ? "report" : "reports"}, top {windWords(d.top)}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
+        <div className="mt-3 flex gap-1 rounded-lg bg-neutral-100 p-1" role="group" aria-label="Show">
+          {MODES.map((m) => (
+            <button
+              key={m.value}
+              onClick={() => pickMode(m.value)}
+              className="flex flex-1 items-center justify-center gap-1 rounded-md py-2 text-sm font-semibold"
+              style={mode === m.value ? { background: "#fff", color: "#171717", boxShadow: "0 1px 2px rgba(0,0,0,.15)" } : { color: "#525252" }}
+            >
+              {m.value === "wind" ? <Wind className="h-4 w-4" /> : m.value === "hail" ? <CloudHail className="h-4 w-4" /> : null}
+              {m.label}
+            </button>
+          ))}
+        </div>
         <form onSubmit={search} className="mt-3 flex gap-2">
           <input
             value={query}
@@ -369,6 +515,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
                   {h.address}
                   <span className="block text-xs font-normal text-neutral-500">
                     {h.hail.length ? `${h.hail.length} hail ${h.hail.length === 1 ? "storm" : "storms"}, biggest ${inches(Math.max(...h.hail.map((x) => x.mm)))}"` : "No hail since 2020"}
+                    {` · ${nearOf(h).filter((r) => r.miles <= WIND_NEAR_MILES).length} wind reports within a mile`}
                   </span>
                 </button>
               </li>
@@ -377,7 +524,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
         )}
         <p className="mt-2 text-xs text-neutral-500">
           {knockedCount > 0 && <strong className="text-neutral-800">{knockedCount} {knockedCount === 1 ? "door" : "doors"} logged. </strong>}
-          {storms.length} storms with penny-size hail or bigger hit Harford County since Oct 2020. Hail sizes are NOAA radar estimates.
+          Since 2020: {storms.length} storms with penny-size hail or bigger, and {wind.reports.length} wind damage reports on {windDays.length} days. Hail sizes are NOAA radar estimates; wind comes from National Weather Service reports (dots on the map).
         </p>
       </div>
 
@@ -413,14 +560,33 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
 
       <div className="grid gap-2 rounded-xl bg-white p-3 text-xs text-neutral-700 shadow-sm sm:grid-cols-2">
         <div>
-          <p className="mb-1 font-semibold">Circle color = hail at the house</p>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {HAIL_STEPS.map((s) => (
-              <span key={s.label} className="flex items-center gap-1">
-                <span className="h-3 w-3 rounded-full border border-neutral-300" style={{ background: s.color }} /> {s.label}
-              </span>
-            ))}
-          </div>
+          {mode !== "wind" && (
+            <>
+              <p className="mb-1 font-semibold">Circle color = hail at the house</p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {HAIL_STEPS.map((s) => (
+                  <span key={s.label} className="flex items-center gap-1">
+                    <span className="h-3 w-3 rounded-full border border-neutral-300" style={{ background: s.color }} /> {s.label}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
+          {mode !== "hail" && (
+            <>
+              <p className="mb-1 mt-2 font-semibold first:mt-0">
+                {mode === "both" ? "Blue = wind damage within a mile (no hail)" : "Circle color = wind damage within a mile"}
+              </p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {WIND_STEPS.map((s) => (
+                  <span key={s.label} className="flex items-center gap-1">
+                    <span className="h-3 w-3 rounded-full border border-neutral-300" style={{ background: s.color }} /> {s.label}
+                  </span>
+                ))}
+              </div>
+              <p className="mt-1 text-neutral-500">Dots with a white edge = a Weather Service report. Tap one to read it.</p>
+            </>
+          )}
         </div>
         <div>
           <p className="mb-1 font-semibold">Thick ring = we talked to them</p>
@@ -435,6 +601,32 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
       </div>
       {saved && !open && <p className="text-center text-sm text-green-700">{saved}</p>}
 
+      {pin && !open && !listOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-50 rounded-t-2xl bg-white p-4 shadow-2xl sm:mx-auto sm:max-w-lg">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-lg font-bold text-neutral-900">
+                {windWords(pin)} · {dateLabel(pin.date)}
+              </p>
+              <p className="text-sm text-neutral-500">Weather Service report near {pin.place}</p>
+            </div>
+            <button onClick={() => setPin(null)} aria-label="Close" className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          {pin.text && <p className="mt-2 text-sm text-neutral-800">{pin.text}</p>}
+          <button
+            onClick={() => {
+              mapRef.current?.flyTo({ center: [pin.lng, pin.lat], zoom: 16.5 });
+              setPin(null);
+            }}
+            className="mt-3 w-full rounded-xl bg-neutral-900 py-3 font-bold text-white"
+          >
+            Show the houses around it
+          </button>
+        </div>
+      )}
+
       {listOpen && (
         <div className="fixed inset-x-0 bottom-0 z-50 max-h-[75vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:mx-auto sm:max-w-lg">
           <div className="flex items-center justify-between">
@@ -443,7 +635,9 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
               <X className="h-5 w-5" />
             </button>
           </div>
-          <p className="text-sm text-neutral-500">Houses on the map that got hail and nobody has knocked yet, biggest hail first.</p>
+          <p className="text-sm text-neutral-500">
+            Houses on the map that got {mode === "hail" ? "hail" : mode === "wind" ? "wind damage nearby" : "hail or wind damage nearby"} and nobody has knocked yet, worst first.
+          </p>
           {knockList.length === 0 ? (
             <p className="mt-3 text-sm text-neutral-600">Nothing here yet. Move the map to a street that got hit (pick a storm above), then open this again.</p>
           ) : (
@@ -451,11 +645,17 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
               {knockList.map((h) => (
                 <li key={h.key}>
                   <button onClick={() => goTo(h)} className="flex w-full items-center gap-3 py-3 text-left">
-                    <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: hailColor(h.mm) }} />
+                    <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: h.fill }} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold text-neutral-900">{h.address}</span>
                       <span className="block text-xs text-neutral-500">
-                        {inches(h.mm)}&quot; hail ({hailWords(h.mm)}){h.yearBuilt ? ` · built ${h.yearBuilt}` : ""}
+                        {[
+                          h.mm >= 12.7 && `${inches(h.mm)}" hail (${hailWords(h.mm)})`,
+                          h.mph > 0 && (h.mph >= 90 ? "tornado nearby" : `${h.mph} mph wind nearby`),
+                          h.yearBuilt && `built ${h.yearBuilt}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                     </span>
                   </button>
@@ -489,6 +689,23 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
                 <li key={x.date} className="flex items-center gap-2">
                   <span className="h-3 w-3 rounded-full" style={{ background: hailColor(x.mm) }} />
                   {dateLabel(x.date)}: {inches(x.mm)}&quot; ({hailWords(x.mm)})
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <p className="mt-3 text-sm font-semibold text-neutral-800">Wind damage reported nearby (within 2 miles)</p>
+          {openWind.length === 0 ? (
+            <p className="text-sm text-neutral-500">No Weather Service wind reports within 2 miles since 2020.</p>
+          ) : (
+            <ul className="mt-1 space-y-2 text-sm">
+              {openWind.map((r) => (
+                <li key={r.utc + r.lat} className="flex gap-2">
+                  <span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ background: windColor(windMph(r)) }} />
+                  <span>
+                    <strong>{dateLabel(r.date)}</strong>: {windWords(r)}, {r.miles <= 0.1 ? "right here" : `${r.miles} mi away`}
+                    {r.text && <span className="block text-xs text-neutral-500">{r.text}</span>}
+                  </span>
                 </li>
               ))}
             </ul>

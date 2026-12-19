@@ -14,7 +14,7 @@ import {
   demoPartner,
   referralCounts,
 } from "@/lib/data/partner-booking-data";
-import { HAIL } from "@/lib/data/storm-map-data";
+import { HAIL, WIND } from "@/lib/data/storm-map-data";
 import { easternToday } from "@/lib/partner-booking";
 import { CopyLink, LogoutButton, ScheduleView, SettingsForm } from "./partner-ui";
 import { StormMapLoader } from "./storm-map-loader";
@@ -109,7 +109,7 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
           </div>
         )}
 
-        {tab === "map" && <StormMapLoader data={HAIL} demo={demo} />}
+        {tab === "map" && <StormMapLoader data={HAIL} wind={WIND} demo={demo} />}
         {tab === "team" && <TeamEditor team={partner.team} bookings={bookings} today={today} color={color} demo={demo} />}
 
         {tab === "settings" && <SettingsForm companyName={partner.companyName} logoUrl={partner.logoUrl} settings={partner.settings} />}
