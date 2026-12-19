@@ -16,8 +16,10 @@ import {
   photosInDraft,
   SCHEDULE_COOKIE,
   sessionKeyForLogin,
+  upcomingByRep,
   type BookingPartner,
 } from "@/lib/data/partner-booking-data";
+import { mergeTeam, nextRep, type PartnerTeam } from "@/lib/partner-team";
 import {
   bookingLabel,
   isBookable,
@@ -103,6 +105,8 @@ export async function bookPartnerTime(raw: {
     if (partner.id === "demo") return { ok: true, label: bookingLabel(raw.date, raw.time) };
     const ref = referrerFor(partner.settings, raw.ref);
     const photos = await photosInDraft(raw.draftId);
+    // Hand it to the sales rep with the fewest upcoming inspections.
+    const rep = nextRep(partner.team.reps, await upcomingByRep(partner.id));
     const { error } = await db()
       .from("partner_bookings")
       .insert({
@@ -117,6 +121,7 @@ export async function bookPartnerTime(raw: {
         photos,
         ref_code: ref?.code ?? null,
         ref_name: ref?.name ?? null,
+        assigned_to: rep?.id ?? null,
         is_test: Boolean(raw.test),
       });
     if (error) {
@@ -135,6 +140,7 @@ export async function bookPartnerTime(raw: {
       notes,
       photos: photos.length,
       refName: ref?.name ?? null,
+      repName: rep?.name ?? null,
     }).catch((err) => console.error("booking emails failed:", err));
     return { ok: true, label };
   } catch (err) {
@@ -156,7 +162,7 @@ async function senderOrg(): Promise<string | null> {
 
 async function sendBookingEmails(
   partner: BookingPartner,
-  b: { label: string; name: string; email: string; phone: string; address: string; notes: string; photos: number; refName: string | null },
+  b: { label: string; name: string; email: string; phone: string; address: string; notes: string; photos: number; refName: string | null; repName: string | null },
 ) {
   const org = await senderOrg();
   if (!org) return console.error("no verified email domain for partner booking emails");
@@ -176,6 +182,7 @@ async function sendBookingEmails(
         `Email: ${b.email}`,
         ...(b.notes ? ["", `What they want done: ${b.notes}`] : []),
         ...(b.photos ? [`Photos: ${b.photos} (on your schedule)`] : []),
+        ...(b.repName ? [`Sales rep: ${b.repName}`] : []),
         ...(b.refName ? ["", `Sent by ${b.refName}`] : []),
         "",
         `Your schedule: ${base}/booking/partner`,
@@ -319,6 +326,37 @@ export async function saveLogo(path: string): Promise<{ ok: true } | Failed> {
     if (!path.startsWith(`partner-logos/${partner.id}/`) || path.includes(".."))
       return { ok: false, message: "That upload didn't work. Try again." };
     const { error } = await db().from("booking_partners").update({ logo_path: path }).eq("id", partner.id);
+    if (error) throw error;
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Save the whole Team section (roles, reps, applicants). */
+export async function saveTeam(team: PartnerTeam): Promise<{ ok: true } | Failed> {
+  try {
+    const partner = await signedIn();
+    if (!partner) return { ok: false, message: "Log in again." };
+    const { error } = await db().from("booking_partners").update({ team: mergeTeam(team) }).eq("id", partner.id);
+    if (error) throw error;
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Give a booking to a sales rep (or nobody). */
+export async function assignBooking(id: string, repId: string | null): Promise<{ ok: true } | Failed> {
+  try {
+    const partner = await signedIn();
+    if (!partner) return { ok: false, message: "Log in again." };
+    if (repId && !partner.team.reps.some((r) => r.id === repId)) return { ok: false, message: "That rep isn't on your team." };
+    const { error } = await db()
+      .from("partner_bookings")
+      .update({ assigned_to: repId, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("partner_id", partner.id);
     if (error) throw error;
     return { ok: true };
   } catch (err) {
