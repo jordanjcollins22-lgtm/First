@@ -7,6 +7,7 @@ import {
   createDetailQuote,
   logoutDetailPartner,
 } from "@/lib/actions/public-detail-actions";
+import { markReferralRewardGiven } from "@/lib/actions/detail-after-actions";
 import {
   addDays,
   dayLabel,
@@ -14,6 +15,7 @@ import {
   money,
   pricePicks,
   servicePnl,
+  shortMoney,
   timeLabel,
   vehicleSummary,
   weekday,
@@ -80,10 +82,7 @@ export function PartnerHome({
           >
             Log out
           </button>
-          <Link
-            href={`/detail/partner/settings`}
-            style={{ color: GOLD_TEXT }}
-          >
+          <Link href={`/detail/partner/settings`} style={{ color: GOLD_TEXT }}>
             ⚙ Settings: prices, add-ons, costs
           </Link>
         </div>
@@ -102,6 +101,8 @@ export function PartnerHome({
         )}
 
         <Schedule quotes={quotes} booking={booking} />
+
+        <AfterDetailLists quotes={quotes} />
 
         <div className="mt-4 grid grid-cols-2 gap-3 text-center">
           <Panel>
@@ -126,7 +127,23 @@ export function PartnerHome({
           )}
           {quotes.map((q) => {
             const pnl = servicePnl(q.baseCents, q.expenses, feeBps);
-            const s = STATUS[q.status];
+            const s =
+              q.kind === "monthly"
+                ? { label: "Monthly visit, paid", color: "#22c55e" }
+                : q.doneAt
+                  ? {
+                      label:
+                        q.plan?.status === "active"
+                          ? "Done · on monthly plan"
+                          : "Done",
+                      color: "#22c55e",
+                    }
+                  : q.referredByName && q.status === "draft"
+                    ? {
+                        label: `New referral from ${q.referredByName}`,
+                        color: "#f59e0b",
+                      }
+                    : STATUS[q.status];
             return (
               <Link
                 key={q.id}
@@ -201,7 +218,7 @@ function Schedule({
 }) {
   const today = easternToday();
   const paid = quotes.filter((q) => q.status === "paid");
-  const waiting = paid.filter((q) => !q.bookedFor);
+  const waiting = paid.filter((q) => !q.bookedFor && !q.doneAt);
   const booked = paid
     .filter((q) => q.bookedFor && q.bookedFor.slice(0, 10) >= today)
     .sort((a, b) => (a.bookedFor! < b.bookedFor! ? -1 : 1));
@@ -226,7 +243,11 @@ function Schedule({
       {waiting.length > 0 && (
         <div className="mt-2 space-y-2">
           {waiting.map((q) => (
-            <Link key={q.id} href={`/detail/partner/q/${q.id}`} className="block">
+            <Link
+              key={q.id}
+              href={`/detail/partner/q/${q.id}`}
+              className="block"
+            >
               <div className="rounded-xl border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">
                 <span className="font-bold text-amber-400">
                   Paid, no time picked yet:
@@ -316,5 +337,85 @@ function JobCard({ quote: q }: { quote: DetailQuote }) {
         Paid {money(q.amountPaidCents ?? 0)}
       </div>
     </Panel>
+  );
+}
+
+/** Who's on the monthly plan, and which clients are owed a referral reward. */
+function AfterDetailLists({ quotes }: { quotes: DetailQuote[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const members = quotes.filter((q) => q.plan?.status === "active");
+  const owed = quotes.filter(
+    (q) => q.referredByName && q.status === "paid" && !q.referralRewardGivenAt,
+  );
+  if (!members.length && !owed.length) return null;
+  const monthly = members.reduce((s, q) => s + (q.plan?.monthlyCents ?? 0), 0);
+
+  return (
+    <div className="mt-5 space-y-3">
+      {members.length > 0 && (
+        <Panel>
+          <div className="flex items-baseline justify-between">
+            <div
+              className="text-sm font-black uppercase"
+              style={{ color: GOLD_TEXT }}
+            >
+              🔁 Monthly plan
+            </div>
+            <div className="text-sm font-bold" style={{ color: GOLD_TEXT }}>
+              {money(monthly)}/mo
+            </div>
+          </div>
+          <ul className="mt-2 space-y-1 text-sm">
+            {members.map((q) => (
+              <li key={q.id} className="flex justify-between gap-2">
+                <Link href={`/detail/partner/q/${q.id}`} className="underline">
+                  {q.clientName || q.address || "Client"}
+                </Link>
+                <span>{shortMoney(q.plan!.monthlyCents)}/mo</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      {owed.length > 0 && (
+        <Panel>
+          <div
+            className="text-sm font-black uppercase"
+            style={{ color: GOLD_TEXT }}
+          >
+            🎁 Referral rewards to give
+          </div>
+          <ul className="mt-2 space-y-2 text-sm">
+            {owed.map((q) => (
+              <li
+                key={q.id}
+                className="flex items-center justify-between gap-2"
+              >
+                <span>
+                  <b>{q.referredByName}</b>:{" "}
+                  {shortMoney(q.referral.rewardCents)} off their next detail (
+                  {q.clientName} paid)
+                </span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    start(async () => {
+                      await markReferralRewardGiven(q.id);
+                      router.refresh();
+                    })
+                  }
+                  className="shrink-0 rounded border px-2 py-1 text-xs font-bold uppercase"
+                  style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+                >
+                  Given
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+    </div>
   );
 }

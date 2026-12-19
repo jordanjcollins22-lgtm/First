@@ -7,6 +7,11 @@ import { describeError, log } from "@/lib/log";
 import { recordCheckoutSession } from "@/lib/actions/stripe-settlement";
 import { settleProposalPayment } from "@/lib/actions/proposal-settlement";
 import { settleDetailQuote } from "@/lib/data/detail-quotes-data";
+import {
+  endDetailPlan,
+  recordDetailPlanInvoice,
+  settleDetailPlan,
+} from "@/lib/data/detail-plan-data";
 import { env, isStripeConfigured } from "@/lib/env";
 import { contactForStripeCustomer } from "@/lib/stripe-customer";
 import { recordStripePayment } from "@/lib/actions/payment-plan-actions";
@@ -73,7 +78,10 @@ export async function POST(request: NextRequest) {
     // An Apex detailing quote: marks it paid even when the client closed the
     // page before Stripe sent them back.
     const detailSlug = session.metadata?.detail_quote;
+    // An Apex client signing up for the Monthly plan after their detail.
+    const planSlug = session.metadata?.detail_plan;
     if (detailSlug) await settleDetailQuote(detailSlug, session.id);
+    else if (planSlug) await settleDetailPlan(planSlug, session.id);
     else await recordCheckoutSession(session);
   } else if (event.type === "payment_intent.succeeded") {
     // A payment taken in place on the proposal's pay page. Bank transfers
@@ -87,9 +95,12 @@ export async function POST(request: NextRequest) {
     if (proposal?.token) await settleProposalPayment(proposal.token);
   } else if (event.type === "invoice.payment_succeeded") {
     // The instalments after the first, and every renewal of a subscription.
-    await recordInvoicePayment(event.data.object as Stripe.Invoice);
+    // An Apex Monthly plan month becomes a visit, never landscaping money.
+    const invoice = event.data.object as Stripe.Invoice;
+    if (!(await recordDetailPlanInvoice(invoice))) await recordInvoicePayment(invoice);
   } else if (event.type === "customer.subscription.deleted") {
     const subscription = event.data.object as Stripe.Subscription;
+    if (subscription.metadata?.brand === "apex-shine") await endDetailPlan(subscription.id);
     await admin
       .from("payment_plans")
       .update({ status: "cancelled" })

@@ -7,6 +7,7 @@ import { saveDetailSettings } from "@/lib/actions/public-detail-actions";
 import {
   addOnPnl,
   cancellationLines,
+  monthlyOffer,
   parseDollars,
   predictExpenses,
   productUseCents,
@@ -185,6 +186,17 @@ export function PartnerSettings({
   const [daysAhead, setDaysAhead] = useState(
     String(settings.booking.daysAhead),
   );
+  const [planOn, setPlanOn] = useState(settings.monthly.enabled);
+  const [planTitle, setPlanTitle] = useState(settings.monthly.title);
+  const [planPct, setPlanPct] = useState(String(settings.monthly.pctOff));
+  const [planIncludes, setPlanIncludes] = useState(
+    settings.monthly.includes.join("\n"),
+  );
+  const [referOn, setReferOn] = useState(settings.referral.enabled);
+  const [friendOff, setFriendOff] = useState(
+    dollars(settings.referral.friendOffCents),
+  );
+  const [reward, setReward] = useState(dollars(settings.referral.rewardCents));
 
   const current: DetailSettings = withCosts({
     serviceTitle,
@@ -255,6 +267,20 @@ export function PartnerSettings({
       times: [...startTimes].sort(),
       daysAhead: Math.min(90, Math.max(1, Math.round(Number(daysAhead) || 21))),
       notifyEmail: notifyEmail.trim(),
+    },
+    monthly: {
+      enabled: planOn,
+      title: planTitle.trim() || "Monthly Shine",
+      pctOff: Math.min(90, numOr0(planPct)),
+      includes: planIncludes
+        .split("\n")
+        .map((x) => x.trim())
+        .filter(Boolean),
+    },
+    referral: {
+      enabled: referOn,
+      friendOffCents: toCents(friendOff),
+      rewardCents: toCents(reward),
     },
   });
   const named = current.products;
@@ -882,7 +908,11 @@ export function PartnerSettings({
                         className="rounded-lg border py-2 text-xs font-bold"
                         style={
                           on
-                            ? { background: GOLD, color: "#000", borderColor: GOLD_TEXT }
+                            ? {
+                                background: GOLD,
+                                color: "#000",
+                                borderColor: GOLD_TEXT,
+                              }
                             : { borderColor: "rgba(255,255,255,0.25)" }
                         }
                       >
@@ -926,7 +956,10 @@ export function PartnerSettings({
                   <button
                     type="button"
                     onClick={() => {
-                      if (/^\d{2}:\d{2}$/.test(newTime) && !startTimes.includes(newTime))
+                      if (
+                        /^\d{2}:\d{2}$/.test(newTime) &&
+                        !startTimes.includes(newTime)
+                      )
                         setStartTimes([...startTimes, newTime]);
                       setNewTime("");
                     }}
@@ -963,6 +996,97 @@ export function PartnerSettings({
                   you to set your day&quot; instead of a time picker.
                 </p>
               )}
+            </Panel>
+          </div>
+
+          {/* After the detail: monthly plan + refer a friend */}
+          <div className="mt-5">
+            <GoldTab>After the detail</GoldTab>
+            <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">
+                Once you mark a job done, the client&apos;s page offers the
+                monthly plan and their own refer-a-friend link.
+              </p>
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input
+                  type="checkbox"
+                  checked={planOn}
+                  onChange={(e) => setPlanOn(e.target.checked)}
+                />
+                Offer a monthly plan
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label>
+                  <Label>Plan name</Label>
+                  <input
+                    className={input}
+                    style={inputStyle}
+                    value={planTitle}
+                    onChange={(e) => setPlanTitle(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <Label>% off one-time price</Label>
+                  <input
+                    inputMode="numeric"
+                    className={input}
+                    style={inputStyle}
+                    value={planPct}
+                    onChange={(e) => setPlanPct(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-5 gap-1 text-center text-xs">
+                {VEHICLE_TYPES.map((t) => {
+                  const offer = monthlyOffer(
+                    current,
+                    [{ key: t, name: t, type: t }],
+                    feeBps,
+                  );
+                  return (
+                    <div
+                      key={t}
+                      className="rounded border border-white/15 py-1"
+                    >
+                      <div className="text-white/60">{t}</div>
+                      <div className="font-bold" style={{ color: GOLD_TEXT }}>
+                        {offer ? `${shortMoney(offer.cents)}/mo` : "Off"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-white/50">
+                Rounded to $5, and never under what keeps you at 50%.
+              </p>
+              <label className="block">
+                <Label>What a monthly visit includes</Label>
+                <textarea
+                  className={`${input} text-sm`}
+                  style={inputStyle}
+                  rows={4}
+                  value={planIncludes}
+                  onChange={(e) => setPlanIncludes(e.target.value)}
+                />
+              </label>
+              <label className="flex items-center gap-2 pt-2 text-sm font-bold">
+                <input
+                  type="checkbox"
+                  checked={referOn}
+                  onChange={(e) => setReferOn(e.target.checked)}
+                />
+                Refer a friend
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label>
+                  <Label>Friend gets off</Label>
+                  <MoneyInput value={friendOff} onChange={setFriendOff} />
+                </label>
+                <label>
+                  <Label>Client gets (once friend pays)</Label>
+                  <MoneyInput value={reward} onChange={setReward} />
+                </label>
+              </div>
             </Panel>
           </div>
 

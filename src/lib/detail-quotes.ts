@@ -154,6 +154,158 @@ export interface DetailQuote {
   picks: string[];
   /** When the partner works, from Settings, for the client's time picker. */
   booking: BookingSettings;
+  /** "quote" = a normal one-time detail; "monthly" = one visit of a Monthly plan. */
+  kind: "quote" | "monthly";
+  /** When Apex marked the detail done. Turns the client's page into the after-detail page. */
+  doneAt: string | null;
+  /** The client's Monthly plan, once they've signed up from this quote's page. */
+  plan: { status: "active" | "cancelled"; monthlyCents: number } | null;
+  /** What the Monthly plan would cost these vehicles, from Settings. Null when it's switched off. */
+  monthlyOffer: MonthlyOffer | null;
+  /** Refer-a-friend amounts, from Settings. */
+  referral: ReferralSettings;
+  /** The client who sent this friend, when the quote came from a refer-a-friend link. */
+  referredByName: string | null;
+  /** When Apex gave the referrer their reward for this friend. */
+  referralRewardGivenAt: string | null;
+  /** The friend's phone, from the refer-a-friend form. */
+  clientPhone: string;
+}
+
+// ---------------------------------------------------------------- after the detail
+
+/**
+ * Jordan 2026-12-19: once the first detail is done, try to move the client to
+ * a monthly plan, and give them something for every friend they send.
+ */
+export interface MonthlyPlanSettings {
+  enabled: boolean;
+  title: string;
+  /** Off the one-time price of the same vehicles, in percent. */
+  pctOff: number;
+  /** What a monthly visit includes, one line each. */
+  includes: string[];
+}
+
+export const DEFAULT_MONTHLY: MonthlyPlanSettings = {
+  enabled: true,
+  title: "Monthly Shine",
+  pctOff: 25,
+  includes: [
+    "One visit every month at your place",
+    "Hand wash, wheels, tires and windows",
+    "Vacuum, wipe-down and interior glass",
+    "Same price every month, cancel anytime",
+  ],
+};
+
+export interface ReferralSettings {
+  enabled: boolean;
+  /** Off the friend's first detail. */
+  friendOffCents: number;
+  /** What the client gets once their friend pays. */
+  rewardCents: number;
+}
+
+export const DEFAULT_REFERRAL: ReferralSettings = {
+  enabled: true,
+  friendOffCents: 2000,
+  rewardCents: 2000,
+};
+
+export interface MonthlyOffer {
+  title: string;
+  includes: string[];
+  /** Per month, for all the quote's vehicles. */
+  cents: number;
+  /** The one-time price of the same vehicles, to show the saving. */
+  oneTimeCents: number;
+}
+
+/**
+ * The monthly price for these vehicles: their Settings price less pctOff,
+ * rounded to $5, and never under what keeps Apex at 50% after the predicted
+ * expenses and both fees.
+ */
+export function monthlyOffer(
+  s: DetailSettings,
+  vehicles: DetailVehicle[],
+  feeBps: number,
+): MonthlyOffer | null {
+  if (!s.monthly.enabled || vehicles.length === 0) return null;
+  const oneTimeCents = vehicles.reduce(
+    (sum, v) => sum + s.vehicles[v.type].priceCents,
+    0,
+  );
+  if (oneTimeCents <= 0) return null;
+  const off =
+    Math.round((oneTimeCents * (100 - s.monthly.pctOff)) / 100 / 500) * 500;
+  const floor = servicePnl(
+    Math.max(off, 1),
+    predictExpenses(s, vehicles),
+    feeBps,
+  ).priceFor50Cents;
+  return {
+    title: s.monthly.title,
+    includes: s.monthly.includes,
+    cents: Math.max(off, floor),
+    oneTimeCents,
+  };
+}
+
+/** The discount a referred friend gets, as a quote discount Apex can't forget. */
+export function referralDiscount(
+  r: ReferralSettings,
+  name: string,
+): DetailDiscount {
+  return {
+    key: "referral",
+    label: `Friend of ${name.trim().split(" ")[0] || "a client"}`,
+    kind: "dollars",
+    amount: r.friendOffCents,
+  };
+}
+
+export function mergeMonthly(raw: unknown): MonthlyPlanSettings {
+  const r = (
+    raw && typeof raw === "object" ? raw : {}
+  ) as Partial<MonthlyPlanSettings>;
+  const pct = Number(r.pctOff);
+  const includes = Array.isArray(r.includes)
+    ? r.includes
+        .filter((x) => typeof x === "string" && x.trim())
+        .map((x) => x.trim().slice(0, 80))
+        .slice(0, 10)
+    : DEFAULT_MONTHLY.includes;
+  return {
+    enabled:
+      typeof r.enabled === "boolean" ? r.enabled : DEFAULT_MONTHLY.enabled,
+    title:
+      typeof r.title === "string" && r.title.trim()
+        ? r.title.trim().slice(0, 40)
+        : DEFAULT_MONTHLY.title,
+    pctOff:
+      Number.isFinite(pct) && pct >= 0
+        ? Math.min(90, pct)
+        : DEFAULT_MONTHLY.pctOff,
+    includes: includes.length ? includes : DEFAULT_MONTHLY.includes,
+  };
+}
+
+export function mergeReferral(raw: unknown): ReferralSettings {
+  const r = (
+    raw && typeof raw === "object" ? raw : {}
+  ) as Partial<ReferralSettings>;
+  const c = (v: unknown, d: number) =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0
+      ? Math.min(100000, Math.round(v))
+      : d;
+  return {
+    enabled:
+      typeof r.enabled === "boolean" ? r.enabled : DEFAULT_REFERRAL.enabled,
+    friendOffCents: c(r.friendOffCents, DEFAULT_REFERRAL.friendOffCents),
+    rewardCents: c(r.rewardCents, DEFAULT_REFERRAL.rewardCents),
+  };
 }
 
 /** A discount Apex offers, set in Settings. */
@@ -468,8 +620,18 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -480,12 +642,22 @@ export function isSlot(v: unknown): v is string {
 }
 
 export function mergeBooking(raw: unknown): BookingSettings {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<BookingSettings>;
+  const r = (
+    raw && typeof raw === "object" ? raw : {}
+  ) as Partial<BookingSettings>;
   const days = Array.isArray(r.days)
-    ? [...new Set(r.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+    ? [
+        ...new Set(
+          r.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6),
+        ),
+      ].sort()
     : DEFAULT_BOOKING.days;
   const times = Array.isArray(r.times)
-    ? [...new Set(r.times.filter((t) => typeof t === "string" && TIME_RE.test(t)))]
+    ? [
+        ...new Set(
+          r.times.filter((t) => typeof t === "string" && TIME_RE.test(t)),
+        ),
+      ]
         .sort()
         .slice(0, 12)
     : DEFAULT_BOOKING.times;
@@ -493,7 +665,10 @@ export function mergeBooking(raw: unknown): BookingSettings {
   return {
     days,
     times,
-    daysAhead: Number.isFinite(ahead) && ahead >= 1 ? Math.min(90, Math.round(ahead)) : DEFAULT_BOOKING.daysAhead,
+    daysAhead:
+      Number.isFinite(ahead) && ahead >= 1
+        ? Math.min(90, Math.round(ahead))
+        : DEFAULT_BOOKING.daysAhead,
     notifyEmail:
       typeof r.notifyEmail === "string" && EMAIL_RE.test(r.notifyEmail.trim())
         ? r.notifyEmail.trim().slice(0, 200)
@@ -630,6 +805,10 @@ export interface DetailSettings {
   cancellation: CancellationPolicy;
   /** Which days and start times clients can book after paying. */
   booking: BookingSettings;
+  /** The Monthly plan offered once a detail is done. */
+  monthly: MonthlyPlanSettings;
+  /** Refer-a-friend amounts. */
+  referral: ReferralSettings;
 }
 
 export const DEFAULT_SETTINGS: DetailSettings = {
@@ -655,6 +834,8 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   discounts: [],
   cancellation: DEFAULT_CANCELLATION,
   booking: DEFAULT_BOOKING,
+  monthly: DEFAULT_MONTHLY,
+  referral: DEFAULT_REFERRAL,
 };
 
 /** Saved settings over the defaults, so a missing field never breaks a quote. */
@@ -749,6 +930,8 @@ export function mergeSettings(raw: unknown): DetailSettings {
       ),
     },
     booking: mergeBooking(r.booking),
+    monthly: mergeMonthly(r.monthly),
+    referral: mergeReferral(r.referral),
   });
 }
 
@@ -891,4 +1074,3 @@ export function applyDiscount(
     maxOffCents,
   };
 }
-
