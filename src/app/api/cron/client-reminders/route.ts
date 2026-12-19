@@ -28,6 +28,7 @@ import {
   sendClientMessage,
 } from "@/lib/data/client-messaging";
 import { lastClientContact, loadSequenceSettings } from "@/lib/data/client-automations";
+import { recentlyPaidCustomerIds } from "@/lib/data/paid-clients";
 import { isLiveFor, type SequenceKey, type SequenceSetting } from "@/lib/client-automations/settings";
 import {
   invoiceDueAt,
@@ -286,11 +287,18 @@ async function proposalFollowUpsDue(
   const rule = rules.find((r) => r.kind === "proposal_follow_up");
   if (!rule?.enabled || proposals.length === 0) return [];
   const replied = await lastClientContact(admin, proposals.map((p) => p.customerId));
+  // Someone who already paid or accepted (this or another proposal) never
+  // gets a "ready to move forward?" nudge (Jordan, Dec 8).
+  const organizationId = proposals.length ? await orgOfProposal(admin, proposals[0].id) : null;
+  const paid = organizationId
+    ? await recentlyPaidCustomerIds(admin as unknown as import("@supabase/supabase-js").SupabaseClient, organizationId, now)
+    : new Set<string>();
   const extended = followUpPlan(setting.config.followUpDays);
   const legacy = LEGACY_OFFSETS_HOURS.flatMap((offsetHours) => rule.channels.map((channel) => ({ offsetHours, channel })));
 
   const out: DueReminder[] = [];
   for (const p of proposals) {
+    if (paid.has(p.customerId)) continue;
     const plan = isLiveFor(setting, p.sentAt) ? extended : legacy;
     p.facts.touchIndex = new Map([...new Set(plan.map((t) => t.offsetHours))].sort((a, b) => a - b).map((h, i) => [h, i]));
     const due = followUpsDue({
@@ -606,4 +614,9 @@ async function unfinishedBookings(
       stoppedAt,
     };
   });
+}
+
+async function orgOfProposal(admin: ReturnType<typeof createAdminClient>, proposalId: string): Promise<string | null> {
+  const { data } = await admin.from("job_proposals").select("organization_id").eq("id", proposalId).maybeSingle();
+  return (data as { organization_id: string } | null)?.organization_id ?? null;
 }
