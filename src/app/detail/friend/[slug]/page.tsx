@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { detailQuoteBySlug } from "@/lib/data/detail-quotes-data";
-import { FriendForm } from "@/components/detail/friend-form";
+import { RequestForm } from "@/components/detail/request-form";
 
 /** A client's refer-a-friend link: their friend asks Apex for a quote with money off. */
 export const dynamic = "force-dynamic";
@@ -15,7 +15,8 @@ export default async function FriendPage({
   if (!referrer || referrer.status !== "paid" || !referrer.referral.enabled)
     notFound();
   return (
-    <FriendForm
+    <RequestForm
+      mode="friend"
       refSlug={slug}
       referrerFirst={referrer.clientName.trim().split(" ")[0] || "Your friend"}
       friendOffCents={referrer.referral.friendOffCents}

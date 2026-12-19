@@ -14,14 +14,25 @@ import {
 import {
   currentPartner,
   detailQuoteBySlug,
+  partnerByUsername,
   partnerIdForSlug,
   partnerQuote,
 } from "@/lib/data/detail-quotes-data";
+import {
+  DETAIL_PHOTO_BUCKET,
+  detailPhotoSlot,
+  detailPhotosInDraft,
+  isJobPhotoPath,
+  jobPhotoSlot,
+  removeDetailPhoto,
+} from "@/lib/data/detail-photos";
 import { appBase, emailApex } from "@/lib/data/detail-email";
 import {
   mergeSettings,
   shortMoney,
   VEHICLE_TYPES,
+  type DetailQuote,
+  type DetailSettings,
   type DetailVehicle,
   type VehicleType,
 } from "@/lib/detail-quotes";
@@ -213,9 +224,15 @@ export async function cancelDetailPlan(
   }
 }
 
-export interface FriendRequestInput {
-  /** The referring client's quote slug, from their link. */
-  ref: string;
+export interface DetailRequestInput {
+  /** A client's quote slug, from their refer-a-friend link. */
+  friend?: string;
+  /** The partner's username, from their public booking link. */
+  partner?: string;
+  /** An affiliate's code (?ref=) on the booking link. */
+  ref?: string;
+  /** This form's photo folder. */
+  draftId?: string;
   name: string;
   phone: string;
   address: string;
@@ -225,23 +242,83 @@ export interface FriendRequestInput {
   website?: string;
 }
 
+/** A place in storage for one of the client's vehicle photos. */
+export async function startDetailPhoto(input: {
+  draftId: string;
+  type: string;
+  size: number;
+  demo?: boolean;
+}) {
+  if (input.demo)
+    return {
+      ok: false as const,
+      error: "Photos upload on the real page (this is the demo).",
+    };
+  try {
+    return await detailPhotoSlot(input);
+  } catch (err) {
+    console.error("detail photo slot failed:", err);
+    return {
+      ok: false as const,
+      error: "Couldn't get that photo ready. Try again in a moment.",
+    };
+  }
+}
+
+export async function dropDetailPhoto(input: {
+  draftId: string;
+  path: string;
+}) {
+  await removeDetailPhoto(input.draftId, input.path);
+  return { ok: true };
+}
+
 /**
- * A friend asks for a quote from a client's refer-a-friend link. It lands on
- * Apex's home as a draft with the friend's discount already on it, and Apex
- * gets an email.
+ * Someone asks Apex for a quote, from Apex's booking link (maybe with an
+ * affiliate's ?ref=) or from a client's refer-a-friend link. It lands on
+ * Apex's home as a draft (with the friend discount ready when referred),
+ * with their photos, and Apex gets an email.
  */
-export async function submitFriendRequest(
-  input: FriendRequestInput,
+export async function submitDetailRequest(
+  input: DetailRequestInput,
 ): Promise<{ ok: true } | Failed> {
   try {
     if (input.website) return { ok: true };
-    const ref = String(input.ref ?? "");
-    if (isDemoSlug(ref))
-      return { ok: false, message: "Demo link: nothing was sent." };
-    const referrer = await detailQuoteBySlug(ref, false);
-    const partnerId = referrer ? await partnerIdForSlug(ref) : null;
-    if (!referrer || !partnerId || !referrer.referral.enabled)
-      return { ok: false, message: "This link isn't active." };
+    const friendSlug = String(input.friend ?? "");
+    let partnerId: string | null = null;
+    let settings: DetailSettings | null = null;
+    let referrer: DetailQuote | null = null;
+    let refCode: string | null = null;
+    let refName: string | null = null;
+
+    if (friendSlug) {
+      if (isDemoSlug(friendSlug))
+        return { ok: false, message: "Demo link: nothing was sent." };
+      referrer = await detailQuoteBySlug(friendSlug, false);
+      partnerId = referrer ? await partnerIdForSlug(friendSlug) : null;
+      if (!referrer || !partnerId || !referrer.referral.enabled)
+        return { ok: false, message: "This link isn't active." };
+      const { data } = await createAdminClient()
+        .from("detail_partners")
+        .select("settings")
+        .eq("id", partnerId)
+        .maybeSingle();
+      settings = mergeSettings(data?.settings);
+    } else {
+      const partner = await partnerByUsername(String(input.partner ?? ""));
+      if (!partner) return { ok: false, message: "This link isn't active." };
+      if (partner.id === DEMO_PARTNER_ID)
+        return { ok: false, message: "Demo link: nothing was sent." };
+      partnerId = partner.id;
+      settings = partner.settings;
+      const code = String(input.ref ?? "").toLowerCase();
+      const aff = settings.affiliates.find((a) => a.code === code);
+      if (aff) {
+        refCode = aff.code;
+        refName = aff.name;
+      }
+    }
+
     const name = text(input.name, 80);
     const phone = text(input.phone, 30);
     const address = text(input.address, 200);
@@ -261,31 +338,49 @@ export async function submitFriendRequest(
       }));
     if (!vehicles.length)
       return { ok: false, message: "Add at least one vehicle." };
+    const photos = input.draftId
+      ? await detailPhotosInDraft(input.draftId)
+      : [];
 
-    const db = createAdminClient();
-    // Same slug style as Apex's own quotes; a draft, so its link shows nothing yet.
     const slug = randomBytes(6).toString("hex");
-    const { error } = await db.from("detail_quotes").insert({
-      partner_id: partnerId,
-      slug,
-      status: "draft",
-      kind: "quote",
-      client_name: name,
-      client_phone: phone,
-      address: address || null,
-      vehicles,
-      request: [text(input.request, 500), `Phone: ${phone}`]
-        .filter(Boolean)
-        .join(" · "),
-      referred_by: referrer.id,
-      referred_by_name: referrer.clientName || "a client",
-    });
+    const { error } = await createAdminClient()
+      .from("detail_quotes")
+      .insert({
+        partner_id: partnerId,
+        slug,
+        status: "draft",
+        kind: "quote",
+        source: referrer ? "friend" : "book",
+        client_name: name,
+        client_phone: phone,
+        address: address || null,
+        vehicles,
+        photos,
+        ref_code: refCode,
+        request: [text(input.request, 500), `Phone: ${phone}`]
+          .filter(Boolean)
+          .join(" · "),
+        ...(referrer
+          ? {
+              referred_by: referrer.id,
+              referred_by_name: referrer.clientName || "a client",
+            }
+          : {}),
+      });
     if (error) return fail(error);
+
+    const from = referrer
+      ? `${referrer.clientName || "a client"}'s refer-a-friend link`
+      : refName
+        ? `your booking link (sent by ${refName})`
+        : "your booking link";
     await emailApex(
-      referrer.booking.notifyEmail,
-      `New referral: ${name} (friend of ${referrer.clientName || "a client"})`,
+      settings.booking.notifyEmail,
+      referrer
+        ? `New referral: ${name} (friend of ${referrer.clientName || "a client"})`
+        : `New quote request: ${name}${refName ? ` (sent by ${refName})` : ""}`,
       [
-        `${name} asked for a quote from ${referrer.clientName || "a client"}'s refer-a-friend link.`,
+        `${name} asked for a quote from ${from}.`,
         "",
         `Phone: ${phone}`,
         `Address: ${address || "(not given)"}`,
@@ -293,11 +388,121 @@ export async function submitFriendRequest(
         ...(input.request
           ? [`They asked for: ${text(input.request, 500)}`]
           : []),
+        ...(photos.length
+          ? [`Photos: ${photos.length} (open the quote to see them)`]
+          : []),
         "",
-        `It's on your home screen as a draft with their ${shortMoney(referrer.referral.friendOffCents)} off ready to go.`,
+        referrer
+          ? `It's on your home screen as a draft with their ${shortMoney(settings.referral.friendOffCents)} off ready to go.`
+          : "It's on your home screen as a draft. Price it and send the link.",
         "/detail/partner",
       ],
-    ).catch((err) => console.error("Apex referral email failed:", err));
+    ).catch((err) => console.error("Apex request email failed:", err));
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Apex: a place in storage for a during/after photo of one of their jobs. */
+export async function startJobPhoto(input: {
+  quoteId: string;
+  kind: "during" | "after";
+  type: string;
+  size: number;
+}) {
+  try {
+    const partner = await currentPartner();
+    if (!partner) return { ok: false as const, error: "Please log in again." };
+    if (partner.id === DEMO_PARTNER_ID)
+      return {
+        ok: false as const,
+        error: "Photos upload on your real account (this is the demo).",
+      };
+    const quote = await partnerQuote(partner, input.quoteId);
+    if (!quote || quote.status !== "paid")
+      return { ok: false as const, error: "Photos go on a paid job." };
+    const kind = input.kind === "during" ? "during" : "after";
+    return await jobPhotoSlot({
+      quoteId: quote.id,
+      kind,
+      type: input.type,
+      size: input.size,
+    });
+  } catch (err) {
+    console.error("job photo slot failed:", err);
+    return {
+      ok: false as const,
+      error: "Couldn't get that photo ready. Try again.",
+    };
+  }
+}
+
+/** Apex: the photo finished uploading; put it on the job (and the portfolio). */
+export async function saveJobPhoto(input: {
+  quoteId: string;
+  path: string;
+  kind: "during" | "after";
+}): Promise<{ ok: true } | Failed> {
+  return changeJobPhotos(input.quoteId, (list) =>
+    isJobPhotoPath(input.path) &&
+    input.path.startsWith(`detail-jobs/${input.quoteId}/${input.kind}-`) &&
+    !list.some((p) => p.path === input.path)
+      ? [
+          ...list,
+          { path: input.path, kind: input.kind, at: new Date().toISOString() },
+        ]
+      : list,
+  );
+}
+
+/** Apex: take a photo off the job (and out of storage). */
+export async function removeJobPhoto(input: {
+  quoteId: string;
+  path: string;
+}): Promise<{ ok: true } | Failed> {
+  const res = await changeJobPhotos(input.quoteId, (list) =>
+    list.filter((p) => p.path !== input.path),
+  );
+  if (
+    res.ok &&
+    isJobPhotoPath(input.path) &&
+    input.path.startsWith(`detail-jobs/${input.quoteId}/`)
+  )
+    await createAdminClient()
+      .storage.from(DETAIL_PHOTO_BUCKET)
+      .remove([input.path])
+      .catch(() => undefined);
+  return res;
+}
+
+type StoredJobPhoto = { path: string; kind: "during" | "after"; at?: string };
+
+async function changeJobPhotos(
+  quoteId: string,
+  change: (list: StoredJobPhoto[]) => StoredJobPhoto[],
+): Promise<{ ok: true } | Failed> {
+  try {
+    const partner = await currentPartner();
+    if (!partner) return { ok: false, message: "Please log in again." };
+    if (partner.id === DEMO_PARTNER_ID)
+      return { ok: false, message: "Demo: nothing is saved." };
+    const { data: row } = await createAdminClient()
+      .from("detail_quotes")
+      .select("id, job_photos")
+      .eq("id", quoteId)
+      .eq("partner_id", partner.id)
+      .maybeSingle();
+    if (!row) return { ok: false, message: "That job wasn't found." };
+    const list = (
+      Array.isArray(row.job_photos) ? row.job_photos : []
+    ) as StoredJobPhoto[];
+    const next = change(list).slice(0, 40);
+    const { error } = await createAdminClient()
+      .from("detail_quotes")
+      .update({ job_photos: next, updated_at: new Date().toISOString() })
+      .eq("id", row.id);
+    if (error) return fail(error);
     return { ok: true };
   } catch (err) {
     return fail(err);
