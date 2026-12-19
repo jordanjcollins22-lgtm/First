@@ -18,6 +18,8 @@ create table if not exists public.booking_partners (
   logo_path text,
   -- Days, times, notify email, phone, color, referrer codes (lib/partner-booking.ts).
   settings jsonb not null default '{}'::jsonb,
+  -- Team section: roles (playbooks), sales reps, applicants (lib/partner-team.ts).
+  team jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
 
@@ -39,6 +41,8 @@ create table if not exists public.partner_bookings (
   ref_name text,
   -- booked | done | cancelled
   status text not null default 'booked',
+  -- The sales rep it's assigned to (an id from booking_partners.team.reps).
+  assigned_to text,
   is_test boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
