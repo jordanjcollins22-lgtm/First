@@ -6,6 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   easternToday,
   mergePartnerBooking,
+  toStatus,
+  type BookingStatus,
   type PartnerBookingSettings,
 } from "@/lib/partner-booking";
 import { DEFAULT_ROLES, mergeTeam, REP_COLORS, type PartnerTeam } from "@/lib/partner-team";
@@ -50,7 +52,7 @@ export interface PartnerBooking {
   photoUrls: string[];
   refCode: string | null;
   refName: string | null;
-  status: "booked" | "done" | "cancelled";
+  status: BookingStatus;
   /** The sales rep's id (Team), or null. */
   assignedTo: string | null;
   isTest: boolean;
@@ -122,11 +124,13 @@ export function demoBookings(today: string): PartnerBooking[] {
   };
   const base = { photos: [], photoUrls: [], isTest: false, createdAt: "", assignedTo: null as string | null };
   return [
-    { ...base, id: "d1", date: day(1), time: "10:00", name: "Mary Sample", email: "mary@example.com", phone: "+14105550123", address: "12 Main St, Bel Air, MD 21014", notes: "Shingles blew off in the last storm, small leak over the kitchen.", refCode: "js", refName: "JS Landscaping", status: "booked", assignedTo: "rep-a" },
+    { ...base, id: "d1", date: day(1), time: "10:00", name: "Mary Sample", email: "mary@example.com", phone: "+14105550123", address: "12 Main St, Bel Air, MD 21014", notes: "Shingles blew off in the last storm, small leak over the kitchen.", refCode: "js", refName: "JS Landscaping", status: "confirmed", assignedTo: "rep-a" },
     { ...base, id: "d2", date: day(1), time: "12:00", name: "Tom Example", email: "tom@example.com", phone: "+14105550199", address: "4 Oak Ct, Abingdon, MD 21009", notes: "Roof is 22 years old, want a quote to replace.", refCode: null, refName: null, status: "booked", assignedTo: "rep-b" },
     { ...base, id: "d3", date: day(3), time: "14:00", name: "Linda Demo", email: "linda@example.com", phone: "+14105550142", address: "88 Ridge Rd, Fallston, MD 21047", notes: "Insurance claim for hail damage.", refCode: null, refName: null, status: "booked", assignedTo: "rep-a" },
     { ...base, id: "d4", date: day(6), time: "10:00", name: "Pat Sample", email: "pat@example.com", phone: "+14105550155", address: "301 Pine Ln, Havre de Grace, MD 21078", notes: "Gutters + a few missing shingles.", refCode: "js", refName: "JS Landscaping", status: "booked" },
-    { ...base, id: "d5", date: day(-2), time: "12:00", name: "Sam Example", email: "sam@example.com", phone: "+14105550166", address: "9 Elm St, Aberdeen, MD 21001", notes: "Leak around chimney.", refCode: null, refName: null, status: "done", assignedTo: "rep-b" },
+    { ...base, id: "d5", date: day(-2), time: "12:00", name: "Sam Example", email: "sam@example.com", phone: "+14105550166", address: "9 Elm St, Aberdeen, MD 21001", notes: "Leak around chimney.", refCode: null, refName: null, status: "sold", assignedTo: "rep-b" },
+    { ...base, id: "d6", date: day(-3), time: "10:00", name: "Jo Sample", email: "jo@example.com", phone: "+14105550177", address: "17 Bond St, Bel Air, MD 21014", notes: "Full replacement quote.", refCode: "js", refName: "JS Landscaping", status: "estimate_sent", assignedTo: "rep-a" },
+    { ...base, id: "d7", date: day(-5), time: "14:00", name: "Lee Example", email: "lee@example.com", phone: "+14105550188", address: "5 Main St, Edgewood, MD 21040", notes: "Storm damage, insurance.", refCode: null, refName: null, status: "inspected", assignedTo: "rep-b" },
   ];
 }
 
@@ -187,7 +191,7 @@ export async function upcomingByRep(partnerId: string): Promise<Record<string, n
     .from("partner_bookings")
     .select("assigned_to")
     .eq("partner_id", partnerId)
-    .eq("status", "booked")
+    .in("status", ["booked", "confirmed"])
     .gte("slot_date", easternToday())
     .not("assigned_to", "is", null);
   const out: Record<string, number> = {};
@@ -220,7 +224,7 @@ function toBooking(row: any): Omit<PartnerBooking, "photoUrls"> {
     photos: Array.isArray(row.photos) ? row.photos.filter((p: unknown) => typeof p === "string") : [],
     refCode: row.ref_code ?? null,
     refName: row.ref_name ?? null,
-    status: row.status === "done" ? "done" : row.status === "cancelled" ? "cancelled" : "booked",
+    status: toStatus(row.status),
     assignedTo: typeof row.assigned_to === "string" ? row.assigned_to : null,
     isTest: Boolean(row.is_test),
     createdAt: row.created_at,

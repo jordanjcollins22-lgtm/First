@@ -177,3 +177,31 @@ export function bookingLabel(date: string, time: string): string {
 }
 
 export { dayLabel, timeLabel, easternToday };
+
+/**
+ * Jordan 2026-12-19: the schedule's colors show where each booking is in the
+ * pipeline. Cancelled frees the time and drops off the schedule.
+ */
+export const PIPELINE = [
+  { key: "booked", label: "Booked", color: "#6b7280" },
+  { key: "confirmed", label: "Confirmed", color: "#2563eb" },
+  { key: "inspected", label: "Inspected", color: "#9333ea" },
+  { key: "estimate_sent", label: "Estimate sent", color: "#d97706" },
+  { key: "sold", label: "Sold", color: "#16a34a" },
+  { key: "lost", label: "Lost", color: "#dc2626" },
+] as const;
+export type PipelineStage = (typeof PIPELINE)[number]["key"];
+export type BookingStatus = PipelineStage | "cancelled";
+
+export function toStatus(v: unknown): BookingStatus {
+  if (v === "done") return "inspected"; // older rows
+  if (v === "cancelled") return "cancelled";
+  return PIPELINE.some((p) => p.key === v) ? (v as PipelineStage) : "booked";
+}
+
+export function stageOf(status: BookingStatus) {
+  return PIPELINE.find((p) => p.key === status) ?? PIPELINE[0];
+}
+
+/** Still waiting on the visit (counts toward a rep's upcoming load). */
+export const isOpenVisit = (s: BookingStatus) => s === "booked" || s === "confirmed";

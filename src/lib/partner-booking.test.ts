@@ -65,3 +65,14 @@ describe("partner booking settings", () => {
     expect(referrerFor(s, null)).toBeNull();
   });
 });
+
+describe("pipeline", () => {
+  it("reads old and unknown statuses safely", async () => {
+    const { toStatus, stageOf } = await import("@/lib/partner-booking");
+    expect(toStatus("done")).toBe("inspected");
+    expect(toStatus("sold")).toBe("sold");
+    expect(toStatus("weird")).toBe("booked");
+    expect(toStatus("cancelled")).toBe("cancelled");
+    expect(stageOf("sold").label).toBe("Sold");
+  });
+});

@@ -6,6 +6,7 @@ import { Pencil, Phone, Plus, Trash2 } from "lucide-react";
 
 import { saveTeam } from "@/lib/actions/partner-schedule-actions";
 import type { PartnerBooking } from "@/lib/data/partner-booking-data";
+import { isOpenVisit } from "@/lib/partner-booking";
 import {
   APPLICANT_STAGES,
   newId,
@@ -184,16 +185,16 @@ function Sales({ team, change, bookings, today, color }: Edit & { bookings: Part
   const stats = (id: string | null) => {
     const mine = live.filter((b) => b.assignedTo === id);
     return {
-      upcoming: mine.filter((b) => b.status === "booked" && b.date >= today).length,
-      done: mine.filter((b) => b.status === "done").length,
-      referred: mine.filter((b) => b.refCode).length,
+      upcoming: mine.filter((b) => isOpenVisit(b.status) && b.date >= today).length,
+      inspected: mine.filter((b) => !isOpenVisit(b.status)).length,
+      sold: mine.filter((b) => b.status === "sold").length,
     };
   };
   const none = stats(null);
   return (
     <div className="space-y-3">
       <p className="text-sm text-neutral-600">
-        Your reps run the free inspections. Each new booking goes to the rep with the fewest upcoming ones, and shows in their color on your schedule. You can switch it on any booking.
+        Your reps run the free inspections. Each new booking goes to the rep with the fewest upcoming ones. You can switch it on any booking.
       </p>
       {team.reps.map((r) => {
         const s = stats(r.id);
@@ -229,8 +230,8 @@ function Sales({ team, change, bookings, today, color }: Edit & { bookings: Part
             <div className="mt-3 grid grid-cols-3 gap-2 text-center">
               {[
                 ["Upcoming", s.upcoming],
-                ["Done", s.done],
-                ["From referrals", s.referred],
+                ["Inspected", s.inspected],
+                ["Sold", s.sold],
               ].map(([label, n]) => (
                 <div key={label} className="rounded-xl bg-neutral-50 py-2">
                   <div className="text-xl font-black" style={{ color: r.color }}>{n}</div>

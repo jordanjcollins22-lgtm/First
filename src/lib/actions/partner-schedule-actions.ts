@@ -28,6 +28,8 @@ import {
   isTime,
   mergePartnerBooking,
   referrerFor,
+  toStatus,
+  type BookingStatus,
   type PartnerBookingSettings,
 } from "@/lib/partner-booking";
 
@@ -252,12 +254,12 @@ async function signedIn(): Promise<BookingPartner | null> {
   return currentBookingPartner();
 }
 
-/** Mark a booking done, cancelled (frees the time) or back to booked. */
-export async function setBookingStatus(id: string, status: "booked" | "done" | "cancelled"): Promise<{ ok: true } | Failed> {
+/** Move a booking along the pipeline, or cancel it (frees the time). */
+export async function setBookingStatus(id: string, status: BookingStatus): Promise<{ ok: true } | Failed> {
   try {
     const partner = await signedIn();
     if (!partner) return { ok: false, message: "Log in again." };
-    if (!["booked", "done", "cancelled"].includes(status)) return { ok: false, message: "Bad status." };
+    if (toStatus(status) !== status) return { ok: false, message: "Bad status." };
     const { error } = await db()
       .from("partner_bookings")
       .update({ status, updated_at: new Date().toISOString() })

@@ -13,7 +13,7 @@ import {
   startLogoUpload,
 } from "@/lib/actions/partner-schedule-actions";
 import type { PartnerBooking } from "@/lib/data/partner-booking-data";
-import { dayLabel, timeLabel, type PartnerBookingSettings } from "@/lib/partner-booking";
+import { dayLabel, PIPELINE, stageOf, timeLabel, type BookingStatus, type PartnerBookingSettings } from "@/lib/partner-booking";
 import { UNASSIGNED_COLOR, type SalesRep } from "@/lib/partner-team";
 import { createClient } from "@/lib/supabase/client";
 
@@ -73,8 +73,7 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
   const [showPast, setShowPast] = useState(false);
   const [picked, setPicked] = useState<string | null>(today);
   const live = bookings.filter((b) => b.status !== "cancelled");
-  const repOf = (b: PartnerBooking) => reps.find((r) => r.id === b.assignedTo) ?? null;
-  const colorOf = (b: PartnerBooking) => repOf(b)?.color ?? UNASSIGNED_COLOR;
+  const colorOf = (b: PartnerBooking) => stageOf(b.status).color;
 
   const toggle = (on: boolean, label: string, onClick: () => void) => (
     <button
@@ -90,10 +89,9 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
 
   const legend = (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-600">
-      {reps.map((r) => (
-        <span key={r.id} className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: r.color }} />{r.name}</span>
+      {PIPELINE.map((p) => (
+        <span key={p.key} className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />{p.label}</span>
       ))}
-      <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: UNASSIGNED_COLOR }} />No rep yet</span>
     </div>
   );
 
@@ -116,8 +114,9 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
       </div>
     );
   } else {
-    const upcoming = live.filter((b) => b.date >= today);
-    const past = live.filter((b) => b.date < today).reverse();
+    const key = (b: PartnerBooking) => `${b.date} ${b.time}`;
+    const upcoming = live.filter((b) => b.date >= today).sort((a, b) => key(a).localeCompare(key(b)));
+    const past = live.filter((b) => b.date < today).sort((a, b) => key(b).localeCompare(key(a)));
     const shown = showPast ? past : upcoming;
     const byDay = new Map<string, PartnerBooking[]>();
     for (const b of shown) byDay.set(b.date, [...(byDay.get(b.date) ?? []), b]);
@@ -220,7 +219,7 @@ function CalendarMonth({
               <span className="font-semibold" style={isToday ? { color } : { color: "#262626" }}>{Number(d.slice(8))}</span>
               <span className="mt-1 flex flex-wrap justify-center gap-0.5">
                 {list.slice(0, 6).map((b) => (
-                  <span key={b.id} className="h-2 w-2 rounded-full" style={{ background: colorOf(b), opacity: b.status === "done" ? 0.45 : 1 }} />
+                  <span key={b.id} className="h-2 w-2 rounded-full" style={{ background: colorOf(b) }} />
                 ))}
               </span>
             </button>
@@ -243,9 +242,10 @@ function BookingCard({ b, reps, color }: { b: PartnerBooking; reps: SalesRep[]; 
       if (res.ok) router.refresh();
       else setError(res.message);
     });
-  const set = (status: "booked" | "done" | "cancelled") => run(() => setBookingStatus(b.id, status));
+  const set = (status: BookingStatus) => run(() => setBookingStatus(b.id, status));
+  const stage = stageOf(b.status);
   return (
-    <article className="overflow-hidden rounded-2xl bg-white shadow-sm" style={{ opacity: b.status === "done" ? 0.7 : 1, borderLeft: `6px solid ${rep?.color ?? UNASSIGNED_COLOR}` }}>
+    <article className="overflow-hidden rounded-2xl bg-white shadow-sm" style={{ borderLeft: `6px solid ${stage.color}` }}>
       <div className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -254,7 +254,7 @@ function BookingCard({ b, reps, color }: { b: PartnerBooking; reps: SalesRep[]; 
           </div>
           <div className="flex flex-col items-end gap-1">
             {b.refName && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Sent by {b.refName}</span>}
-            {b.status === "done" && <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">Done</span>}
+            <span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ background: stage.color }}>{stage.label}</span>
             {b.isTest && <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-semibold text-neutral-700">Test</span>}
           </div>
         </div>
@@ -297,15 +297,16 @@ function BookingCard({ b, reps, color }: { b: PartnerBooking; reps: SalesRep[]; 
         )}
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
         <div className="mt-3 flex gap-2">
-          {b.status === "booked" ? (
-            <button type="button" disabled={pending} onClick={() => set("done")} className="flex-1 rounded-xl py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: color }}>
-              Mark done
-            </button>
-          ) : (
-            <button type="button" disabled={pending} onClick={() => set("booked")} className="flex-1 rounded-xl border border-neutral-300 py-2 text-sm font-semibold text-neutral-800 disabled:opacity-50">
-              Not done yet
-            </button>
-          )}
+          <select
+            aria-label="Pipeline stage"
+            className="flex-1 rounded-xl border-2 bg-white px-2 py-2 text-sm font-semibold"
+            style={{ borderColor: stage.color, color: stage.color }}
+            value={b.status}
+            disabled={pending}
+            onChange={(e) => set(e.target.value as BookingStatus)}
+          >
+            {PIPELINE.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+          </select>
           <button
             type="button"
             disabled={pending}
