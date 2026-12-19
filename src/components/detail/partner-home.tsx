@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import {
   createDetailQuote,
   logoutDetailPartner,
@@ -21,7 +21,9 @@ import {
   weekday,
   type BookingSettings,
   type DetailQuote,
+  type PortfolioJob,
 } from "@/lib/detail-quotes";
+import { Portfolio } from "@/components/detail/job-photos";
 import {
   ApexHeader,
   GOLD,
@@ -42,11 +44,19 @@ export function PartnerHome({
   feeBps,
   quotes,
   booking,
+  bookingUrl,
+  affiliatePct = 4,
+  portfolio = [],
 }: {
   partnerName: string;
   feeBps: number;
   quotes: DetailQuote[];
   booking: BookingSettings;
+  /** Their public booking link, path only (/detail/book/<username>). */
+  bookingUrl?: string;
+  affiliatePct?: number;
+  /** Finished jobs with during/after photos. */
+  portfolio?: PortfolioJob[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -100,9 +110,15 @@ export function PartnerHome({
           <p className="mt-2 text-center text-sm text-red-400">{error}</p>
         )}
 
+        {bookingUrl && <BookingLink path={bookingUrl} />}
+
         <Schedule quotes={quotes} booking={booking} />
 
         <AfterDetailLists quotes={quotes} />
+
+        <AffiliateBoard quotes={quotes} affiliatePct={affiliatePct} />
+
+        <Portfolio jobs={portfolio} />
 
         <div className="mt-4 grid grid-cols-2 gap-3 text-center">
           <Panel>
@@ -143,7 +159,12 @@ export function PartnerHome({
                         label: `New referral from ${q.referredByName}`,
                         color: "#f59e0b",
                       }
-                    : STATUS[q.status];
+                    : q.source === "book" && q.status === "draft"
+                      ? {
+                          label: `New request${q.affiliateName ? ` · sent by ${q.affiliateName}` : ""}`,
+                          color: "#f59e0b",
+                        }
+                      : STATUS[q.status];
             return (
               <Link
                 key={q.id}
@@ -417,5 +438,100 @@ function AfterDetailLists({ quotes }: { quotes: DetailQuote[] }) {
         </Panel>
       )}
     </div>
+  );
+}
+
+const noop = () => () => {};
+
+/** Their public link, to paste in a bio, a post or a text. */
+function BookingLink({ path }: { path: string }) {
+  const origin = useSyncExternalStore(
+    noop,
+    () => window.location.origin,
+    () => "https://app.jslandscapingmd.com",
+  );
+  const url = `${origin}${path}`;
+  const [copied, setCopied] = useState(false);
+  return (
+    <Panel className="mt-4">
+      <div className="text-xs font-bold uppercase" style={{ color: GOLD_TEXT }}>
+        Your booking link
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <div className="min-w-0 flex-1 truncate text-sm text-white/85">
+          {url}
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            } catch {
+              window.prompt("Copy this link:", url);
+            }
+          }}
+          className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-black uppercase text-black"
+          style={{ background: GOLD }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <p className="mt-1 text-xs text-white/50">
+        Clients ask for a quote with photos. Affiliate links are in Settings.
+      </p>
+    </Panel>
+  );
+}
+
+/** Every affiliate who has sent a request: how many, how much paid, what they've earned. */
+function AffiliateBoard({
+  quotes,
+  affiliatePct,
+}: {
+  quotes: DetailQuote[];
+  affiliatePct: number;
+}) {
+  const by = new Map<string, { requests: number; paidCents: number }>();
+  for (const q of quotes) {
+    if (!q.affiliateName) continue;
+    const row = by.get(q.affiliateName) ?? { requests: 0, paidCents: 0 };
+    row.requests += 1;
+    if (q.status === "paid") row.paidCents += q.amountPaidCents ?? 0;
+    by.set(q.affiliateName, row);
+  }
+  if (!by.size) return null;
+  return (
+    <Panel className="mt-3">
+      <div
+        className="text-sm font-black uppercase"
+        style={{ color: GOLD_TEXT }}
+      >
+        🤝 Affiliates
+      </div>
+      <table className="mt-2 w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs uppercase text-white/50">
+            <th className="font-semibold">Who</th>
+            <th className="text-right font-semibold">Requests</th>
+            <th className="text-right font-semibold">Paid</th>
+            <th className="text-right font-semibold">Earned</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[...by.entries()].map(([name, r]) => (
+            <tr key={name}>
+              <td className="py-1">{name}</td>
+              <td className="text-right">{r.requests}</td>
+              <td className="text-right">{shortMoney(r.paidCents)}</td>
+              <td className="text-right font-bold" style={{ color: GOLD_TEXT }}>
+                {money(Math.round((r.paidCents * affiliatePct) / 100))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Panel>
   );
 }

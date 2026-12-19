@@ -8,5 +8,5 @@ export const dynamic = "force-dynamic";
 export default async function PartnerSettingsPage() {
   const partner = await currentPartner();
   if (!partner) redirect("/detail/login");
-  return <PartnerSettings settings={partner.settings} feeBps={partner.feeBps} />;
+  return <PartnerSettings settings={partner.settings} feeBps={partner.feeBps} username={partner.username} />;
 }
