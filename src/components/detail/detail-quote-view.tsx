@@ -17,6 +17,7 @@ import {
   type DetailQuote,
   type OpenDay,
 } from "@/lib/detail-quotes";
+import { AfterDetail, type PlanVisit } from "@/components/detail/after-detail";
 import {
   ApexHeader,
   Check,
@@ -37,6 +38,7 @@ export function DetailQuoteView({
   preview,
   embedded = false,
   openDays = [],
+  visits = [],
 }: {
   quote: DetailQuote;
   preview: boolean;
@@ -44,7 +46,10 @@ export function DetailQuoteView({
   embedded?: boolean;
   /** Days and start times still open, once paid and not booked yet. */
   openDays?: OpenDay[];
+  /** Monthly-plan visits made from this quote, once the client is on the plan. */
+  visits?: PlanVisit[];
 }) {
+  const done = quote.kind === "quote" && quote.doneAt != null;
   const paidCents =
     quote.status === "paid" ? (quote.amountPaidCents ?? 0) : null;
   const many = quote.vehicles.length > 1;
@@ -83,7 +88,7 @@ export function DetailQuoteView({
         className="mx-auto w-full max-w-xl px-3 pb-32 pt-4 text-white"
         style={{ fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif" }}
       >
-        <ApexHeader right="QUOTE" />
+        <ApexHeader right={done ? "THANK YOU" : "QUOTE"} />
 
         {preview && !embedded && (
           <div
@@ -95,7 +100,11 @@ export function DetailQuoteView({
           </div>
         )}
 
-        {paidCents != null && (
+        {done && (
+          <AfterDetail quote={quote} visits={visits} preview={embedded} />
+        )}
+
+        {paidCents != null && !done && (
           <Panel className="mt-4 text-center">
             <div className="text-2xl font-black" style={{ color: GOLD_TEXT }}>
               Paid. Thank you!
@@ -109,7 +118,7 @@ export function DetailQuoteView({
           </Panel>
         )}
 
-        {paidCents != null && !quote.bookedFor && !embedded && (
+        {paidCents != null && !done && !quote.bookedFor && !embedded && (
           <SchedulePicker slug={quote.slug} days={openDays} />
         )}
 
@@ -296,110 +305,116 @@ export function DetailQuoteView({
           </Panel>
         )}
 
-        {/* Summary */}
-        <div className="mt-5">
-          <GoldTab>Quote summary</GoldTab>
-          <Panel className="rounded-tl-none">
-            <div className="flex justify-between gap-3 text-[15px]">
-              <span>{baseLabel}</span>
-              <span className="font-bold">
-                {money(
-                  quote.discount ? quote.discount.beforeCents : quote.baseCents,
+        {/* Summary, policy and next steps: not once the detail is done. */}
+        {!done && (
+          <>
+            <div className="mt-5">
+              <GoldTab>Quote summary</GoldTab>
+              <Panel className="rounded-tl-none">
+                <div className="flex justify-between gap-3 text-[15px]">
+                  <span>{baseLabel}</span>
+                  <span className="font-bold">
+                    {money(
+                      quote.discount
+                        ? quote.discount.beforeCents
+                        : quote.baseCents,
+                    )}
+                  </span>
+                </div>
+                {quote.discount && (
+                  <div className="mt-1.5 flex justify-between gap-3 text-sm font-bold text-green-400">
+                    <span>
+                      {quote.discount.label} ({discountLabel(quote.discount)})
+                    </span>
+                    <span>−{money(quote.discount.cents)}</span>
+                  </div>
                 )}
-              </span>
+                {priced.map((p) => (
+                  <div
+                    key={`${p.vehicle.key}:${p.addOn.key}`}
+                    className="mt-1.5 flex justify-between gap-3 text-sm text-white/85"
+                  >
+                    <span>
+                      {p.addOn.label}
+                      {many ? ` (${p.vehicle.name || p.vehicle.type})` : ""}
+                    </span>
+                    <span>{money(p.addOn.cents)}</span>
+                  </div>
+                ))}
+                <div className="mt-3 flex items-end justify-between border-t border-white/20 pt-3">
+                  <span className="text-2xl font-black">Total Due</span>
+                  <span
+                    className="text-3xl font-black"
+                    style={{ color: GOLD_TEXT }}
+                  >
+                    {money(paidCents ?? total)}
+                  </span>
+                </div>
+                {quote.completionTime && (
+                  <div className="mt-2 border-t border-white/20 pt-2 text-sm text-white/85">
+                    ⏱ Estimated Completion Time: {quote.completionTime}
+                  </div>
+                )}
+              </Panel>
             </div>
-            {quote.discount && (
-              <div className="mt-1.5 flex justify-between gap-3 text-sm font-bold text-green-400">
-                <span>
-                  {quote.discount.label} ({discountLabel(quote.discount)})
-                </span>
-                <span>−{money(quote.discount.cents)}</span>
-              </div>
+
+            {quote.notes.length > 0 && (
+              <Panel className="mt-5">
+                <div
+                  className="text-lg font-black uppercase"
+                  style={{ color: GOLD_TEXT }}
+                >
+                  Condition notes
+                </div>
+                <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
+                  {quote.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </Panel>
             )}
-            {priced.map((p) => (
+            <Panel className="mt-5">
               <div
-                key={`${p.vehicle.key}:${p.addOn.key}`}
-                className="mt-1.5 flex justify-between gap-3 text-sm text-white/85"
-              >
-                <span>
-                  {p.addOn.label}
-                  {many ? ` (${p.vehicle.name || p.vehicle.type})` : ""}
-                </span>
-                <span>{money(p.addOn.cents)}</span>
-              </div>
-            ))}
-            <div className="mt-3 flex items-end justify-between border-t border-white/20 pt-3">
-              <span className="text-2xl font-black">Total Due</span>
-              <span
-                className="text-3xl font-black"
+                className="text-lg font-black uppercase"
                 style={{ color: GOLD_TEXT }}
               >
-                {money(paidCents ?? total)}
-              </span>
-            </div>
-            {quote.completionTime && (
-              <div className="mt-2 border-t border-white/20 pt-2 text-sm text-white/85">
-                ⏱ Estimated Completion Time: {quote.completionTime}
+                Cancellation policy
               </div>
-            )}
-          </Panel>
-        </div>
-
-        {quote.notes.length > 0 && (
-          <Panel className="mt-5">
-            <div
-              className="text-lg font-black uppercase"
-              style={{ color: GOLD_TEXT }}
-            >
-              Condition notes
-            </div>
-            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
-              {quote.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
-          </Panel>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
+                {cancellationLines(quote.cancellation).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </Panel>
+            <Panel className="mt-5">
+              <div
+                className="text-lg font-black uppercase"
+                style={{ color: GOLD_TEXT }}
+              >
+                Next steps
+              </div>
+              <ol className="mt-3 space-y-3">
+                {[
+                  "Approve and pay this quote below",
+                  quote.serviceDate
+                    ? `We confirm your time on ${quote.serviceDate}`
+                    : "We text you to set a date and time",
+                  "We come to you and handle the rest!",
+                ].map((s, i) => (
+                  <li key={s} className="flex items-center gap-3">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg font-black text-black"
+                      style={{ background: GOLD }}
+                    >
+                      {i + 1}
+                    </span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </Panel>
+          </>
         )}
-        <Panel className="mt-5">
-          <div
-            className="text-lg font-black uppercase"
-            style={{ color: GOLD_TEXT }}
-          >
-            Cancellation policy
-          </div>
-          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm marker:text-[#e9bf4f]">
-            {cancellationLines(quote.cancellation).map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-        </Panel>
-        <Panel className="mt-5">
-          <div
-            className="text-lg font-black uppercase"
-            style={{ color: GOLD_TEXT }}
-          >
-            Next steps
-          </div>
-          <ol className="mt-3 space-y-3">
-            {[
-              "Approve and pay this quote below",
-              quote.serviceDate
-                ? `We confirm your time on ${quote.serviceDate}`
-                : "We text you to set a date and time",
-              "We come to you and handle the rest!",
-            ].map((s, i) => (
-              <li key={s} className="flex items-center gap-3">
-                <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg font-black text-black"
-                  style={{ background: GOLD }}
-                >
-                  {i + 1}
-                </span>
-                <span>{s}</span>
-              </li>
-            ))}
-          </ol>
-        </Panel>
 
         {/* Pinned pay bar */}
         {paidCents == null && !embedded && (
@@ -500,7 +515,11 @@ function SchedulePicker({ slug, days }: { slug: string; days: OpenDay[] }) {
                     className="shrink-0 rounded-lg border px-3 py-2 text-center"
                     style={
                       on
-                        ? { background: GOLD, color: "#000", borderColor: GOLD_TEXT }
+                        ? {
+                            background: GOLD,
+                            color: "#000",
+                            borderColor: GOLD_TEXT,
+                          }
                         : { borderColor: "rgba(255,255,255,0.25)" }
                     }
                   >
@@ -524,7 +543,11 @@ function SchedulePicker({ slug, days }: { slug: string; days: OpenDay[] }) {
                     className="rounded-lg border py-2.5 text-sm font-bold"
                     style={
                       on
-                        ? { background: GOLD, color: "#000", borderColor: GOLD_TEXT }
+                        ? {
+                            background: GOLD,
+                            color: "#000",
+                            borderColor: GOLD_TEXT,
+                          }
                         : { borderColor: "rgba(255,255,255,0.25)" }
                     }
                   >

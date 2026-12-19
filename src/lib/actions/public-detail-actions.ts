@@ -43,6 +43,7 @@ import {
   type DetailProduct,
   type DetailDiscount,
   applyDiscount,
+  referralDiscount,
   shortMoney,
   type ProductUse,
   withCosts,
@@ -204,9 +205,13 @@ export async function saveDetailQuote(
     }
     const s = partner.settings;
     const price = quotePrice(s, q.vehicles, q.expenses, partner.feeBps);
+    // A referred friend's discount is always on offer, on top of Settings'.
+    const discounts = current.referredByName
+      ? [referralDiscount(s.referral, current.referredByName), ...s.discounts]
+      : s.discounts;
     const d = applyDiscount(
       price.baseCents,
-      s.discounts.find((x) => x.key === q.discountKey),
+      discounts.find((x) => x.key === q.discountKey),
       q.expenses,
       partner.feeBps,
     );
@@ -357,6 +362,8 @@ export async function saveDetailSettings(
         .filter((x) => x.label && x.amount > 0),
       cancellation: raw.cancellation,
       booking: mergeBooking(raw.booking),
+      monthly: raw.monthly,
+      referral: raw.referral,
     });
     const problems = settingsProblems(s, partner.feeBps);
     if (problems.length) return { ok: false, message: problems[0] };

@@ -15,6 +15,7 @@ import {
   DEFAULT_SETTINGS,
   isSlot,
   mergeSettings,
+  monthlyOffer,
   type DetailSettings,
   type DetailAddOn,
   type DetailExpense,
@@ -43,8 +44,9 @@ function toQuote(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   row: any,
   feeBps: number,
-  settings: Pick<DetailSettings, "cancellation" | "booking"> = DEFAULT_SETTINGS,
+  settings: DetailSettings = DEFAULT_SETTINGS,
 ): DetailQuote {
+  const vehicles = arr<DetailVehicle>(row.vehicles);
   return {
     id: row.id,
     slug: row.slug,
@@ -53,7 +55,7 @@ function toQuote(
     clientName: row.client_name ?? "",
     address: row.address ?? "",
     serviceDate: row.service_date ?? "",
-    vehicles: arr<DetailVehicle>(row.vehicles),
+    vehicles,
     request: row.request ?? "",
     serviceTitle: row.service_title ?? "Complete Detail",
     serviceSubtitle: row.service_subtitle ?? "Interior & Exterior",
@@ -77,6 +79,20 @@ function toQuote(
     bookedFor: isSlot(row.booked_for) ? row.booked_for : null,
     picks: arr<string>(row.picks).filter((p) => typeof p === "string"),
     booking: settings.booking,
+    kind: row.kind === "monthly" ? "monthly" : "quote",
+    doneAt: row.done_at ?? null,
+    plan:
+      row.plan_subscription_id && row.plan_monthly_cents
+        ? {
+            status: row.plan_status === "cancelled" ? "cancelled" : "active",
+            monthlyCents: Number(row.plan_monthly_cents),
+          }
+        : null,
+    monthlyOffer: monthlyOffer(settings, vehicles, feeBps),
+    referral: settings.referral,
+    referredByName: row.referred_by_name ?? null,
+    referralRewardGivenAt: row.referral_reward_given_at ?? null,
+    clientPhone: row.client_phone ?? "",
   };
 }
 
@@ -151,9 +167,7 @@ export async function partnerQuotes(
     .eq("partner_id", partner.id)
     .order("created_at", { ascending: false })
     .limit(200);
-  return (data ?? []).map((r) =>
-    toQuote(r, partner.feeBps, partner.settings),
-  );
+  return (data ?? []).map((r) => toQuote(r, partner.feeBps, partner.settings));
 }
 
 export async function partnerQuote(
@@ -169,9 +183,7 @@ export async function partnerQuote(
     .eq("id", id)
     .eq("partner_id", partner.id)
     .maybeSingle();
-  return data
-    ? toQuote(data, partner.feeBps, partner.settings)
-    : null;
+  return data ? toQuote(data, partner.feeBps, partner.settings) : null;
 }
 
 /** What a client sees at /detail/<slug>. Drafts only with preview. */
@@ -283,5 +295,29 @@ export async function settleDetailQuote(
       .neq("status", "paid");
   } catch (err) {
     console.error("couldn't settle a detail quote:", err);
+  }
+}
+
+/** The Monthly-plan visits made from a quote, newest first. */
+export async function planVisits(
+  quoteId: string,
+): Promise<
+  { slug: string; bookedFor: string | null; paidAt: string | null }[]
+> {
+  try {
+    const { data } = await createAdminClient()
+      .from("detail_quotes")
+      .select("slug, booked_for, paid_at")
+      .eq("parent_quote_id", quoteId)
+      .order("paid_at", { ascending: false })
+      .limit(24);
+    return (data ?? []).map((r) => ({
+      slug: r.slug,
+      bookedFor: isSlot(r.booked_for) ? r.booked_for : null,
+      paidAt: r.paid_at,
+    }));
+  } catch (err) {
+    console.error("couldn't read plan visits:", err);
+    return [];
   }
 }
