@@ -20,6 +20,8 @@ import {
   type BookingPartner,
 } from "@/lib/data/partner-booking-data";
 import { mergeTeam, nextRep, type PartnerTeam } from "@/lib/partner-team";
+import { cleanBox, doorsInBox, HAIL, housesInBox, type Box, type Door } from "@/lib/data/storm-map-data";
+import { hailHistory, toDoorStatus, type DoorStatus, type House } from "@/lib/storm-map";
 import {
   bookingLabel,
   isBookable,
@@ -359,6 +361,68 @@ export async function assignBooking(id: string, repId: string | null): Promise<{
       .update({ assigned_to: repId, updated_at: new Date().toISOString() })
       .eq("id", id)
       .eq("partner_id", partner.id);
+    if (error) throw error;
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/* ------------------------------------------------------------- storm map */
+
+/**
+ * The houses in the map's view, each with its hail history and what the
+ * roofer has logged there. The sample page (demo) shows real county houses
+ * and hail but no owner names, and nothing it logs is saved.
+ */
+export async function loadStormHouses(input: { box: Box; demo?: boolean }): Promise<
+  { ok: true; houses: (House & { hail: { date: string; mm: number }[] })[]; doors: Door[] } | Failed
+> {
+  try {
+    const box = cleanBox(input.box);
+    if (!box) return { ok: false, message: "Zoom in closer to see the houses." };
+    const partner = input.demo ? null : await signedIn();
+    if (!input.demo && !partner) return { ok: false, message: "Log in again." };
+    const [houses, doors] = await Promise.all([housesInBox(box), partner ? doorsInBox(partner.id, box) : Promise.resolve([])]);
+    return {
+      ok: true,
+      houses: houses.map((h) => ({ ...h, owner: partner ? h.owner : null, hail: hailHistory(HAIL, h.lat, h.lng) })),
+      doors,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function saveDoor(input: {
+  key: string;
+  address: string;
+  lat: number;
+  lng: number;
+  status: DoorStatus;
+  note: string;
+}): Promise<{ ok: true } | Failed> {
+  try {
+    const partner = await signedIn();
+    if (!partner) return { ok: false, message: "Log in again." };
+    const key = clean(input.key, 200);
+    if (!key || !Number.isFinite(input.lat) || !Number.isFinite(input.lng)) return { ok: false, message: "Bad house." };
+    if (toDoorStatus(input.status) !== input.status) return { ok: false, message: "Bad status." };
+    const { error } = await db()
+      .from("partner_doors")
+      .upsert(
+        {
+          partner_id: partner.id,
+          parcel_key: key,
+          address: clean(input.address, 200),
+          lat: input.lat,
+          lng: input.lng,
+          status: input.status,
+          note: typeof input.note === "string" ? input.note.trim().slice(0, 1000) : "",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "partner_id,parcel_key" },
+      );
     if (error) throw error;
     return { ok: true };
   } catch (err) {

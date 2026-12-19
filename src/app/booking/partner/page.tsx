@@ -11,14 +11,17 @@ import {
   demoPartner,
   referralCounts,
 } from "@/lib/data/partner-booking-data";
+import { HAIL } from "@/lib/data/storm-map-data";
 import { easternToday } from "@/lib/partner-booking";
 import { CopyLink, LogoutButton, ScheduleView, SettingsForm } from "./partner-ui";
+import { StormMapLoader } from "./storm-map-loader";
 import { TeamEditor } from "./team-ui";
 
 export const dynamic = "force-dynamic";
 
 const TABS = [
   { key: "schedule", label: "Schedule" },
+  { key: "map", label: "Storm map" },
   { key: "team", label: "Team" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"] | "settings";
@@ -32,7 +35,7 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
   const demo = sp.demo === "1";
   const partner = demo ? demoPartner() : await currentBookingPartner();
   if (!partner) redirect("/booking/login");
-  const tab: Tab = sp.tab === "team" || sp.tab === "settings" ? sp.tab : "schedule";
+  const tab: Tab = sp.tab === "team" || sp.tab === "map" || sp.tab === "settings" ? sp.tab : "schedule";
   const q = (t: string) => `/booking/partner?tab=${t}${demo ? "&demo=1" : ""}`;
   const color = partner.settings.brandColor;
   const base = ((await outboundBaseUrl()) || "https://app.jslandscapingmd.com").replace(/\/$/, "");
@@ -98,6 +101,7 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
           </div>
         )}
 
+        {tab === "map" && <StormMapLoader data={HAIL} demo={demo} />}
         {tab === "team" && <TeamEditor team={partner.team} bookings={bookings} today={today} color={color} demo={demo} />}
 
         {tab === "settings" && <SettingsForm companyName={partner.companyName} logoUrl={partner.logoUrl} settings={partner.settings} />}

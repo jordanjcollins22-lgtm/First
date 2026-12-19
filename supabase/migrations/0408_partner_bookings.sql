@@ -59,3 +59,19 @@ create index if not exists partner_bookings_partner_idx
 
 alter table public.booking_partners enable row level security;
 alter table public.partner_bookings enable row level security;
+
+-- Storm map (Jordan 2026-12-19): what the roofer logged at each house.
+create table if not exists public.partner_doors (
+  id uuid primary key default gen_random_uuid(),
+  partner_id uuid not null references public.booking_partners(id) on delete cascade,
+  parcel_key text not null,
+  address text not null default '',
+  lat double precision not null,
+  lng double precision not null,
+  status text not null default 'none',
+  note text not null default '',
+  updated_at timestamptz not null default now(),
+  unique (partner_id, parcel_key)
+);
+create index if not exists partner_doors_where_idx on public.partner_doors(partner_id, lat, lng);
+alter table public.partner_doors enable row level security;
