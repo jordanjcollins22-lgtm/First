@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import mapboxgl from "mapbox-gl";
-import { CloudHail, Loader2, X } from "lucide-react";
+import { CloudHail, List, Loader2, LocateFixed, Maximize2, Minimize2, X } from "lucide-react";
 
 import { loadStormHouses, saveDoor } from "@/lib/actions/partner-schedule-actions";
 import { publicEnv } from "@/lib/public-env";
@@ -79,6 +79,13 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
   const [draft, setDraft] = useState<Logged>({ status: "none", note: "" });
   const [saving, startSaving] = useTransition();
   const [saved, setSaved] = useState<string | null>(null);
+  // Field mode (Jordan 2026-12-19, "easy like his paid app"): only hit houses,
+  // full screen, find me, a knock list, one tap to log.
+  const [hitOnly, setHitOnly] = useState(true);
+  const hitOnlyRef = useRef(true);
+  const [full, setFull] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const [tick, setTick] = useState(0);
 
   // Storms with at least penny-size hail somewhere in the county, newest first.
   const storms = useMemo(
@@ -98,6 +105,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
           fill: hailColor(mm),
           ring: doorColor(logged?.status ?? "none"),
           knocked: logged && logged.status !== "none" ? 1 : 0,
+          hit: mm >= 12.7 ? 1 : 0,
         },
         geometry: { type: "Point", coordinates: [h.lng, h.lat] },
       });
@@ -109,6 +117,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
     const map = mapRef.current;
     if (!map?.isStyleLoaded()) return;
     (map.getSource("houses") as mapboxgl.GeoJSONSource | undefined)?.setData(houseData());
+    setTick((t) => t + 1);
   }, [houseData]);
 
   const fetchView = useCallback(async () => {
@@ -177,6 +186,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
         type: "circle",
         source: "houses",
         minzoom: 13.5,
+        ...(hitOnlyRef.current ? { filter: ["any", ["==", ["get", "hit"], 1], ["==", ["get", "knocked"], 1]] as mapboxgl.FilterSpecification } : {}),
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 5, 18, 11],
           "circle-color": ["get", "fill"],
@@ -188,9 +198,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
         const key = e.features?.[0]?.properties?.key as string | undefined;
         const h = key ? housesRef.current.get(key) : undefined;
         if (!h) return;
-        setOpen(h);
-        setSaved(null);
-        setDraft(loggedRef.current.get(h.key) ?? { status: "none", note: "" });
+        openHouse(h);
       });
       map.on("mouseenter", "houses", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "houses", () => (map.getCanvas().style.cursor = ""));
@@ -226,10 +234,62 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
     }
   }
 
-  function save() {
+  function openHouse(h: MapHouse) {
+    setOpen(h);
+    setSaved(null);
+    setDraft(loggedRef.current.get(h.key) ?? { status: "none", note: "" });
+  }
+
+  function toggleHitOnly() {
+    const next = !hitOnlyRef.current;
+    hitOnlyRef.current = next;
+    setHitOnly(next);
+    mapRef.current?.setFilter("houses", next ? ["any", ["==", ["get", "hit"], 1], ["==", ["get", "knocked"], 1]] : null);
+  }
+
+  function toggleFull() {
+    setFull((f) => !f);
+    setTimeout(() => mapRef.current?.resize(), 50);
+  }
+
+  function findMe() {
+    if (!navigator.geolocation) return setProblem("This phone can't share its location.");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => mapRef.current?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 17.5 }),
+      () => setProblem("Allow location to find where you are."),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }
+
+  function goTo(h: MapHouse) {
+    setListOpen(false);
+    mapRef.current?.flyTo({ center: [h.lng, h.lat], zoom: 18.5 });
+    openHouse(h);
+  }
+
+  // Houses in what's been loaded that were hit and nobody has knocked yet, biggest hail first.
+  const knockList = useMemo(() => {
+    void tick;
+    const out: (MapHouse & { mm: number })[] = [];
+    for (const h of housesRef.current.values()) {
+      const mm = hailFor(h, storm);
+      const status = loggedRef.current.get(h.key)?.status ?? "none";
+      if (mm >= 12.7 && status === "none") out.push({ ...h, mm });
+    }
+    return out.sort((a, b) => b.mm - a.mm).slice(0, 60);
+  }, [tick, storm]);
+
+  const knockedCount = useMemo(() => {
+    void tick;
+    return [...loggedRef.current.values()].filter((l) => l.status !== "none").length;
+  }, [tick]);
+
+  /** One tap on a status saves it (notes save with their own button). */
+  function save(status?: DoorStatus) {
     if (!open) return;
     const h = open;
-    const logged = { ...draft };
+    const logged = { ...draft, status: status ?? draft.status };
+    setDraft(logged);
     startSaving(async () => {
       if (!demo) {
         const res = await saveDoor({ key: h.key, address: h.address, lat: h.lat, lng: h.lng, status: logged.status, note: logged.note });
@@ -241,7 +301,7 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
       loggedRef.current.set(h.key, logged);
       redraw();
       setSaved(demo ? "Saved on this screen only (preview)." : "Saved.");
-      setOpen(null);
+      if (!status) setOpen(null);
     });
   }
 
@@ -266,12 +326,31 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
           </select>
         </label>
         <p className="mt-2 text-xs text-neutral-500">
+          {knockedCount > 0 && <strong className="text-neutral-800">{knockedCount} {knockedCount === 1 ? "door" : "doors"} logged. </strong>}
           {storms.length} storms with penny-size hail or bigger hit Harford County since Oct 2020. Hail sizes are NOAA radar estimates.
         </p>
       </div>
 
-      <div className="relative overflow-hidden rounded-xl shadow-sm">
-        <div ref={boxRef} className="h-[62vh] min-h-[380px] w-full" />
+      <div className={full ? "fixed inset-0 z-40 bg-black" : "relative overflow-hidden rounded-xl shadow-sm"}>
+        <div ref={boxRef} className={full ? "h-full w-full" : "h-[62vh] min-h-[380px] w-full"} />
+        <div className="absolute bottom-3 left-3 right-3 flex flex-wrap gap-2">
+          <button onClick={findMe} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-neutral-900 shadow-lg">
+            <LocateFixed className="h-4 w-4" /> Near me
+          </button>
+          <button onClick={() => setListOpen(true)} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-neutral-900 shadow-lg">
+            <List className="h-4 w-4" /> Knock list ({knockList.length})
+          </button>
+          <button
+            onClick={toggleHitOnly}
+            className="rounded-full px-4 py-2.5 text-sm font-bold shadow-lg"
+            style={hitOnly ? { background: "#ef4444", color: "#fff" } : { background: "#fff", color: "#171717" }}
+          >
+            {hitOnly ? "Hit houses only" : "All houses"}
+          </button>
+          <button onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"} className="ml-auto rounded-full bg-white p-2.5 text-neutral-900 shadow-lg">
+            {full ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+        </div>
         {(zoomedOut || loading || problem) && (
           <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
             <span className="flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
@@ -306,8 +385,39 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
       </div>
       {saved && !open && <p className="text-center text-sm text-green-700">{saved}</p>}
 
+      {listOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-50 max-h-[75vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:mx-auto sm:max-w-lg">
+          <div className="flex items-center justify-between">
+            <p className="text-lg font-bold text-neutral-900">Knock list</p>
+            <button onClick={() => setListOpen(false)} aria-label="Close" className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <p className="text-sm text-neutral-500">Houses on the map that got hail and nobody has knocked yet, biggest hail first.</p>
+          {knockList.length === 0 ? (
+            <p className="mt-3 text-sm text-neutral-600">Nothing here yet. Move the map to a street that got hit (pick a storm above), then open this again.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-neutral-100">
+              {knockList.map((h) => (
+                <li key={h.key}>
+                  <button onClick={() => goTo(h)} className="flex w-full items-center gap-3 py-3 text-left">
+                    <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: hailColor(h.mm) }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-neutral-900">{h.address}</span>
+                      <span className="block text-xs text-neutral-500">
+                        {inches(h.mm)}&quot; hail ({hailWords(h.mm)}){h.yearBuilt ? ` · built ${h.yearBuilt}` : ""}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {open && (
-        <div className="fixed inset-x-0 bottom-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:mx-auto sm:max-w-lg">
+        <div className="fixed inset-x-0 bottom-0 z-50 max-h-[65vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:mx-auto sm:max-w-lg">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-lg font-bold text-neutral-900">{open.address}</p>
@@ -334,13 +444,14 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
             </ul>
           )}
 
-          <p className="mt-4 text-sm font-semibold text-neutral-800">Did we talk to them?</p>
+          <p className="mt-4 text-sm font-semibold text-neutral-800">Did we talk to them? (one tap saves)</p>
           <div className="mt-1 flex flex-wrap gap-2">
             {DOOR_STATUSES.map((s) => (
               <button
                 key={s.value}
-                onClick={() => setDraft((d) => ({ ...d, status: s.value }))}
-                className="rounded-full border px-3 py-1.5 text-sm"
+                onClick={() => save(s.value)}
+                disabled={saving}
+                className="rounded-full border px-4 py-2.5 text-base font-semibold"
                 style={
                   draft.status === s.value
                     ? { borderColor: s.value === "none" ? "#525252" : s.color, background: s.value === "none" ? "#f5f5f5" : s.color, color: s.value === "none" ? "#171717" : "#fff" }
@@ -358,13 +469,13 @@ export function StormMap({ data, demo }: { data: HailData; demo: boolean }) {
             rows={3}
             className="mt-3 w-full rounded-lg border border-neutral-300 p-2 text-sm"
           />
-          {saved && <p className="mt-1 text-sm text-red-600">{saved}</p>}
+          {saved && <p className={`mt-1 text-sm ${saved.startsWith("Saved") ? "text-green-700" : "text-red-600"}`}>{saved}</p>}
           <button
-            onClick={save}
+            onClick={() => save()}
             disabled={saving}
             className="mt-3 w-full rounded-xl bg-neutral-900 py-3 font-bold text-white disabled:opacity-50"
           >
-            {saving ? "Saving…" : "Save"}
+            {saving ? "Saving…" : "Save note and close"}
           </button>
         </div>
       )}
