@@ -522,10 +522,11 @@ export function StormMap({ data, wind, demo }: { data: HailData; wind: WindData;
             ))}
           </ul>
         )}
-        <p className="mt-2 text-xs text-neutral-500">
-          {knockedCount > 0 && <strong className="text-neutral-800">{knockedCount} {knockedCount === 1 ? "door" : "doors"} logged. </strong>}
-          Since 2020: {storms.length} storms with penny-size hail or bigger, and {wind.reports.length} wind damage reports on {windDays.length} days. Hail sizes are NOAA radar estimates; wind comes from National Weather Service reports (dots on the map).
-        </p>
+        {knockedCount > 0 && (
+          <p className="mt-2 text-xs font-semibold text-neutral-700">
+            {knockedCount} {knockedCount === 1 ? "door" : "doors"} logged
+          </p>
+        )}
       </div>
 
       <div className={full ? "fixed inset-0 z-40 bg-black" : "relative overflow-hidden rounded-xl shadow-sm"}>
@@ -537,12 +538,9 @@ export function StormMap({ data, wind, demo }: { data: HailData; wind: WindData;
           <button onClick={() => setListOpen(true)} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-neutral-900 shadow-lg">
             <List className="h-4 w-4" /> Knock list ({knockList.length})
           </button>
-          <button
-            onClick={toggleHitOnly}
-            className="rounded-full px-4 py-2.5 text-sm font-bold shadow-lg"
-            style={hitOnly ? { background: "#ef4444", color: "#fff" } : { background: "#fff", color: "#171717" }}
-          >
-            {hitOnly ? "Hit houses only" : "All houses"}
+          <button onClick={toggleHitOnly} aria-pressed={hitOnly} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-neutral-900 shadow-lg">
+            <span className={`h-3 w-3 rounded-full border-2 ${hitOnly ? "border-red-500 bg-red-500" : "border-neutral-400"}`} />
+            Hit only
           </button>
           <button onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"} className="ml-auto rounded-full bg-white p-2.5 text-neutral-900 shadow-lg">
             {full ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -558,7 +556,9 @@ export function StormMap({ data, wind, demo }: { data: HailData; wind: WindData;
         )}
       </div>
 
-      <div className="grid gap-2 rounded-xl bg-white p-3 text-xs text-neutral-700 shadow-sm sm:grid-cols-2">
+      <details className="rounded-xl bg-white px-3 py-2 text-xs text-neutral-700 shadow-sm">
+        <summary className="cursor-pointer py-1 text-sm font-semibold text-neutral-700">What the colors mean</summary>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
         <div>
           {mode !== "wind" && (
             <>
@@ -598,7 +598,11 @@ export function StormMap({ data, wind, demo }: { data: HailData; wind: WindData;
             ))}
           </div>
         </div>
-      </div>
+          <p className="text-neutral-500 sm:col-span-2">
+            Since 2020: {storms.length} storms with penny-size hail or bigger (NOAA radar estimates) and {wind.reports.length} wind damage reports on {windDays.length} days (National Weather Service).
+          </p>
+        </div>
+      </details>
       {saved && !open && <p className="text-center text-sm text-green-700">{saved}</p>}
 
       {pin && !open && !listOpen && (
