@@ -1,12 +1,16 @@
 import "server-only";
 
 import hail from "@/lib/data/harford-hail.json";
+import wind from "@/lib/data/harford-wind.json";
 import { db } from "@/lib/data/partner-booking-data";
 import { centroidOf, ringsOf } from "@/lib/lot-map";
-import { MAX_BOX_DEG, parcelAddress, parseAddressQuery, toDoorStatus, type DoorStatus, type HailData, type House } from "@/lib/storm-map";
+import { MAX_BOX_DEG, parcelAddress, parseAddressQuery, toDoorStatus, type DoorStatus, type HailData, type House, type WindData } from "@/lib/storm-map";
 
 /** NOAA MRMS hail over Harford County since Oct 2020 (scripts/pull-harford-hail.py). */
 export const HAIL = hail as unknown as HailData;
+
+/** NWS wind damage reports in Harford since 2020 (scripts/pull-harford-wind.py). */
+export const WIND = wind as unknown as WindData;
 
 const PARCELS = "https://hcggis.harfordcountymd.gov/arcgis/rest/services/County_Data/Cadastral/MapServer/0/query";
 
