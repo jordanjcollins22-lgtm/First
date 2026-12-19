@@ -163,6 +163,69 @@ export interface SendResult {
   sms: boolean;
   email: boolean;
   smsError: string | null;
+  /** Held for a YES instead of sent: the code to answer with. */
+  held?: string;
+  /** Its /lead page, to read and send from the phone. */
+  heldToken?: string;
+}
+
+/** Where a lead came from, in words for HighLevel, the client card and the job. */
+function doorOf(lead: AdLeadInput): string {
+  return lead.source === "partner"
+    ? (lead.formName ?? "Partner lights link")
+    : "Facebook lead form";
+}
+
+/**
+ * The first message saved as a draft for a YES instead of sent (partner
+ * links, Jordan Dec 5: their customers' proposals are built on their own,
+ * and go out once Jordan or Jace says YES). Same lead_quotes row and
+ * YES/NO code as an ad lead's reply.
+ */
+async function holdForYes(
+  db: Db,
+  lead: AdLeadInput,
+  contactId: string,
+  msg: Pick<Outgoing, "text">,
+  what: string,
+  priceCents: number | null,
+): Promise<SendResult> {
+  const code = String(randomInt(1000, 10000));
+  const token = randomBytes(18).toString("base64url");
+  const now = new Date().toISOString();
+  const { error } = await db.from("lead_quotes").insert({
+    organization_id: JS_ORG_ID,
+    ghl_contact_id: contactId,
+    token,
+    code,
+    contact_name: lead.name,
+    phone: lead.phone,
+    address: lead.address,
+    source: lead.source === "partner" ? "partner lead" : "ad lead",
+    lead_message: `Signed up: ${doorOf(lead)}`,
+    work_summary: what,
+    price_cents: priceCents,
+    draft: msg.text,
+    approver_texted_at: now,
+    updated_at: now,
+  });
+  if (error) throw new Error(`Draft not saved: ${error.message}`);
+  return {
+    sms: false,
+    email: false,
+    smsError: null,
+    held: code,
+    heldToken: token,
+  };
+}
+
+/** The YES / NO lines added to the team's text when the message was held. */
+function heldLines(sent: SendResult, msg: Pick<Outgoing, "text">): string[] {
+  if (!sent.held) return [];
+  return [
+    `Draft text to them:\n${msg.text}`,
+    `Reply YES ${sent.held} to send it, or NO ${sent.held} to skip. Or open ${appBase()}/lead/${sent.heldToken}`,
+  ];
 }
 
 /**
@@ -332,7 +395,7 @@ async function findOrMakeCustomer(
     if (data?.[0]) return { id: (data[0] as { id: string }).id, existed: true };
   }
   const said = workAnswers(lead.answers).join("; ");
-  const notes = `Facebook lead form${lead.formName ? ` (${lead.formName})` : ""}, ${new Date(lead.submittedAt ?? Date.now()).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" })}: ${said}`;
+  const notes = `${lead.source === "partner" ? doorOf(lead) : `Facebook lead form${lead.formName ? ` (${lead.formName})` : ""}`}, ${new Date(lead.submittedAt ?? Date.now()).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" })}: ${said}`;
   const { data, error } = await db
     .from("customers")
     .insert({
@@ -340,8 +403,16 @@ async function findOrMakeCustomer(
       name: lead.name ?? "Facebook lead",
       phone: lead.phone,
       email: lead.email,
-      source: "facebook",
-      tags: ["facebook-lead-form", "ad-lead"],
+      source: lead.source === "partner" ? "partner" : "facebook",
+      tags:
+        lead.source === "partner"
+          ? [
+              "partner-lead",
+              ...(lead.campaignName
+                ? [lead.campaignName.replace(":", "-")]
+                : []),
+            ]
+          : ["facebook-lead-form", "ad-lead"],
       notes,
       contact_type: "client",
       account_manager_id: ACCOUNT_MANAGER_ID,
@@ -420,7 +491,7 @@ async function buildProposal(
       status: "quoted",
       evaluation_mode: "in_person",
       evaluation_status: "completed",
-      client_notes: `Facebook lead form: ${workAnswers(lead.answers).join("; ")}. Phone ${lead.phone ?? "none"}, email ${lead.email ?? "none"}.`,
+      client_notes: `${doorOf(lead)}: ${workAnswers(lead.answers).join("; ")}. Phone ${lead.phone ?? "none"}, email ${lead.email ?? "none"}.`,
       is_test: Boolean(lead.isTest),
     })
     .select("id")
@@ -561,7 +632,11 @@ export async function knownBefore(contactId: string | null): Promise<boolean> {
  */
 export async function handleAdLead(
   lead: AdLeadInput,
-  options: { enforceMargin?: boolean; sameLead?: boolean } = {},
+  options: {
+    enforceMargin?: boolean;
+    sameLead?: boolean;
+    approveFirst?: boolean;
+  } = {},
 ): Promise<AdLeadResult> {
   const db = createAdminClient() as unknown as Db;
   const enforceMargin =
@@ -653,18 +728,44 @@ export async function handleAdLead(
       address1: lead.address ? streetOfAddress(lead.address) : null,
       city: townOf(lead.address),
       postalCode: zip,
-      source: "Facebook lead form",
-      tags: [
-        "ad-lead",
-        "facebook-lead-form",
-        ...(lead.isTest ? ["test-lead"] : []),
-      ],
+      source: doorOf(lead),
+      tags:
+        lead.source === "partner"
+          ? [
+              "partner-lead",
+              "christmas-lights",
+              ...(lead.campaignName
+                ? [lead.campaignName.replace(":", "-")]
+                : []),
+              ...(lead.isTest ? ["test-lead"] : []),
+            ]
+          : [
+              "ad-lead",
+              "facebook-lead-form",
+              ...(lead.isTest ? ["test-lead"] : []),
+            ],
     });
     await note(db, id, { ghl_contact_id: contactId });
 
     const now = new Date();
     const who = lead.name ?? "Someone";
     const base = { firstName: lead.firstName, isNew, now };
+    const send = (
+      msg: Outgoing,
+      what: string,
+      priceCents: number | null = null,
+      pictureUrl?: string,
+    ) =>
+      options.approveFirst
+        ? holdForYes(
+            db,
+            lead,
+            contactId,
+            msg,
+            pictureUrl ? `${what} (picture: ${pictureUrl})` : what,
+            priceCents,
+          )
+        : deliver(contactId, msg, Boolean(lead.email), pictureUrl);
 
     // No street address: no price before the address (Jordan, Nov 29).
     const found = lead.address
@@ -673,7 +774,7 @@ export async function handleAdLead(
     const place = found?.ok ? found.suggestions[0] : undefined;
     if (!lead.address || !place) {
       const msg = askAddressMessage({ ...base, wants });
-      const sent = await deliver(contactId, msg, Boolean(lead.email));
+      const sent = await send(msg, "Ask for their street address");
       await note(
         db,
         id,
@@ -686,7 +787,12 @@ export async function handleAdLead(
         "Asked for the address",
       );
       await alertTeam(
-        `NEW AD LEAD: ${who} wants ${wants.phrase}, no street address on the form${lead.address ? ` (couldn't find "${lead.address}")` : ""}. I asked them for it by ${channels(sent)}. Their proposal goes out on its own once they answer.`,
+        `NEW AD LEAD: ${who} wants ${wants.phrase}, no street address on the form${lead.address ? ` (couldn't find "${lead.address}")` : ""}. I asked them for it by ${channels(sent)}. Their proposal goes out on its own once they answer.${heldLines(
+          sent,
+          msg,
+        )
+          .map((l) => `\n\n${l}`)
+          .join("")}`,
       );
       return { ok: true, id, status: "needs_address" };
     }
@@ -719,6 +825,7 @@ export async function handleAdLead(
         base,
         address,
         why,
+        send,
       );
     }
 
@@ -732,6 +839,7 @@ export async function handleAdLead(
         base,
         address,
         "Not lights or a cleanup.",
+        send,
       );
 
     const built = await buildProposal(
@@ -753,6 +861,7 @@ export async function handleAdLead(
         base,
         address,
         built.needsHuman,
+        send,
       );
 
     const link = `${appBase()}/proposal/${built.token}`;
@@ -778,7 +887,11 @@ export async function handleAdLead(
           wants,
           street: streetOfAddress(address),
         });
-        const asked = await deliver(contactId, ask, Boolean(lead.email));
+        const asked = await send(
+          ask,
+          "Ask for a photo of the house",
+          p.totalCents,
+        );
         await note(
           db,
           id,
@@ -795,6 +908,7 @@ export async function handleAdLead(
             `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
             `No street photo of the house online, so I asked them for one by ${channels(asked)}. Their ${money(p.totalCents)} proposal is ready and goes out with the lit-up picture when the photo comes in.`,
             `Preview: ${link}?preview=1`,
+            ...heldLines(asked, ask),
           ].join("\n\n"),
         );
         return { ok: true, id, status: "needs_photo" };
@@ -822,10 +936,10 @@ export async function handleAdLead(
           deal: deal(now),
           fromTheirPhoto: false,
         });
-        const sentLit = await deliver(
-          contactId,
+        const sentLit = await send(
           lit,
-          Boolean(lead.email),
+          `Lit-up picture + proposal for ${wants.phrase}`,
+          p.totalCents,
           pictureUrl,
         );
         await note(
@@ -845,6 +959,7 @@ export async function handleAdLead(
             `Sent their house lit up + ${money(p.totalCents)} proposal by ${channels(sentLit)}${sentLit.smsError && sentLit.smsError !== "landline" ? ` (text failed: ${sentLit.smsError.slice(0, 80)})` : ""}.`,
             `Picture: ${pictureUrl}`,
             `Review: ${link}?preview=1`,
+            ...heldLines(sentLit, lit),
           ].join("\n\n"),
         );
         return { ok: true, id, status: "proposal_sent" };
@@ -860,7 +975,11 @@ export async function handleAdLead(
       price: built.price,
       deal: deal(now),
     });
-    const sent = await deliver(contactId, msg, Boolean(lead.email));
+    const sent = await send(
+      msg,
+      `Proposal for ${wants.phrase}`,
+      built.price.totalCents,
+    );
     await note(
       db,
       id,
@@ -870,15 +989,18 @@ export async function handleAdLead(
         email_sent: sent.email,
         first_message: msg.text,
       },
-      `Proposal sent by ${channels(sent)}`,
+      sent.held
+        ? `Proposal built, text held for YES ${sent.held}`
+        : `Proposal sent by ${channels(sent)}`,
     );
 
     await alertTeam(
       [
-        `NEW AD LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
+        `${lead.source === "partner" ? `NEW SIGN-UP (${doorOf(lead)})` : "NEW AD LEAD"}${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}. Wants ${wants.phrase}.`,
         `Proposal ${money(p.totalCents)}${p.addon ? ` (+${money(p.addon.priceCents)} roofline option)` : ""} sent by ${channels(sent)}${sent.smsError && sent.smsError !== "landline" ? ` (text failed: ${sent.smsError.slice(0, 80)})` : ""}.`,
         `${p.basis} Margin ${(p.grossMargin * 100).toFixed(0)}%.${p.needsPhoto ? " No house outline on the county map yet, so I asked for a photo." : ""}`,
         `Review: ${link}?preview=1`,
+        ...heldLines(sent, msg),
       ].join("\n\n"),
     );
     return { ok: true, id, status: "proposal_sent" };
@@ -899,6 +1021,7 @@ export async function handleAdLead(
 }
 
 export function channels(sent: SendResult): string {
+  if (sent.held) return "nobody yet (held for your YES)";
   if (sent.sms && sent.email) return "text and email";
   if (sent.sms) return "text";
   if (sent.email)
@@ -915,9 +1038,10 @@ async function needsHuman(
   base: { firstName: string | null; isNew: boolean; now: Date },
   address: string,
   why: string,
+  send: (msg: Outgoing, what: string) => Promise<SendResult>,
 ): Promise<AdLeadResult> {
   const msg = holdingMessage({ ...base, wants });
-  const sent = await deliver(contactId, msg, Boolean(lead.email));
+  const sent = await send(msg, "Holding note: their proposal is coming");
   await note(
     db,
     id,
@@ -930,7 +1054,12 @@ async function needsHuman(
     why,
   );
   await alertTeam(
-    `AD LEAD needs a hand price: ${lead.name ?? "someone"}, ${address}. They said: ${workAnswers(lead.answers).join("; ").slice(0, 300)}. ${why} I told them their proposal is coming shortly (by ${channels(sent)}).`,
+    `AD LEAD needs a hand price: ${lead.name ?? "someone"}, ${address}. They said: ${workAnswers(lead.answers).join("; ").slice(0, 300)}. ${why} I told them their proposal is coming shortly (by ${channels(sent)}).${heldLines(
+      sent,
+      msg,
+    )
+      .map((l) => `\n\n${l}`)
+      .join("")}`,
   );
   return { ok: true, id, status: "needs_human" };
 }

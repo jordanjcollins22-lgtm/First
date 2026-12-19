@@ -13,7 +13,7 @@ import { cleanWords } from "@/lib/lead-quote";
 
 /** One lead, whatever brought it in (Meta's own answer, a HighLevel contact, a test). */
 export interface AdLeadInput {
-  source: "meta" | "ghl" | "test";
+  source: "meta" | "ghl" | "test" | "partner";
   externalId: string;
   formId?: string | null;
   formName?: string | null;
