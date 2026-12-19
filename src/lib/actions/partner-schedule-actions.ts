@@ -20,7 +20,7 @@ import {
   type BookingPartner,
 } from "@/lib/data/partner-booking-data";
 import { mergeTeam, nextRep, type PartnerTeam } from "@/lib/partner-team";
-import { cleanBox, doorsInBox, HAIL, housesInBox, type Box, type Door } from "@/lib/data/storm-map-data";
+import { cleanBox, doorsInBox, HAIL, housesByAddress, housesInBox, type Box, type Door } from "@/lib/data/storm-map-data";
 import { hailHistory, toDoorStatus, type DoorStatus, type House } from "@/lib/storm-map";
 import {
   bookingLabel,
@@ -425,6 +425,20 @@ export async function saveDoor(input: {
       );
     if (error) throw error;
     return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Find a Harford house by typed address, with its hail history. */
+export async function searchStormAddress(input: { q: string; demo?: boolean }): Promise<
+  { ok: true; houses: (House & { hail: { date: string; mm: number }[] })[] } | Failed
+> {
+  try {
+    const partner = input.demo ? null : await signedIn();
+    if (!input.demo && !partner) return { ok: false, message: "Log in again." };
+    const houses = await housesByAddress(clean(input.q, 120));
+    return { ok: true, houses: houses.map((h) => ({ ...h, owner: partner ? h.owner : null, hail: hailHistory(HAIL, h.lat, h.lng) })) };
   } catch (err) {
     return fail(err);
   }

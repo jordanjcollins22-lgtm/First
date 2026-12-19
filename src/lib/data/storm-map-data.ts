@@ -3,7 +3,7 @@ import "server-only";
 import hail from "@/lib/data/harford-hail.json";
 import { db } from "@/lib/data/partner-booking-data";
 import { centroidOf, ringsOf } from "@/lib/lot-map";
-import { MAX_BOX_DEG, parcelAddress, toDoorStatus, type DoorStatus, type HailData, type House } from "@/lib/storm-map";
+import { MAX_BOX_DEG, parcelAddress, parseAddressQuery, toDoorStatus, type DoorStatus, type HailData, type House } from "@/lib/storm-map";
 
 /** NOAA MRMS hail over Harford County since Oct 2020 (scripts/pull-harford-hail.py). */
 export const HAIL = hail as unknown as HailData;
@@ -33,6 +33,11 @@ export async function housesInBox(box: Box): Promise<House[]> {
   url.searchParams.set("returnGeometry", "true");
   url.searchParams.set("geometryPrecision", "6");
   url.searchParams.set("maxAllowableOffset", "0.00005");
+  return parcelsToHouses(url);
+}
+
+/** Runs a county parcel query and turns each addressed parcel into one point. */
+async function parcelsToHouses(url: URL): Promise<House[]> {
   const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store" });
   if (!res.ok) throw new Error(`County map service answered ${res.status}`);
   const seen = new Set<string>();
@@ -49,6 +54,22 @@ export async function housesInBox(box: Box): Promise<House[]> {
     out.push({ key, address, lat, lng, yearBuilt: yr > 1700 && yr < 2100 ? yr : null, owner: owner || null });
   }
   return out;
+}
+
+/** Up to 8 Harford parcels matching a typed address like "19 Atwood Rd, Bel Air". */
+export async function housesByAddress(query: string): Promise<House[]> {
+  const parsed = parseAddressQuery(query);
+  if (!parsed) return [];
+  const url = new URL(PARCELS);
+  url.searchParams.set("f", "json");
+  url.searchParams.set("where", `P_ST_NO = ${parsed.number} AND P_ST_NAME LIKE '${parsed.street}%'`);
+  url.searchParams.set("outSR", "4326");
+  url.searchParams.set("outFields", "MAPPARCEL,P_ST_NO,P_ST_DIREC,P_ST_NAME,P_ST_TYPE,P_CITY,YR_BUILT,OWN_1");
+  url.searchParams.set("returnGeometry", "true");
+  url.searchParams.set("geometryPrecision", "6");
+  url.searchParams.set("maxAllowableOffset", "0.00005");
+  url.searchParams.set("resultRecordCount", "8");
+  return parcelsToHouses(url);
 }
 
 export type Door = { key: string; status: DoorStatus; note: string; updatedAt: string };
