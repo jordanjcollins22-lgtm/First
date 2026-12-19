@@ -106,6 +106,7 @@ export function offerLive(
   now: Date
 ): { endsAt: Date } | null {
   if (proposal.status !== "sent") return null;
+  if (noSameDay(proposal.options)) return null;
   if (readSameDay(proposal.options)) return null;
   const endsAt = offerEndsAt(proposal.sent_at);
   if (!endsAt || now.getTime() >= endsAt.getTime()) return null;
@@ -119,6 +120,16 @@ export function offerLive(
  */
 export function noFreeSalting(rawOptions: unknown): boolean {
   return Boolean(rawOptions && typeof rawOptions === "object" && (rawOptions as { noFreeSalting?: unknown }).noFreeSalting === true);
+}
+
+/**
+ * Whether the same-day deal is switched off on this proposal
+ * (options.noSameDay), for one that already carries another discount, such
+ * as a slow-season pre-book price. Only one discount per proposal (Jordan,
+ * Dec 13), so the page shows no same-day offer and accepting takes none.
+ */
+export function noSameDay(rawOptions: unknown): boolean {
+  return Boolean(rawOptions && typeof rawOptions === "object" && (rawOptions as { noSameDay?: unknown }).noSameDay === true);
 }
 
 /** 10% of what they would pay, in cents. */
