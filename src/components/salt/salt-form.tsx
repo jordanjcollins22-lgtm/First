@@ -235,9 +235,10 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
                     key={part}
                     type="button"
                     onClick={() => toggle(part)}
+                    disabled={none && !active}
                     aria-pressed={active}
                     style={{ borderColor: active ? TEAL : "transparent", background: active ? "#f3fae4" : "white" }}
-                    className="flex items-center gap-3 rounded-2xl border-[3px] p-4 text-left shadow-sm transition"
+                    className={cn("flex items-center gap-3 rounded-2xl border-[3px] p-4 text-left shadow-sm transition", none && !active && "opacity-50")}
                   >
                     <span
                       style={{ background: active ? TEAL : "white", borderColor: TEAL }}
