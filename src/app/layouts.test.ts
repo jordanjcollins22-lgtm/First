@@ -127,6 +127,11 @@ describe("routes a customer opens", () => {
     expect(needsAuthCheck("/careers/video/abc123")).toBe(false);
   });
 
+  it("lets anybody off the salting ad reach the pre-book page", () => {
+    expect(isPublic("/salt")).toBe(true);
+    expect(isPublic("/salt/done/abc")).toBe(true);
+  });
+
   it("keeps the sign-in page itself reachable", () => {
     expect(PUBLIC_PREFIXES).toContain("/login");
     expect(isPublic("/login")).toBe(true);
