@@ -13,7 +13,6 @@ import { notifyTeamMember } from "@/lib/notifications";
 import { fbcFromClickId, metaEndpoint, metaEvent, type MetaEventInput } from "@/lib/meta-capi";
 import { headers } from "next/headers";
 import {
-  isSurface,
   saltSettingsFrom,
   MINIMUM_TREATMENTS,
   money,
@@ -23,6 +22,8 @@ import {
   type Surface,
 } from "@/lib/salt";
 import { NO_PAY_LATER } from "@/lib/pay-later";
+import { measureHouseForSalt, type MeasuredHouse } from "@/lib/data/salt-measure";
+import { clampSize, describePick, priceHouse, SALT_PARTS, typicalHouse, type HouseSize, type SaltPart } from "@/lib/salt-house";
 
 /**
  * Prepaid ice melt, bought by somebody who will never have an account.
@@ -100,6 +101,8 @@ export type SaltAreaCheck = {
   zone: AreaZone | "unknown";
   lat: number | null;
   lng: number | null;
+  /** The house, measured off the county map: what the price is worked out from. */
+  house: MeasuredHouse;
 };
 
 /**
@@ -111,8 +114,33 @@ export type SaltAreaCheck = {
  */
 export async function checkSaltAddress(input: { address: string; lat?: number | null; lng?: number | null }): Promise<SaltAreaCheck> {
   const placed = await placeAddress(input.address.trim(), input.lat, input.lng);
-  if (!placed) return { zone: "unknown", lat: null, lng: null };
-  return { zone: serviceZone(placed.lat, placed.lng), lat: placed.lat, lng: placed.lng };
+  if (!placed) return { zone: "unknown", lat: null, lng: null, house: typicalHouse() };
+  const house = await measureHouseForSalt(placed.lat, placed.lng);
+  return { zone: serviceZone(placed.lat, placed.lng), lat: placed.lat, lng: placed.lng, house };
+}
+
+/**
+ * The size to charge for, worked out again on the server: the browser shows
+ * a price, it does not get to name one. Only when the county doesn't answer
+ * now are the sizes the page was shown used, held inside sane bounds, and the
+ * team checks the house before the first visit either way.
+ */
+async function houseToCharge(
+  placed: { lat: number; lng: number } | null,
+  shown: Partial<Record<"drivewaySqft" | "walkwaysSqft" | "sidewalkSqft", number>> | null | undefined,
+): Promise<HouseSize> {
+  if (placed) {
+    const measured = await measureHouseForSalt(placed.lat, placed.lng);
+    if (measured.found) return measured;
+  }
+  const typical = typicalHouse();
+  if (!shown) return typical;
+  return {
+    drivewaySqft: clampSize("driveway", Number(shown.drivewaySqft ?? typical.drivewaySqft)),
+    walkwaysSqft: clampSize("walkways", Number(shown.walkwaysSqft ?? typical.walkwaysSqft)),
+    sidewalkSqft: clampSize("sidewalk", Number(shown.sidewalkSqft ?? typical.sidewalkSqft)),
+    measured: typical.measured,
+  };
 }
 
 export interface SaltOffer {
@@ -121,6 +149,8 @@ export interface SaltOffer {
   prices: { surface: Surface; label: string; perTreatment: string; forMinimum: string }[];
   minimum: number;
   petSurcharge: string | null;
+  /** The same, in cents, for working the price out on the page. */
+  petSurchargeCents: number;
   canPay: boolean;
 }
 
@@ -171,6 +201,7 @@ export async function saltOffer(): Promise<SaltOffer | null> {
       minimum: MINIMUM_TREATMENTS,
       petSurcharge:
         settings.petSurchargeCents > 0 ? money(settings.petSurchargeCents) : null,
+      petSurchargeCents: Math.max(0, settings.petSurchargeCents),
       canPay: isStripeConfigured,
     };
   } catch (err) {
@@ -191,7 +222,12 @@ export async function startSaltOrder(input: {
   email: string;
   address: string;
   phone?: string;
-  surface: string;
+  /** What to treat: any of driveway, walkways, sidewalk. */
+  parts: string[];
+  /** Cars to dig out each visit. */
+  cars: number;
+  /** The sizes the page showed, used only if the county can't be reached now. */
+  shownSize?: Partial<Record<"drivewaySqft" | "walkwaysSqft" | "sidewalkSqft", number>> | null;
   petFriendly: boolean;
   treatments: number;
   note?: string;
@@ -212,7 +248,8 @@ export async function startSaltOrder(input: {
     if (!name) return { ok: false, message: "We need a name to put the order under." };
     if (!email.includes("@")) return { ok: false, message: "That email does not look right." };
     if (address.length < 6) return { ok: false, message: "We need the full address to find you." };
-    if (!isSurface(input.surface)) return { ok: false, message: "Pick what you would like salted." };
+    const parts = (input.parts ?? []).filter((p): p is SaltPart => (SALT_PARTS as string[]).includes(p));
+    if (parts.length === 0) return { ok: false, message: "Pick what you would like salted." };
     const phone = input.phone?.trim() ?? "";
     if (phone.replace(/\D/g, "").length < 10) return { ok: false, message: "We need a mobile number to reach you about your route." };
 
@@ -226,12 +263,6 @@ export async function startSaltOrder(input: {
     }
 
     const settings = settingsFrom(org);
-    // Priced on the server from the server's own settings. The browser shows
-    // a price; it does not get to name one.
-    const quote = quoteOrder(
-      { surface: input.surface, petFriendly: Boolean(input.petFriendly), treatments: input.treatments },
-      settings
-    );
 
     const baseUrl = await outboundBaseUrl();
     if (!baseUrl) return { ok: false, message: "Could not start that payment. Try again." };
@@ -240,6 +271,22 @@ export async function startSaltOrder(input: {
     // is still an order somebody can finish by hand rather than a payment with
     // nowhere to attach. Never a reason to refuse the sale.
     const placed = await placeAddress(address, input.lat, input.lng);
+
+    // Priced on the server off the house, measured again here. The browser
+    // shows a price; it does not get to name one.
+    const house = await houseToCharge(placed, input.shownSize);
+    const pick = { parts, cars: input.cars };
+    const housePrice = priceHouse(house, pick);
+    if (!housePrice) return { ok: false, message: "Pick what you would like salted." };
+    const pet = input.petFriendly ? Math.max(0, settings.petSurchargeCents) : 0;
+    const treatments = quoteOrder({ surface: housePrice.surface, petFriendly: false, treatments: input.treatments }, settings).treatments;
+    const quote = {
+      treatments,
+      perTreatmentCents: housePrice.perTreatmentCents + pet,
+      totalCents: (housePrice.perTreatmentCents + pet) * treatments,
+    };
+    const surface = housePrice.surface;
+    const what = describePick(house, pick);
 
     const { data: order, error } = await admin
       .from("salt_orders")
@@ -251,13 +298,13 @@ export async function startSaltOrder(input: {
         phone: phone.slice(0, 40),
         lat: placed?.lat ?? null,
         lng: placed?.lng ?? null,
-        surface: input.surface,
+        surface,
         pet_friendly: Boolean(input.petFriendly),
         treatments: quote.treatments,
         per_treatment_cents: quote.perTreatmentCents,
         amount_cents: quote.totalCents,
         status: "unpaid",
-        note: [input.note?.trim(), input.source ? `Source: ${input.source.trim().slice(0, 80)}` : null].filter(Boolean).join("\n").slice(0, 500) || null,
+        note: [`Treat: ${what}`, input.note?.trim(), input.source ? `Source: ${input.source.trim().slice(0, 80)}` : null].filter(Boolean).join("\n").slice(0, 500) || null,
       })
       .select("id")
       .single();
@@ -275,8 +322,8 @@ export async function startSaltOrder(input: {
             currency: "usd",
             unit_amount: quote.perTreatmentCents,
             product_data: {
-              name: `Ice melt, ${SURFACE_LABEL[input.surface]}${input.petFriendly ? ", pet safe" : ""}`,
-              description: `${quote.treatments} prepaid treatments at ${address}. Snow melt, never rock salt. Unused treatments carry over to next winter.`,
+              name: `Snow melt treatment${input.petFriendly ? ", pet safe" : ""}`,
+              description: `${quote.treatments} prepaid treatments at ${address}: ${what}. Snow melt, never rock salt. Unused treatments carry over to next winter.`,
             },
           },
           quantity: quote.treatments,
@@ -299,7 +346,7 @@ export async function startSaltOrder(input: {
     await alertTeam(
       admin,
       org.id as string,
-      `Salting: ${name} (${phone}) is paying for ${quote.treatments} treatments, ${SURFACE_LABEL[input.surface].toLowerCase()}, ${money(quote.totalCents)}, at ${address}. If no "paid" text follows in 10 minutes, call them.`,
+      `Salting: ${name} (${phone}) is paying for ${quote.treatments} treatments (${what}), ${money(quote.totalCents)}, at ${address}. If no "paid" text follows in 10 minutes, call them.`,
       `salt:start:${order.id}`
     ).catch(() => {});
     const who = await requester();
@@ -349,6 +396,11 @@ async function placeAddress(
   }
 }
 
+/** The "Treat: ..." line the order was saved with: the parts, their sizes and the cars. */
+function treatLine(note: string | null | undefined): string | null {
+  return note?.match(/^Treat: (.+)$/m)?.[1] ?? null;
+}
+
 /**
  * The money landed, so put them on the round.
  *
@@ -368,7 +420,7 @@ export async function settleSaltOrder(orderId: string): Promise<void> {
   const { data: order } = await admin
     .from("salt_orders")
     .select(
-      "id, organization_id, name, email, address, phone, lat, lng, surface, pet_friendly, treatments, status, checkout_session_id"
+      "id, organization_id, name, email, address, phone, lat, lng, surface, pet_friendly, treatments, status, checkout_session_id, note"
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -415,7 +467,7 @@ export async function settleSaltOrder(orderId: string): Promise<void> {
     await alertTeam(
       admin,
       order.organization_id,
-      `Salting PAID: ${order.name} (${order.phone ?? "no phone"}), ${order.treatments} treatments, ${SURFACE_LABEL[order.surface as Surface] ?? order.surface}${amount != null ? `, ${money(amount)}` : ""}, ${order.address}. They're on the route.`,
+      `Salting PAID: ${order.name} (${order.phone ?? "no phone"}), ${order.treatments} treatments, ${treatLine(order.note) ?? SURFACE_LABEL[order.surface as Surface] ?? order.surface}${amount != null ? `, ${money(amount)}` : ""}, ${order.address}. They're on the route.`,
       `salt:paid:${order.id}`
     ).catch(() => {});
     const base = (await outboundBaseUrl()) || "";
@@ -534,6 +586,7 @@ async function openJob(
     pet_friendly: boolean;
     treatments: number;
     organization_id: string;
+    note?: string | null;
   },
   propertyId: string
 ): Promise<string | null> {
@@ -545,7 +598,7 @@ async function openJob(
       name: `Ice melt, ${surface}${order.pet_friendly ? " (pet safe)" : ""}, ${order.treatments} prepaid`,
       status: "approved",
       client_notes:
-        `Prepaid ${order.treatments} ice melt treatments on ${surface.toLowerCase()}. ` +
+        `Prepaid ${order.treatments} ice melt treatments on ${treatLine(order.note) ?? surface.toLowerCase()}. ` +
         `${order.pet_friendly ? "Pet safe blend. " : "Calcium chloride. "}` +
         "Booked and paid through the winter form. Call before the first storm.",
     })

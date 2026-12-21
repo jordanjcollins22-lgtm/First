@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { cn } from "@/lib/utils";
 import { searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
 import { checkSaltAddress, startSaltOrder, type SaltAreaCheck, type SaltOffer } from "@/lib/actions/public-salt-actions";
-import { MINIMUM_TREATMENTS, type Surface } from "@/lib/salt";
+import { MINIMUM_TREATMENTS } from "@/lib/salt";
+import { CAR_CENTS, MAX_CARS, priceHouse, SALT_PART_LABEL, SALT_PARTS, sizeOf, typicalHouse, type SaltPart } from "@/lib/salt-house";
 
 /**
  * The salting pre-book funnel: address, instant price, what you get, book.
@@ -27,21 +28,14 @@ const LIME = "#98D101";
 type Step = "address" | "pick" | "value" | "details";
 const STEPS: Step[] = ["address", "pick", "value", "details"];
 
-const PICK_LABEL: Record<Surface, { title: string; note: string }> = {
-  both: { title: "Driveway and walkways", note: "Most popular. Everything from the street to the door." },
-  driveway: { title: "Driveway only", note: "So the car gets out safe in the morning." },
-  sidewalks: { title: "Walkways only", note: "Front walk, steps and the sidewalk out front." },
-};
-
-const ORDER: Surface[] = ["both", "driveway", "sidewalks"];
-
 export function SaltForm({ offer }: { offer: SaltOffer }) {
   const [step, setStep] = useState<Step>("address");
   const [address, setAddress] = useState("");
   const [picked, setPicked] = useState<GeocodeSuggestion | null>(null);
   const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
   const [area, setArea] = useState<SaltAreaCheck | null>(null);
-  const [surface, setSurface] = useState<Surface>("both");
+  const [parts, setParts] = useState<SaltPart[]>(["driveway", "walkways"]);
+  const [cars, setCars] = useState(0);
   const [petFriendly, setPetFriendly] = useState(false);
   const [treatments, setTreatments] = useState(MINIMUM_TREATMENTS);
   const [name, setName] = useState("");
@@ -56,12 +50,17 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [step]);
 
-  const perTreatment = (s: Surface) => {
-    const row = offer.prices.find((p) => p.surface === s);
-    return row ? Number(row.perTreatment.replace(/[^0-9.]/g, "")) : 0;
-  };
-  const each = perTreatment(surface);
+  const house = area?.house ?? typicalHouse();
+  const price = priceHouse(house, { parts, cars });
+  const pet = petFriendly ? offer.petSurchargeCents : 0;
+  const each = price ? (price.perTreatmentCents + pet) / 100 : 0;
   const total = each * treatments;
+  const whatLine = [
+    ...SALT_PARTS.filter((p) => parts.includes(p)).map((p) => SALT_PART_LABEL[p].title.toLowerCase()),
+    ...(cars > 0 ? [`${cars} car${cars === 1 ? "" : "s"} dug out`] : []),
+  ].join(", ");
+  const toggle = (part: SaltPart) =>
+    setParts((now) => (now.includes(part) ? now.filter((p) => p !== part) : [...now, part]));
   const fmt = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
   function onAddress(value: string) {
@@ -91,9 +90,11 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
     setError(null);
     startCheck(async () => {
       const result = await checkSaltAddress({ address: line, lat: chosen?.lat ?? picked?.lat ?? null, lng: chosen?.lng ?? picked?.lng ?? null }).catch(
-        () => ({ zone: "unknown", lat: null, lng: null }) as SaltAreaCheck
+        () => ({ zone: "unknown", lat: null, lng: null, house: typicalHouse() }) as SaltAreaCheck
       );
       setArea(result);
+      // A townhouse's walk is a few feet of path; the sidewalk out front is what matters there.
+      setParts(result.house.townhouse ? ["driveway", "sidewalk"] : ["driveway", "walkways"]);
       setStep("pick");
     });
   }
@@ -113,7 +114,9 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
         email,
         address,
         phone,
-        surface,
+        parts,
+        cars,
+        shownSize: { drivewaySqft: house.drivewaySqft, walkwaysSqft: house.walkwaysSqft, sidewalkSqft: house.sidewalkSqft },
         petFriendly,
         treatments,
         lat: area?.lat ?? picked?.lat ?? null,
@@ -146,7 +149,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
           </span>
           <h1 className="text-2xl font-extrabold leading-tight">
             {step === "address" && "Never salt your own driveway at 6 AM again."}
-            {step === "pick" && "Your instant price"}
+            {step === "pick" && "Your house, measured"}
             {step === "value" && "Here’s everything you get"}
             {step === "details" && "Lock in your spot on the route"}
           </h1>
@@ -216,41 +219,67 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
         {step === "pick" && (
           <>
             <AreaNote area={area} street={street} />
-            <p className="text-sm font-semibold">What do you want salted?</p>
+            <p className="text-sm text-muted-foreground">
+              {area?.house.found
+                ? "We measured your driveway and walks from the county’s aerial map. Tick what you want treated."
+                : "We couldn’t measure this one from the map, so these are typical sizes. We check your house before the first visit."}
+            </p>
             <div className="grid gap-2.5">
-              {ORDER.filter((s) => offer.prices.some((p) => p.surface === s)).map((s) => {
-                const price = perTreatment(s);
-                const active = surface === s;
+              {SALT_PARTS.map((part) => {
+                const active = parts.includes(part);
+                const sqft = sizeOf(house, part);
+                const typical = !house.measured[part];
+                const none = !typical && sqft === 0;
                 return (
                   <button
-                    key={s}
+                    key={part}
                     type="button"
-                    onClick={() => setSurface(s)}
+                    onClick={() => toggle(part)}
+                    aria-pressed={active}
                     style={{ borderColor: active ? TEAL : "transparent", background: active ? "#f3fae4" : "white" }}
-                    className="relative flex items-center justify-between gap-3 rounded-2xl border-[3px] p-4 text-left shadow-sm transition"
+                    className="flex items-center gap-3 rounded-2xl border-[3px] p-4 text-left shadow-sm transition"
                   >
-                    {s === "both" && (
-                      <span style={{ background: LIME, color: TEAL }} className="absolute -top-2.5 left-4 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase">
-                        Most popular
-                      </span>
-                    )}
-                    <span className="flex flex-col">
-                      <span className="text-base font-bold">{PICK_LABEL[s].title}</span>
-                      <span className="text-xs text-muted-foreground">{PICK_LABEL[s].note}</span>
+                    <span
+                      style={{ background: active ? TEAL : "white", borderColor: TEAL }}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-bold text-white"
+                    >
+                      {active ? "✓" : ""}
                     </span>
-                    <span className="flex flex-col items-end">
-                      <span className="text-xl font-extrabold tabular-nums" style={{ color: TEAL }}>
-                        {fmt(price * MINIMUM_TREATMENTS)}
+                    <span className="flex flex-1 flex-col">
+                      <span className="text-base font-bold">
+                        {part === "driveway" && house.townhouse ? "Parking pad" : SALT_PART_LABEL[part].title}
                       </span>
-                      <span className="text-[11px] text-muted-foreground tabular-nums">
-                        {MINIMUM_TREATMENTS} × {fmt(price)}
-                      </span>
+                      <span className="text-xs text-muted-foreground">{SALT_PART_LABEL[part].note}</span>
+                    </span>
+                    <span className="text-right text-sm font-semibold tabular-nums" style={{ color: TEAL }}>
+                      {none ? "None on the map" : `${sqft.toLocaleString("en-US")} sq ft`}
+                      {typical && <span className="block text-[10px] font-normal text-muted-foreground">typical size</span>}
                     </span>
                   </button>
                 );
               })}
             </div>
-            <PrimaryButton onClick={() => setStep("value")}>Continue with {PICK_LABEL[surface].title.toLowerCase()}</PrimaryButton>
+
+            <div className="rounded-2xl bg-white p-4 shadow-sm">
+              <p className="text-sm font-semibold">Dig out your cars too?</p>
+              <p className="text-xs text-muted-foreground">
+                After a snow we brush off and dig out each car so you can just get in and go. {fmt(CAR_CENTS / 100)} a car, each visit.
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <StepButton label="One fewer car" onClick={() => setCars((n) => Math.max(0, n - 1))}>−</StepButton>
+                <span className="flex-1 text-center text-2xl font-extrabold tabular-nums">
+                  {cars === 0 ? "No cars" : `${cars} car${cars === 1 ? "" : "s"}`}
+                </span>
+                <StepButton label="One more car" onClick={() => setCars((n) => Math.min(MAX_CARS, n + 1))}>+</StepButton>
+              </div>
+            </div>
+
+            {price ? (
+              <PriceBox what={whatLine} treatments={MINIMUM_TREATMENTS} each={fmt(each)} total={fmt(each * MINIMUM_TREATMENTS)} />
+            ) : (
+              <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Tick at least one thing to treat to see your price.</p>
+            )}
+            <PrimaryButton onClick={() => setStep("value")} disabled={!price}>Continue</PrimaryButton>
             <BackLink onClick={() => setStep("address")}>Change address</BackLink>
           </>
         )}
@@ -298,15 +327,15 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
               </p>
             </div>
 
-            <PriceBox surface={surface} treatments={treatments} each={fmt(each)} total={fmt(total)} />
+            <PriceBox what={whatLine} treatments={treatments} each={fmt(each)} total={fmt(total)} />
             <PrimaryButton onClick={() => setStep("details")}>Book my spot</PrimaryButton>
-            <BackLink onClick={() => setStep("pick")}>Change what gets salted</BackLink>
+            <BackLink onClick={() => setStep("pick")}>Change what gets treated</BackLink>
           </>
         )}
 
         {step === "details" && (
           <>
-            <PriceBox surface={surface} treatments={treatments} each={fmt(each)} total={fmt(total)} compact />
+            <PriceBox what={whatLine} treatments={treatments} each={fmt(each)} total={fmt(total)} compact />
             <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm">
               <Field id="salt-name" label="Your name" value={name} onChange={setName} autoComplete="name" />
               <Field id="salt-phone" label="Mobile number (so we can reach you about your route)" type="tel" value={phone} onChange={setPhone} autoComplete="tel" />
@@ -359,11 +388,11 @@ function AreaNote({ area, street }: { area: SaltAreaCheck | null; street: string
   return null;
 }
 
-function PriceBox({ surface, treatments, each, total, compact }: { surface: Surface; treatments: number; each: string; total: string; compact?: boolean }) {
+function PriceBox({ what, treatments, each, total, compact }: { what: string; treatments: number; each: string; total: string; compact?: boolean }) {
   return (
     <div className="rounded-2xl p-4 text-center text-white shadow-sm" style={{ background: TEAL }}>
       <p className="text-xs text-white/80">
-        {treatments} treatments · {PICK_LABEL[surface].title.toLowerCase()} · {each} each
+        {treatments} treatments · {what} · {each} each
       </p>
       <p className={cn("font-extrabold tabular-nums", compact ? "text-3xl" : "text-4xl")} style={{ color: LIME }}>
         {total}
