@@ -26,6 +26,7 @@ import {
   type VehicleType,
 } from "@/lib/detail-quotes";
 import { DonePanel } from "@/components/detail/done-panel";
+import { JobPhotos } from "@/components/detail/job-photos";
 import {
   ApexHeader,
   GOLD,
@@ -438,6 +439,45 @@ export function QuoteEditor({
           </div>
         )}
         {locked && quote.kind === "quote" && <DonePanel quote={quote} />}
+        {locked && <JobPhotos quote={quote} />}
+        {!quote.referredByName && quote.source === "book" && (
+          <div
+            className="mt-3 rounded-lg border px-3 py-2 text-sm"
+            style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+          >
+            📥 Came in through your booking link
+            {quote.affiliateName ? `, sent by ${quote.affiliateName}` : ""}.
+            {quote.clientPhone ? ` Text them at ${quote.clientPhone}.` : ""}
+          </div>
+        )}
+        {quote.photos.length > 0 && (
+          <div className="mt-3">
+            <GoldTab>Their photos</GoldTab>
+            <Panel className="rounded-tl-none">
+              <div className="grid grid-cols-3 gap-2">
+                {quote.photos.map((url, i) => (
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block aspect-square overflow-hidden rounded-lg bg-white/10"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`Photo ${i + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </a>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-white/50">
+                Tap a photo to open it full size.
+              </p>
+            </Panel>
+          </div>
+        )}
         {quote.referredByName && (
           <div
             className="mt-3 rounded-lg border px-3 py-2 text-sm"

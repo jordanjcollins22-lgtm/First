@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
+
+const noop = () => () => {};
 import { saveDetailSettings } from "@/lib/actions/public-detail-actions";
 import {
   addOnPnl,
+  affiliateCode,
   cancellationLines,
   monthlyOffer,
   parseDollars,
@@ -105,9 +108,12 @@ const numOr0 = (v: string) => Math.max(0, Number(v) || 0);
 export function PartnerSettings({
   settings,
   feeBps,
+  username = "",
 }: {
   settings: DetailSettings;
   feeBps: number;
+  /** The end of their public booking link. */
+  username?: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -197,6 +203,28 @@ export function PartnerSettings({
     dollars(settings.referral.friendOffCents),
   );
   const [reward, setReward] = useState(dollars(settings.referral.rewardCents));
+  const [affiliates, setAffiliates] = useState(settings.affiliates);
+  const [affiliatePct, setAffiliatePct] = useState(
+    String(settings.affiliatePct),
+  );
+  const [newAffiliate, setNewAffiliate] = useState("");
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const origin = useSyncExternalStore(
+    noop,
+    () => window.location.origin,
+    () => "https://app.jslandscapingmd.com",
+  );
+  const bookUrl = `${origin}/detail/book/${username}`;
+  async function copyLink(code: string | null) {
+    const url = code ? `${bookUrl}?ref=${code}` : bookUrl;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedCode(code ?? "");
+      setTimeout(() => setCopiedCode(null), 2000);
+    } catch {
+      window.prompt("Copy this link:", url);
+    }
+  }
 
   const current: DetailSettings = withCosts({
     serviceTitle,
@@ -282,6 +310,8 @@ export function PartnerSettings({
       friendOffCents: toCents(friendOff),
       rewardCents: toCents(reward),
     },
+    affiliates,
+    affiliatePct: Math.min(50, numOr0(affiliatePct)),
   });
   const named = current.products;
   const setProduct = (i: number, patch: Partial<PRow>) =>
@@ -1087,6 +1117,107 @@ export function PartnerSettings({
                   <MoneyInput value={reward} onChange={setReward} />
                 </label>
               </div>
+            </Panel>
+          </div>
+
+          {/* Booking link + affiliates */}
+          <div className="mt-5">
+            <GoldTab>Booking link &amp; affiliates</GoldTab>
+            <Panel className="space-y-3 rounded-tl-none">
+              <p className="text-sm text-white/70">
+                Anyone can ask for a quote here and send photos of their
+                vehicles. It lands on your home screen as a new request.
+              </p>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 truncate rounded-lg border border-white/20 px-3 py-2 text-sm">
+                  {bookUrl}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyLink(null)}
+                  className="shrink-0 rounded-lg px-3 py-2 text-sm font-black uppercase text-black"
+                  style={{ background: GOLD }}
+                >
+                  {copiedCode === "" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <Label>Affiliates (their own link, credited when it books)</Label>
+              <ul className="space-y-2">
+                {affiliates.map((a) => (
+                  <li
+                    key={a.code}
+                    className="flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold">{a.name}</div>
+                      <div className="truncate text-xs text-white/60">
+                        …/detail/book/{username}?ref={a.code}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(a.code)}
+                      className="shrink-0 rounded border px-2 py-1 text-xs font-bold uppercase"
+                      style={{ borderColor: GOLD_TEXT, color: GOLD_TEXT }}
+                    >
+                      {copiedCode === a.code ? "Copied" : "Copy link"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${a.name}`}
+                      onClick={() =>
+                        setAffiliates(
+                          affiliates.filter((x) => x.code !== a.code),
+                        )
+                      }
+                      className="shrink-0 px-1 text-white/50"
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex gap-2">
+                <input
+                  className={input}
+                  style={inputStyle}
+                  placeholder="New affiliate's name"
+                  value={newAffiliate}
+                  onChange={(e) => setNewAffiliate(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={!newAffiliate.trim()}
+                  onClick={() => {
+                    const name = newAffiliate.trim();
+                    setAffiliates([
+                      ...affiliates,
+                      {
+                        name,
+                        code: affiliateCode(
+                          name,
+                          affiliates.map((a) => a.code),
+                        ),
+                      },
+                    ]);
+                    setNewAffiliate("");
+                  }}
+                  className="shrink-0 rounded-lg px-4 text-sm font-black uppercase text-black disabled:opacity-40"
+                  style={{ background: GOLD }}
+                >
+                  + Add
+                </button>
+              </div>
+              <label className="block w-40">
+                <Label>Affiliate earns % of paid job</Label>
+                <input
+                  inputMode="numeric"
+                  className={input}
+                  style={inputStyle}
+                  value={affiliatePct}
+                  onChange={(e) => setAffiliatePct(e.target.value)}
+                />
+              </label>
             </Panel>
           </div>
 

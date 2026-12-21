@@ -2,6 +2,11 @@ import { scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  partnerPortfolioRows,
+  signedDetailPhotos,
+  signedJobPhotos,
+} from "@/lib/data/detail-photos";
+import {
   DEMO_KEY,
   DEMO_PARTNER_ID,
   demoPartner,
@@ -16,6 +21,8 @@ import {
   isSlot,
   mergeSettings,
   monthlyOffer,
+  vehicleSummary,
+  type PortfolioJob,
   type DetailSettings,
   type DetailAddOn,
   type DetailExpense,
@@ -32,6 +39,8 @@ export interface DetailPartner {
   id: string;
   key: string;
   name: string;
+  /** Their login name, also the end of their public booking link (/detail/book/<username>). */
+  username: string;
   feeBps: number;
   settings: DetailSettings;
 }
@@ -93,6 +102,14 @@ function toQuote(
     referredByName: row.referred_by_name ?? null,
     referralRewardGivenAt: row.referral_reward_given_at ?? null,
     clientPhone: row.client_phone ?? "",
+    photos: [],
+    affiliateName: row.ref_code
+      ? (settings.affiliates.find((a) => a.code === row.ref_code)?.name ??
+        row.ref_code)
+      : null,
+    source:
+      row.source === "book" || row.source === "friend" ? row.source : null,
+    jobPhotos: [],
   };
 }
 
@@ -101,7 +118,7 @@ export async function partnerByKey(key: string): Promise<DetailPartner | null> {
   if (!key || key.length < 8) return null;
   const { data } = await createAdminClient()
     .from("detail_partners")
-    .select("id, key, name, fee_bps, settings")
+    .select("id, key, name, username, fee_bps, settings")
     .eq("key", key)
     .maybeSingle();
   return data
@@ -109,6 +126,7 @@ export async function partnerByKey(key: string): Promise<DetailPartner | null> {
         id: data.id,
         key: data.key,
         name: data.name,
+        username: data.username ?? "",
         feeBps: data.fee_bps,
         settings: mergeSettings(data.settings),
       }
@@ -183,7 +201,11 @@ export async function partnerQuote(
     .eq("id", id)
     .eq("partner_id", partner.id)
     .maybeSingle();
-  return data ? toQuote(data, partner.feeBps, partner.settings) : null;
+  if (!data) return null;
+  const quote = toQuote(data, partner.feeBps, partner.settings);
+  quote.photos = await signedDetailPhotos(data.photos);
+  quote.jobPhotos = await signedJobPhotos(data.job_photos);
+  return quote;
 }
 
 /** What a client sees at /detail/<slug>. Drafts only with preview. */
@@ -320,4 +342,41 @@ export async function planVisits(
     console.error("couldn't read plan visits:", err);
     return [];
   }
+}
+
+/** A partner by their login name, for their public booking link. */
+export async function partnerByUsername(
+  username: string,
+): Promise<DetailPartner | null> {
+  const name = username.trim().toLowerCase();
+  if (!/^[a-z0-9-]{2,40}$/.test(name)) return null;
+  if (name === "demo") return demoPartner();
+  const { data } = await createAdminClient()
+    .from("detail_partners")
+    .select("key")
+    .eq("username", name)
+    .maybeSingle();
+  return data?.key ? partnerByKey(data.key) : null;
+}
+
+/** The partner's finished jobs with photos, newest first, for the portfolio. */
+export async function partnerPortfolio(
+  partnerId: string,
+  limit = 12,
+): Promise<PortfolioJob[]> {
+  if (partnerId === DEMO_PARTNER_ID) {
+    return (await demoQuotes())
+      .filter((q) => q.jobPhotos.length)
+      .map((q) => ({
+        id: q.id,
+        title: vehicleSummary(q.vehicles),
+        during: q.jobPhotos
+          .filter((p) => p.kind === "during")
+          .map((p) => p.url || p.path),
+        after: q.jobPhotos
+          .filter((p) => p.kind === "after")
+          .map((p) => p.url || p.path),
+      }));
+  }
+  return partnerPortfolioRows(partnerId, limit);
 }

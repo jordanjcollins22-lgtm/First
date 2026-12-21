@@ -3172,6 +3172,14 @@ export interface Database {
           referred_by_name: string | null;
           referral_reward_given_at: string | null;
           client_phone: string | null;
+          /** Storage paths of the photos the client sent with their request. */
+          photos: Json;
+          /** The affiliate code from ?ref= on Apex's booking link. */
+          ref_code: string | null;
+          /** book | friend */
+          source: string | null;
+          /** Apex's during/after photos: [{path, kind, at}]. */
+          job_photos: Json;
           created_at: string;
           updated_at: string;
         };

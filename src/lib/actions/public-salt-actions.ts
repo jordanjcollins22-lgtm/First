@@ -8,8 +8,11 @@ import { absolute } from "@/lib/proposal-flow";
 import { findDuplicateCustomer, findDuplicateProperty, mergeableFields } from "@/lib/dedupe";
 import { ensureClientAccount } from "@/lib/data/client-accounts";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
+import { serviceZone, type AreaZone } from "@/lib/service-area";
+import { notifyTeamMember } from "@/lib/notifications";
+import { fbcFromClickId, metaEndpoint, metaEvent, type MetaEventInput } from "@/lib/meta-capi";
+import { headers } from "next/headers";
 import {
-  isSurface,
   saltSettingsFrom,
   MINIMUM_TREATMENTS,
   money,
@@ -19,6 +22,8 @@ import {
   type Surface,
 } from "@/lib/salt";
 import { NO_PAY_LATER } from "@/lib/pay-later";
+import { measureHouseForSalt, type MeasuredHouse } from "@/lib/data/salt-measure";
+import { clampSize, describePick, priceHouse, SALT_PARTS, typicalHouse, type HouseSize, type SaltPart } from "@/lib/salt-house";
 
 /**
  * Prepaid ice melt, bought by somebody who will never have an account.
@@ -43,12 +48,109 @@ function describe(err: unknown): string {
   return "Something went wrong on our end. Please try again.";
 }
 
+/**
+ * Texts the account managers and owners the moment somebody reaches the
+ * card sheet and again when they pay. Somebody who got as far as the card
+ * form and stopped is the warmest lead there is, and the call in the next
+ * five minutes is what turns them into a booking.
+ */
+async function alertTeam(admin: ReturnType<typeof createAdminClient>, orgId: string, body: string, dedupeKey: string): Promise<void> {
+  const { data: people } = await admin
+    .from("profile_roles")
+    .select("profile_id, role_name, profiles!inner(organization_id)")
+    .in("role_name", ["account manager", "admin", "owner"])
+    .eq("profiles.organization_id", orgId);
+  const ids = [...new Set((people ?? []).map((p) => (p as { profile_id: string }).profile_id))];
+  await Promise.all(ids.map((id) => notifyTeamMember(id, "proposal_responses", body, { dedupeKey: `${dedupeKey}:${id}` }).catch(() => false)));
+}
+
+/** Who is asking, for matching the sale to the ad on Meta's side. */
+async function requester(): Promise<{ ip: string | null; userAgent: string | null }> {
+  try {
+    const list = await headers();
+    return { ip: list.get("x-forwarded-for")?.split(",")[0]?.trim() || null, userAgent: list.get("user-agent")?.slice(0, 400) || null };
+  } catch {
+    return { ip: null, userAgent: null };
+  }
+}
+
+/** One event to Meta, so the ad learns who books. Off, quietly, until the pixel and token are set. */
+async function reportToMeta(input: MetaEventInput): Promise<boolean> {
+  const endpoint = metaEndpoint(process.env.META_PIXEL_ID, process.env.META_CAPI_TOKEN);
+  if (!endpoint) return false;
+  try {
+    const testCode = process.env.META_TEST_EVENT_CODE;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data: [metaEvent(input)], ...(testCode ? { test_event_code: testCode } : {}) }),
+      signal: AbortSignal.timeout(6000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The five digit zip at the end of an address line, when there is one. */
+function zipOf(address: string): string | null {
+  return address.match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/)?.[1] ?? null;
+}
+
+export type SaltAreaCheck = {
+  zone: AreaZone | "unknown";
+  lat: number | null;
+  lng: number | null;
+  /** The house, measured off the county map: what the price is worked out from. */
+  house: MeasuredHouse;
+};
+
+/**
+ * Step one of the page: is this house somewhere we salt?
+ *
+ * Never a refusal. A house past the usual area still gets its price; the
+ * page just says a person will confirm the route, which is the business's
+ * own rule (we never auto-decline a lead for being far).
+ */
+export async function checkSaltAddress(input: { address: string; lat?: number | null; lng?: number | null }): Promise<SaltAreaCheck> {
+  const placed = await placeAddress(input.address.trim(), input.lat, input.lng);
+  if (!placed) return { zone: "unknown", lat: null, lng: null, house: typicalHouse() };
+  const house = await measureHouseForSalt(placed.lat, placed.lng);
+  return { zone: serviceZone(placed.lat, placed.lng), lat: placed.lat, lng: placed.lng, house };
+}
+
+/**
+ * The size to charge for, worked out again on the server: the browser shows
+ * a price, it does not get to name one. Only when the county doesn't answer
+ * now are the sizes the page was shown used, held inside sane bounds, and the
+ * team checks the house before the first visit either way.
+ */
+async function houseToCharge(
+  placed: { lat: number; lng: number } | null,
+  shown: Partial<Record<"drivewaySqft" | "walkwaysSqft" | "sidewalkSqft", number>> | null | undefined,
+): Promise<HouseSize> {
+  if (placed) {
+    const measured = await measureHouseForSalt(placed.lat, placed.lng);
+    if (measured.found) return measured;
+  }
+  const typical = typicalHouse();
+  if (!shown) return typical;
+  return {
+    drivewaySqft: clampSize("driveway", Number(shown.drivewaySqft ?? typical.drivewaySqft)),
+    walkwaysSqft: clampSize("walkways", Number(shown.walkwaysSqft ?? typical.walkwaysSqft)),
+    sidewalkSqft: clampSize("sidewalk", Number(shown.sidewalkSqft ?? typical.sidewalkSqft)),
+    measured: typical.measured,
+  };
+}
+
 export interface SaltOffer {
   organizationName: string;
   /** What one treatment costs, by surface, already rounded for reading. */
   prices: { surface: Surface; label: string; perTreatment: string; forMinimum: string }[];
   minimum: number;
   petSurcharge: string | null;
+  /** The same, in cents, for working the price out on the page. */
+  petSurchargeCents: number;
   canPay: boolean;
 }
 
@@ -99,6 +201,7 @@ export async function saltOffer(): Promise<SaltOffer | null> {
       minimum: MINIMUM_TREATMENTS,
       petSurcharge:
         settings.petSurchargeCents > 0 ? money(settings.petSurchargeCents) : null,
+      petSurchargeCents: Math.max(0, settings.petSurchargeCents),
       canPay: isStripeConfigured,
     };
   } catch (err) {
@@ -119,13 +222,23 @@ export async function startSaltOrder(input: {
   email: string;
   address: string;
   phone?: string;
-  surface: string;
+  /** What to treat: any of driveway, walkways, sidewalk. */
+  parts: string[];
+  /** Cars to dig out each visit. */
+  cars: number;
+  /** The sizes the page showed, used only if the county can't be reached now. */
+  shownSize?: Partial<Record<"drivewaySqft" | "walkwaysSqft" | "sidewalkSqft", number>> | null;
   petFriendly: boolean;
   treatments: number;
   note?: string;
   /** From the address suggestion they picked, when they picked one. */
   lat?: number | null;
   lng?: number | null;
+  /** The ad click, when they came from one: fbclid from the link and the _fbp cookie. */
+  fbclid?: string | null;
+  fbp?: string | null;
+  /** Where they came from (utm_source / utm_campaign), kept on the order's note. */
+  source?: string | null;
 }): Promise<SaltResult> {
   try {
     const name = input.name.trim();
@@ -135,7 +248,10 @@ export async function startSaltOrder(input: {
     if (!name) return { ok: false, message: "We need a name to put the order under." };
     if (!email.includes("@")) return { ok: false, message: "That email does not look right." };
     if (address.length < 6) return { ok: false, message: "We need the full address to find you." };
-    if (!isSurface(input.surface)) return { ok: false, message: "Pick what you would like salted." };
+    const parts = (input.parts ?? []).filter((p): p is SaltPart => (SALT_PARTS as string[]).includes(p));
+    if (parts.length === 0) return { ok: false, message: "Pick what you would like salted." };
+    const phone = input.phone?.trim() ?? "";
+    if (phone.replace(/\D/g, "").length < 10) return { ok: false, message: "We need a mobile number to reach you about your route." };
 
     const { admin, org } = await offering();
     if (!org) return { ok: false, message: "We are not taking orders right now." };
@@ -147,12 +263,6 @@ export async function startSaltOrder(input: {
     }
 
     const settings = settingsFrom(org);
-    // Priced on the server from the server's own settings. The browser shows
-    // a price; it does not get to name one.
-    const quote = quoteOrder(
-      { surface: input.surface, petFriendly: Boolean(input.petFriendly), treatments: input.treatments },
-      settings
-    );
 
     const baseUrl = await outboundBaseUrl();
     if (!baseUrl) return { ok: false, message: "Could not start that payment. Try again." };
@@ -162,6 +272,22 @@ export async function startSaltOrder(input: {
     // nowhere to attach. Never a reason to refuse the sale.
     const placed = await placeAddress(address, input.lat, input.lng);
 
+    // Priced on the server off the house, measured again here. The browser
+    // shows a price; it does not get to name one.
+    const house = await houseToCharge(placed, input.shownSize);
+    const pick = { parts, cars: input.cars };
+    const housePrice = priceHouse(house, pick);
+    if (!housePrice) return { ok: false, message: "Pick what you would like salted." };
+    const pet = input.petFriendly ? Math.max(0, settings.petSurchargeCents) : 0;
+    const treatments = quoteOrder({ surface: housePrice.surface, petFriendly: false, treatments: input.treatments }, settings).treatments;
+    const quote = {
+      treatments,
+      perTreatmentCents: housePrice.perTreatmentCents + pet,
+      totalCents: (housePrice.perTreatmentCents + pet) * treatments,
+    };
+    const surface = housePrice.surface;
+    const what = describePick(house, pick);
+
     const { data: order, error } = await admin
       .from("salt_orders")
       .insert({
@@ -169,16 +295,16 @@ export async function startSaltOrder(input: {
         name: name.slice(0, 120),
         email: email.slice(0, 200),
         address: address.slice(0, 300),
-        phone: input.phone?.trim().slice(0, 40) || null,
+        phone: phone.slice(0, 40),
         lat: placed?.lat ?? null,
         lng: placed?.lng ?? null,
-        surface: input.surface,
+        surface,
         pet_friendly: Boolean(input.petFriendly),
         treatments: quote.treatments,
         per_treatment_cents: quote.perTreatmentCents,
         amount_cents: quote.totalCents,
         status: "unpaid",
-        note: input.note?.trim().slice(0, 500) || null,
+        note: [`Treat: ${what}`, input.note?.trim(), input.source ? `Source: ${input.source.trim().slice(0, 80)}` : null].filter(Boolean).join("\n").slice(0, 500) || null,
       })
       .select("id")
       .single();
@@ -196,8 +322,8 @@ export async function startSaltOrder(input: {
             currency: "usd",
             unit_amount: quote.perTreatmentCents,
             product_data: {
-              name: `Ice melt, ${SURFACE_LABEL[input.surface]}${input.petFriendly ? ", pet safe" : ""}`,
-              description: `${quote.treatments} prepaid treatments at ${address}. Calcium chloride, never rock salt.`,
+              name: `Snow melt treatment${input.petFriendly ? ", pet safe" : ""}`,
+              description: `${quote.treatments} prepaid treatments at ${address}: ${what}. Snow melt, never rock salt. Unused treatments carry over to next winter.`,
             },
           },
           quantity: quote.treatments,
@@ -214,6 +340,29 @@ export async function startSaltOrder(input: {
       .from("salt_orders")
       .update({ checkout_session_id: session.id, updated_at: new Date().toISOString() })
       .eq("id", order.id);
+
+    // Speed to lead: they are on the card sheet right now. If they stop
+    // there, this text is how somebody calls them within five minutes.
+    await alertTeam(
+      admin,
+      org.id as string,
+      `Salting: ${name} (${phone}) is paying for ${quote.treatments} treatments (${what}), ${money(quote.totalCents)}, at ${address}. If no "paid" text follows in 10 minutes, call them.`,
+      `salt:start:${order.id}`
+    ).catch(() => {});
+    const who = await requester();
+    await reportToMeta({
+      name: "Lead",
+      eventId: `salt:${order.id}:lead`,
+      at: new Date(),
+      sourceUrl: absolute(baseUrl, "/salt"),
+      email,
+      phone,
+      zip: zipOf(address),
+      fbc: fbcFromClickId(input.fbclid, new Date()),
+      fbp: input.fbp ?? null,
+      ip: who.ip,
+      userAgent: who.userAgent,
+    }).catch(() => false);
 
     return { ok: true, url: session.url };
   } catch (err) {
@@ -247,6 +396,11 @@ async function placeAddress(
   }
 }
 
+/** The "Treat: ..." line the order was saved with: the parts, their sizes and the cars. */
+function treatLine(note: string | null | undefined): string | null {
+  return note?.match(/^Treat: (.+)$/m)?.[1] ?? null;
+}
+
 /**
  * The money landed, so put them on the round.
  *
@@ -266,7 +420,7 @@ export async function settleSaltOrder(orderId: string): Promise<void> {
   const { data: order } = await admin
     .from("salt_orders")
     .select(
-      "id, organization_id, name, email, address, phone, lat, lng, surface, pet_friendly, treatments, status, checkout_session_id"
+      "id, organization_id, name, email, address, phone, lat, lng, surface, pet_friendly, treatments, status, checkout_session_id, note"
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -308,6 +462,25 @@ export async function settleSaltOrder(orderId: string): Promise<void> {
 
     // A way back in with no password, the same as a booked evaluation gets.
     await ensureClientAccount({ customerId: placed.customerId, email: order.email }).catch(() => null);
+
+    const amount = session.amount_total ?? null;
+    await alertTeam(
+      admin,
+      order.organization_id,
+      `Salting PAID: ${order.name} (${order.phone ?? "no phone"}), ${order.treatments} treatments, ${treatLine(order.note) ?? SURFACE_LABEL[order.surface as Surface] ?? order.surface}${amount != null ? `, ${money(amount)}` : ""}, ${order.address}. They're on the route.`,
+      `salt:paid:${order.id}`
+    ).catch(() => {});
+    const base = (await outboundBaseUrl()) || "";
+    await reportToMeta({
+      name: "Purchase",
+      eventId: `salt:${order.id}:purchase`,
+      at: new Date(),
+      sourceUrl: absolute(base, "/salt"),
+      email: order.email,
+      phone: order.phone ?? "",
+      zip: zipOf(order.address),
+      valueCents: amount,
+    }).catch(() => false);
   } catch (err) {
     console.error("couldn't settle a salt order:", err);
   }
@@ -413,6 +586,7 @@ async function openJob(
     pet_friendly: boolean;
     treatments: number;
     organization_id: string;
+    note?: string | null;
   },
   propertyId: string
 ): Promise<string | null> {
@@ -424,7 +598,7 @@ async function openJob(
       name: `Ice melt, ${surface}${order.pet_friendly ? " (pet safe)" : ""}, ${order.treatments} prepaid`,
       status: "approved",
       client_notes:
-        `Prepaid ${order.treatments} ice melt treatments on ${surface.toLowerCase()}. ` +
+        `Prepaid ${order.treatments} ice melt treatments on ${treatLine(order.note) ?? surface.toLowerCase()}. ` +
         `${order.pet_friendly ? "Pet safe blend. " : "Calcium chloride. "}` +
         "Booked and paid through the winter form. Call before the first storm.",
     })

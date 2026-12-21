@@ -364,6 +364,8 @@ export async function saveDetailSettings(
       booking: mergeBooking(raw.booking),
       monthly: raw.monthly,
       referral: raw.referral,
+      affiliates: raw.affiliates,
+      affiliatePct: raw.affiliatePct,
     });
     const problems = settingsProblems(s, partner.feeBps);
     if (problems.length) return { ok: false, message: problems[0] };

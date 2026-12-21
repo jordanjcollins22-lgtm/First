@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, Copy, LogOut, MapPin, Phone, Mail } from "lucide-react";
+import { Check, ChevronDown, Copy, LogOut, MapPin, Phone, Mail } from "lucide-react";
 
 import {
   assignBooking,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/actions/partner-schedule-actions";
 import type { PartnerBooking } from "@/lib/data/partner-booking-data";
 import { dayLabel, PIPELINE, stageOf, timeLabel, type BookingStatus, type PartnerBookingSettings } from "@/lib/partner-booking";
-import { UNASSIGNED_COLOR, type SalesRep } from "@/lib/partner-team";
+import type { SalesRep } from "@/lib/partner-team";
 import { createClient } from "@/lib/supabase/client";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -41,11 +41,11 @@ export function LogoutButton() {
 export function CopyLink({ url, color }: { url: string; color: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="mt-3 flex gap-2">
-      <input readOnly value={url} className={`${field} text-sm`} onFocus={(e) => e.target.select()} />
+    <div className="mt-2 flex items-center gap-2">
+      <input readOnly value={url.replace(/^https:\/\//, "")} aria-label="Link" className="min-w-0 flex-1 truncate bg-transparent text-sm text-neutral-800 outline-none" onFocus={(e) => e.target.select()} />
       <button
         type="button"
-        className="flex shrink-0 items-center gap-1 rounded-xl px-4 font-semibold text-white"
+        className="flex shrink-0 items-center gap-1 rounded-xl px-4 py-2 font-semibold text-white"
         style={{ background: color }}
         onClick={async () => {
           await navigator.clipboard.writeText(url).catch(() => undefined);
@@ -87,14 +87,6 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
     </button>
   );
 
-  const legend = (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-600">
-      {PIPELINE.map((p) => (
-        <span key={p.key} className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />{p.label}</span>
-      ))}
-    </div>
-  );
-
   let body: React.ReactNode;
   if (view === "calendar") {
     const dayList = picked ? live.filter((b) => b.date === picked) : [];
@@ -107,7 +99,7 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
             {dayList.length === 0 ? (
               <p className="rounded-2xl bg-white p-4 text-sm text-neutral-600 shadow-sm">Nothing booked this day.</p>
             ) : (
-              <div className="space-y-3">{dayList.map((b) => <BookingCard key={b.id} b={b} reps={reps} color={color} />)}</div>
+              <div className="space-y-2">{dayList.map((b) => <BookingCard key={b.id} b={b} reps={reps} color={color} />)}</div>
             )}
           </section>
         )}
@@ -128,7 +120,7 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
         </div>
         {byDay.size === 0 && (
           <p className="rounded-2xl bg-white p-5 text-neutral-600 shadow-sm">
-            {showPast ? "Nothing in the past few weeks." : "No bookings yet. Send out your booking link above."}
+            {showPast ? "Nothing in the past few weeks." : "No bookings yet. Send out your booking link."}
           </p>
         )}
         {[...byDay.entries()].map(([date, list]) => (
@@ -137,7 +129,7 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
               {date === today ? "Today, " : ""}
               {dayLabel(date)}
             </h2>
-            <div className="space-y-3">{list.map((b) => <BookingCard key={b.id} b={b} reps={reps} color={color} />)}</div>
+            <div className="space-y-2">{list.map((b) => <BookingCard key={b.id} b={b} reps={reps} color={color} />)}</div>
           </section>
         ))}
       </div>
@@ -153,7 +145,6 @@ export function ScheduleView({ bookings, reps, today, color }: { bookings: Partn
           {toggle(view === "calendar", "Calendar", () => setView("calendar"))}
         </div>
       </div>
-      {legend}
       {body}
     </div>
   );
@@ -244,81 +235,97 @@ function BookingCard({ b, reps, color }: { b: PartnerBooking; reps: SalesRep[]; 
     });
   const set = (status: BookingStatus) => run(() => setBookingStatus(b.id, status));
   const stage = stageOf(b.status);
+  // Jordan 2026-12-19 ("a lot of visual clutter"): one line per visit; tap it for the details and buttons.
+  const [open, setOpen] = useState(false);
   return (
-    <article className="overflow-hidden rounded-2xl bg-white shadow-sm" style={{ borderLeft: `6px solid ${stage.color}` }}>
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="text-lg font-bold" style={{ color }}>{timeLabel(b.time)}</div>
-            <div className="text-lg font-semibold text-neutral-900">{b.name}</div>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            {b.refName && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Sent by {b.refName}</span>}
-            <span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ background: stage.color }}>{stage.label}</span>
-            {b.isTest && <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-semibold text-neutral-700">Test</span>}
-          </div>
-        </div>
-        <div className="mt-2 space-y-1 text-sm text-neutral-800">
-          <a className="flex items-center gap-2 underline-offset-2 hover:underline" href={`https://maps.google.com/?q=${encodeURIComponent(b.address)}`} target="_blank" rel="noreferrer">
-            <MapPin className="h-4 w-4 shrink-0 text-neutral-500" /> {b.address}
-          </a>
-          <a className="flex items-center gap-2 hover:underline" href={`tel:${b.phone}`}>
-            <Phone className="h-4 w-4 shrink-0 text-neutral-500" /> {phoneLabel(b.phone)}
-          </a>
-          <a className="flex items-center gap-2 break-all hover:underline" href={`mailto:${b.email}`}>
-            <Mail className="h-4 w-4 shrink-0 text-neutral-500" /> {b.email}
-          </a>
-        </div>
-        {b.notes && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-neutral-50 p-3 text-sm text-neutral-800">{b.notes}</p>}
-        {b.photoUrls.length > 0 && (
-          <div className="mt-3 grid grid-cols-4 gap-2">
-            {b.photoUrls.map((u) => (
-              <a key={u} href={u} target="_blank" rel="noreferrer" className="aspect-square overflow-hidden rounded-lg bg-neutral-200">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={u} alt="" className="h-full w-full object-cover" />
-              </a>
-            ))}
-          </div>
-        )}
-        {reps.length > 0 && (
-          <label className="mt-3 flex items-center gap-2 text-sm text-neutral-700">
-            <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: rep?.color ?? UNASSIGNED_COLOR }} />
-            Sales rep
-            <select
-              className="flex-1 rounded-lg border border-neutral-300 bg-white px-2 py-1.5"
-              value={b.assignedTo ?? ""}
-              disabled={pending}
-              onChange={(e) => run(() => assignBooking(b.id, e.target.value || null))}
+    <article className="overflow-hidden rounded-2xl bg-white shadow-sm" style={{ borderLeft: `5px solid ${stage.color}` }}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+        <span className="w-[4.75rem] shrink-0 whitespace-nowrap text-sm font-bold" style={{ color }}>{timeLabel(b.time)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold text-neutral-900">{b.name}</span>
+          <span className="block truncate text-sm text-neutral-500">
+            {b.address.split(",")[0]}
+            {b.refName ? ` · via ${b.refName}` : ""}
+            {b.isTest ? " · test" : ""}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ background: stage.color }}>{stage.label}</span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="border-t border-neutral-100 px-4 pb-4 pt-3">
+          <div className="flex gap-2">
+            <a href={`tel:${b.phone}`} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2.5 text-sm font-semibold text-neutral-900">
+              <Phone className="h-4 w-4" /> Call
+            </a>
+            <a
+              href={`https://maps.google.com/?q=${encodeURIComponent(b.address)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2.5 text-sm font-semibold text-neutral-900"
             >
-              <option value="">No rep yet</option>
-              {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </label>
-        )}
-        {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-        <div className="mt-3 flex gap-2">
-          <select
-            aria-label="Pipeline stage"
-            className="flex-1 rounded-xl border-2 bg-white px-2 py-2 text-sm font-semibold"
-            style={{ borderColor: stage.color, color: stage.color }}
-            value={b.status}
-            disabled={pending}
-            onChange={(e) => set(e.target.value as BookingStatus)}
-          >
-            {PIPELINE.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-          </select>
+              <MapPin className="h-4 w-4" /> Directions
+            </a>
+            <a href={`mailto:${b.email}`} aria-label="Email" className="flex items-center justify-center rounded-xl bg-neutral-100 px-4 py-2.5 text-neutral-900">
+              <Mail className="h-4 w-4" />
+            </a>
+          </div>
+          <p className="mt-3 text-sm text-neutral-600">
+            {b.address} · {phoneLabel(b.phone)}
+          </p>
+          {b.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-900">&ldquo;{b.notes}&rdquo;</p>}
+          {b.photoUrls.length > 0 && (
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              {b.photoUrls.map((u) => (
+                <a key={u} href={u} target="_blank" rel="noreferrer" className="aspect-square overflow-hidden rounded-lg bg-neutral-200">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={u} alt="" className="h-full w-full object-cover" />
+                </a>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="text-xs font-semibold text-neutral-500">
+              Stage
+              <select
+                className="mt-1 w-full rounded-lg border bg-white px-2 py-2 text-sm font-semibold"
+                style={{ borderColor: stage.color, color: stage.color }}
+                value={b.status}
+                disabled={pending}
+                onChange={(e) => set(e.target.value as BookingStatus)}
+              >
+                {PIPELINE.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+              </select>
+            </label>
+            {reps.length > 0 && (
+              <label className="text-xs font-semibold text-neutral-500">
+                Sales rep
+                <select
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm text-neutral-900"
+                  style={rep ? { borderColor: rep.color } : undefined}
+                  value={b.assignedTo ?? ""}
+                  disabled={pending}
+                  onChange={(e) => run(() => assignBooking(b.id, e.target.value || null))}
+                >
+                  <option value="">No rep yet</option>
+                  {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+          {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           <button
             type="button"
             disabled={pending}
             onClick={() => {
               if (window.confirm(`Cancel ${b.name}'s booking? This frees the time for someone else.`)) set("cancelled");
             }}
-            className="rounded-xl border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700 disabled:opacity-50"
+            className="mt-3 text-sm font-semibold text-neutral-500 underline-offset-2 hover:underline disabled:opacity-50"
           >
-            Cancel
+            Cancel this visit
           </button>
         </div>
-      </div>
+      )}
     </article>
   );
 }

@@ -50,6 +50,7 @@ export async function demoPartner() {
     id: DEMO_PARTNER_ID,
     key: DEMO_KEY,
     name: "Demo · nothing saved",
+    username: "demo",
     feeBps: DEMO_FEE_BPS,
     settings: await demoSettings(),
   };
@@ -80,9 +81,14 @@ type Computed =
   | "referral"
   | "referredByName"
   | "referralRewardGivenAt"
-  | "clientPhone";
+  | "clientPhone"
+  | "photos"
+  | "affiliateName"
+  | "source"
+  | "jobPhotos";
 
-type Stored = Omit<DetailQuote, Computed> & Partial<Pick<DetailQuote, Computed>>;
+type Stored = Omit<DetailQuote, Computed> &
+  Partial<Pick<DetailQuote, Computed>>;
 
 function seed(): Stored[] {
   return [
@@ -166,6 +172,10 @@ function full(s: Stored, settings: DetailSettings): DetailQuote {
     referredByName: s.referredByName ?? null,
     referralRewardGivenAt: s.referralRewardGivenAt ?? null,
     clientPhone: s.clientPhone ?? "",
+    photos: s.photos ?? [],
+    affiliateName: s.affiliateName ?? null,
+    source: s.source ?? null,
+    jobPhotos: s.jobPhotos ?? [],
   };
 }
 

@@ -170,6 +170,71 @@ export interface DetailQuote {
   referralRewardGivenAt: string | null;
   /** The friend's phone, from the refer-a-friend form. */
   clientPhone: string;
+  /** Photos the client sent with their request (signed links, partner screens only). */
+  photos: string[];
+  /** The affiliate who sent this client (their name), from ?ref= on the booking link. */
+  affiliateName: string | null;
+  /** "book" = came in through Apex's booking link; "friend" = a client's refer-a-friend link. */
+  source: "book" | "friend" | null;
+  /** Apex's own during/after photos of the job (signed links, partner screens only). */
+  jobPhotos: JobPhoto[];
+}
+
+export interface JobPhoto {
+  /** Storage path (kept so a photo can be removed). */
+  path: string;
+  /** A link to show it; empty until signed on the server. */
+  url: string;
+  kind: "during" | "after";
+}
+
+/** One finished job in the portfolio: its vehicles and photos, no client details. */
+export interface PortfolioJob {
+  id: string;
+  title: string;
+  during: string[];
+  after: string[];
+}
+
+/** Someone who sends Apex clients through their own link (?ref=<code>). */
+export interface DetailAffiliate {
+  code: string;
+  name: string;
+}
+
+export const DEFAULT_AFFILIATES: DetailAffiliate[] = [
+  { code: "js", name: "JS Landscaping" },
+];
+
+/** "Ann Smith" -> "ann", unique against the codes already used. */
+export function affiliateCode(name: string, taken: string[]): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "")
+      .slice(0, 12) || "partner";
+  let code = base;
+  for (let i = 2; taken.includes(code); i++) code = `${base}${i}`;
+  return code;
+}
+
+export function mergeAffiliates(raw: unknown): DetailAffiliate[] {
+  if (!Array.isArray(raw)) return DEFAULT_AFFILIATES;
+  const seen = new Set<string>();
+  const out: DetailAffiliate[] = [];
+  for (const a of raw) {
+    if (!a || typeof a.code !== "string" || typeof a.name !== "string")
+      continue;
+    const code = a.code
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, "")
+      .slice(0, 24);
+    const name = a.name.trim().slice(0, 60);
+    if (!code || !name || seen.has(code)) continue;
+    seen.add(code);
+    out.push({ code, name });
+  }
+  return out.slice(0, 50);
 }
 
 // ---------------------------------------------------------------- after the detail
@@ -809,6 +874,10 @@ export interface DetailSettings {
   monthly: MonthlyPlanSettings;
   /** Refer-a-friend amounts. */
   referral: ReferralSettings;
+  /** People with their own booking link, and what they earn on a paid job. */
+  affiliates: DetailAffiliate[];
+  /** Percent of what the client paid, owed to the affiliate who sent them. */
+  affiliatePct: number;
 }
 
 export const DEFAULT_SETTINGS: DetailSettings = {
@@ -836,6 +905,8 @@ export const DEFAULT_SETTINGS: DetailSettings = {
   booking: DEFAULT_BOOKING,
   monthly: DEFAULT_MONTHLY,
   referral: DEFAULT_REFERRAL,
+  affiliates: DEFAULT_AFFILIATES,
+  affiliatePct: 4,
 };
 
 /** Saved settings over the defaults, so a missing field never breaks a quote. */
@@ -932,6 +1003,11 @@ export function mergeSettings(raw: unknown): DetailSettings {
     booking: mergeBooking(r.booking),
     monthly: mergeMonthly(r.monthly),
     referral: mergeReferral(r.referral),
+    affiliates: mergeAffiliates(r.affiliates),
+    affiliatePct: Math.min(
+      50,
+      num(r.affiliatePct, DEFAULT_SETTINGS.affiliatePct),
+    ),
   });
 }
 

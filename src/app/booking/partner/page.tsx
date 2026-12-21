@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+
+import { partnerFor } from "@/lib/partner-preview-image";
 import { ArrowLeft, Settings } from "lucide-react";
 
 import { PartnerHeader } from "@/components/partner-booking/partner-header";
@@ -11,11 +14,16 @@ import {
   demoPartner,
   referralCounts,
 } from "@/lib/data/partner-booking-data";
-import { HAIL } from "@/lib/data/storm-map-data";
+import { HAIL, WIND } from "@/lib/data/storm-map-data";
 import { easternToday } from "@/lib/partner-booking";
 import { CopyLink, LogoutButton, ScheduleView, SettingsForm } from "./partner-ui";
 import { StormMapLoader } from "./storm-map-loader";
 import { TeamEditor } from "./team-ui";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const partner = await partnerFor(undefined);
+  return { title: `${partner.companyName} · Your schedule`, description: `${partner.companyName}: bookings, team and storm map.` };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -84,15 +92,13 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
         {tab === "schedule" && (
           <div className="space-y-4">
             <section className="rounded-2xl bg-white p-4 shadow-sm">
-              <h2 className="font-bold text-neutral-900">Your booking link</h2>
-              <p className="mt-1 text-sm text-neutral-600">Send it to clients and put it on your website. They only see open times, so nobody gets double-booked.</p>
+              <h2 className="text-sm font-semibold text-neutral-500">Your booking link</h2>
               <CopyLink url={bookingLink} color={color} />
               {partner.settings.referrers.map((r) => (
-                <details key={r.code} className="mt-3 text-sm">
-                  <summary className="cursor-pointer font-semibold text-neutral-700">
+                <details key={r.code} className="mt-2 text-sm">
+                  <summary className="cursor-pointer text-neutral-500">
                     {r.name} referral link · {(refCounts as Record<string, number>)[r.code] ?? 0} booked
                   </summary>
-                  <p className="mt-1 text-neutral-600">Same page; bookings through it say &quot;Sent by {r.name}&quot;.</p>
                   <CopyLink url={`${bookingLink}?ref=${r.code}`} color={color} />
                 </details>
               ))}
@@ -101,7 +107,7 @@ export default async function SchedulePartnerPage({ searchParams }: Props) {
           </div>
         )}
 
-        {tab === "map" && <StormMapLoader data={HAIL} demo={demo} />}
+        {tab === "map" && <StormMapLoader data={HAIL} wind={WIND} demo={demo} />}
         {tab === "team" && <TeamEditor team={partner.team} bookings={bookings} today={today} color={color} demo={demo} />}
 
         {tab === "settings" && <SettingsForm companyName={partner.companyName} logoUrl={partner.logoUrl} settings={partner.settings} />}
