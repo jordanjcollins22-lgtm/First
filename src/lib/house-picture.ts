@@ -97,6 +97,24 @@ export function litUpPrompt(areas: LightArea[]): string {
   ].join(" ");
 }
 
+/**
+ * A yard redone, from the client's own photo (spring landscape pre-book).
+ * Jordan's rendering rules (Nov 22): only the beds and the lawn change;
+ * plants spaced for their grown size and right for Maryland zone 7; nothing
+ * spills onto pavement; the house, hardscape and everything else stay as is.
+ */
+export function yardDesignPrompt(note?: string | null): string {
+  return [
+    "Edit this photo of a home's yard into a professional landscape design of the same yard. Keep the camera angle, the house, the windows, the doors, the steps, the driveway, the sidewalks, every fence and everything that is not lawn or garden bed exactly as it is.",
+    "Change ONLY the garden beds and the lawn: crisp, freshly cut bed edges, dark brown hardwood mulch, a healthy even green lawn, and a layered planting of shrubs, perennials and one or two small ornamental trees that suit Maryland (zone 7).",
+    "Space every plant for its grown size. Nothing hangs over or sits on concrete, pavers, steps or the driveway. No plants in front of windows or doors.",
+    note ? `The homeowner asked for: ${note.slice(0, 300)}.` : "",
+    "Daytime, natural light, photorealistic, like a real photo taken from the same spot. No people, no text, no watermark.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** Gemini's generateContent body: the photo plus the instruction, asking for a picture back. */
 export function geminiRequest(photoBase64: string, mimeType: string, prompt: string): Record<string, unknown> {
   return {

@@ -44,8 +44,8 @@ import {
  * read for the load size -> proposal built with their photos -> text +
  * email with the link -> Jordan and Jace told.
  *
- * Until Jordan OKs the prices (JUNK_AUTOSEND=true), the proposal is built
- * but the message waits for a YES by text, the same YES / NO as lead quotes.
+ * The proposal and its text go out on their own (JUNK_AUTOSEND=false holds
+ * them for a YES by text instead, the same YES / NO as lead quotes).
  *
  * The lead is an ad_leads row (source 'junk', kind 'junk'), so it shows in
  * Sales > Leads and the every-minute sweep announces acceptance and payment.
@@ -62,7 +62,9 @@ const DRAFT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export function autosendOn(): boolean {
-  return process.env.JUNK_AUTOSEND === "true";
+  // Jordan, Dec 20: prices that pass the price rules go out with no
+  // approval. JUNK_AUTOSEND=false holds them for a YES again.
+  return process.env.JUNK_AUTOSEND !== "false";
 }
 
 export const isDraftId = (id: string) => DRAFT_ID.test(id);

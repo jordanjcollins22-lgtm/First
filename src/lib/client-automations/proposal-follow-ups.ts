@@ -102,7 +102,7 @@ export function followUpMessage(input: {
     { subject: "Any questions about your proposal?", line: `${hi}we sent your proposal${place} and have not heard back yet. Any questions, just reply.` },
     { subject: "Your proposal", line: `${hi}checking you got your proposal${place}. Happy to walk through it on the phone if that's easier.` },
     { subject: "Would a smaller first step help?", line: `${hi}if the whole proposal${place} is more than you want to take on right now, we can start with the part that matters most and do the rest later. Reply and tell us what to change.` },
-    { subject: "Holding your spot on the schedule", line: `${hi}our schedule is filling up. If you'd like the work${place} done this season, accepting soon keeps your place in line.` },
+    { subject: "Spring is booking up", line: `${hi}our calendar is filling up. If you'd like the work${place} done this season, accepting soon gets you an earlier start date.` },
     { subject: "Should we close your proposal?", line: `${hi}we haven't heard back about your proposal${place}, so we'll stop reminding you. If you'd still like it, the link works until it expires, or reply any time.` },
   ];
   const pick = lines[Math.min(input.index, lines.length - 1)];

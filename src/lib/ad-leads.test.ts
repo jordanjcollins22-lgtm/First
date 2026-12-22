@@ -13,6 +13,9 @@ import {
   proposalMessage,
   litUpMessage,
   askPhotoMessage,
+  askYardPhotoMessage,
+  yardDesignMessage,
+  yardPhotosThanksMessage,
   readReply,
   readWants,
   rooflineFeet,
@@ -202,5 +205,34 @@ describe("reply changes to the proposal (Dec 7)", () => {
   it("keeps the storage rule at $75 a year", () => {
     expect(replySystemPrompt()).toMatch(/storage is \$75 a year/);
     expect(replySystemPrompt()).not.toMatch(/first week of December/);
+  });
+});
+
+describe("landscape pre-book leads (auto closing, Dec 22)", () => {
+  it("reads the yard design form as landscape, even with landscape lighting ticked", () => {
+    const w = readWants({
+      answers: { what_would_you_like_done: "Beds and plantings, landscape lighting", budget: "$10-20k" },
+      formName: "2027 Yard Design Visit",
+      adName: null,
+      campaignName: "Spring 2027 landscape pre-book",
+    });
+    expect(w.kind).toBe("landscape");
+  });
+
+  it("still reads a Christmas lights form as lights", () => {
+    const w = readWants({ answers: { where: "roofline" }, formName: "Christmas lights", adName: null, campaignName: null });
+    expect(w.kind).toBe("lights");
+  });
+
+  it("asks a landscape lead for yard photos, never says they're on the schedule", () => {
+    const wants = readWants({ answers: {}, formName: "Yard design", adName: null, campaignName: null });
+    const ask = askYardPhotoMessage({ firstName: "Lisa", isNew: true, now: new Date("2026-12-28T15:00:00Z"), wants });
+    expect(ask.text).toMatch(/photos/);
+    expect(ask.text).toMatch(/Good, Better and Best/);
+    const addr = askAddressMessage({ firstName: null, isNew: true, now: new Date("2026-12-28T15:00:00Z"), wants });
+    expect(addr.text).toMatch(/street address/);
+    expect(addr.emailSubject).toBe("Your free yard design");
+    for (const m of [ask, addr, yardDesignMessage({ firstName: "Lisa" }), yardPhotosThanksMessage({ firstName: null })])
+      expect(m.text).not.toMatch(/on (the|our) schedule/i);
   });
 });

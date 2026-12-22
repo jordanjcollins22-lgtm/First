@@ -146,8 +146,14 @@ export async function GET(request: NextRequest) {
     const byReference = new Map(subjects.map((s) => [`${s.subject.kind}:${s.subject.referenceId}`, s]));
     for (const p of proposals) byReference.set(`proposal_follow_up:${p.id}`, p.facts);
 
-    for (const reminder of due) {
-      const contact = contacts.get(reminder.customerId);
+    for (const due0 of due) {
+      const contact = contacts.get(due0.customerId);
+      // A follow-up email to somebody with no email on file goes as a text
+      // instead (most ad and Facebook leads only gave a phone number).
+      const reminder =
+        due0.kind === "proposal_follow_up" && due0.channel === "email" && contact && !contact.email?.trim() && contact.phone
+          ? { ...due0, channel: "sms" as const }
+          : due0;
       const facts = byReference.get(`${reminder.kind}:${reminder.referenceId}`);
       if (!contact || !facts) continue;
 
