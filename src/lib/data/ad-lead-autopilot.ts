@@ -121,6 +121,20 @@ function deal(now = new Date()): Deal {
 const money = (cents: number) =>
   `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
+/** Jordan only (Dec 21: the capture alarm and missed-lead list don't go to Jace). */
+const OWNER_GHL_CONTACT = "Pjtkpdry05FTM7EUr2Qb";
+
+async function alertOwner(body: string): Promise<void> {
+  await sendSmsMessage(
+    process.env.OWNER_ALERT_GHL_CONTACT_ID || OWNER_GHL_CONTACT,
+    body,
+  ).catch((error) =>
+    log.warn("ad-lead.owner-alert-failed", {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
+}
+
 /** Text Jordan and Jace. Never throws. */
 export async function alertTeam(body: string): Promise<number> {
   let sent = 0;
@@ -1769,7 +1783,7 @@ const ALARM_EVERY_MS = 6 * 3600_000;
 
 /**
  * Lead capture is broken (Meta refused us, or no page is connected): Jordan
- * and Jace are texted, at most every 6 hours, with the one-minute fix.
+ * (not Jace) is texted, at most every 6 hours, with the one-minute fix.
  * Facebook leads went unanswered Dec 8-21 because nobody was told.
  */
 async function alarmCaptureDown(db: Db, why: string): Promise<void> {
@@ -1787,7 +1801,7 @@ async function alarmCaptureDown(db: Db, why: string): Promise<void> {
     checked_through: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   });
-  await alertTeam(
+  await alertOwner(
     `FACEBOOK LEADS ARE NOT COMING IN. The app can't read your lead forms: ${why.slice(0, 160)}\n\nFix (1 minute, Jordan): open ${appBase()}/api/meta/connect, sign in, and tick every page and permission. Until then new form leads get no text.`,
   );
 }
@@ -1847,8 +1861,8 @@ async function holdLateLeads(
       : "?";
     return `${day}: ${l.name ?? "no name"} ${l.phone ?? l.email ?? ""} (${l.formName ?? "form"})`;
   });
-  await alertTeam(
-    `MISSED FACEBOOK LEADS (${fresh.length}) found late, so no automatic text went out. Please call or text them yourselves:\n\n${lines.join("\n")}${fresh.length > 15 ? `\n...and ${fresh.length - 15} more in Sales > Leads` : ""}`,
+  await alertOwner(
+    `MISSED FACEBOOK LEADS (${fresh.length}) found late, so no automatic text went out. Please call or text them:\n\n${lines.join("\n")}${fresh.length > 15 ? `\n...and ${fresh.length - 15} more in Sales > Leads` : ""}`,
   );
   return fresh.length;
 }
