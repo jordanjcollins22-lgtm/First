@@ -121,7 +121,7 @@ export const LIGHT_AREAS: LightArea[] = ["roofline", "sides", "back", "door", "b
 export type CleanupWork = "leaves" | "branches" | "debris" | "storm" | "other";
 
 export interface Wants {
-  kind: "lights" | "cleanup" | "other";
+  kind: "lights" | "cleanup" | "landscape" | "other";
   lights: LightArea[];
   cleanup: CleanupWork[];
   /** They ticked "other" or wrote something we don't price by ourselves. */
@@ -171,6 +171,8 @@ export function readWants(input: Pick<AdLeadInput, "answers" | "formName" | "adN
   const all = `${context} | ${work}`;
   const isLights = /light|christmas|holiday|c9/i.test(all);
   const isCleanup = /lea(f|ves)|storm|cleanup|clean up|clean-up|branch|limb|debris/i.test(all);
+  // The spring landscape pre-book (Dec 21): a free design of their yard.
+  const isLandscape = /landscap|yard design|free design|design visit|planting|flower bed|\bbeds?\b|walkway|edging|full yard|yard redo|sod\b|hardscape|patio/i.test(all);
 
   const answersOnly = Object.entries(input.answers)
     .filter(([k]) => !CONTACT_KEYS.test(k))
@@ -178,11 +180,18 @@ export function readWants(input: Pick<AdLeadInput, "answers" | "formName" | "adN
     .join(" | ");
   const other = /\bother\b/i.test(answersOnly);
 
+  // A landscape form wins even when they ticked landscape lighting as an add-on.
+  if (isLandscape && /landscap|yard|design/i.test(context) && !/christmas|holiday/i.test(context)) {
+    return { kind: "landscape", lights: [], cleanup: [], other, phrase: "a new look for your yard" };
+  }
   if (isLights && (!isCleanup || /light/i.test(context))) {
     const lights = LIGHT_WORDS.filter(([, re]) => re.test(answersOnly)).map(([a]) => a);
     // A lights form with nothing ticked we know: the roofline is what nearly everyone means.
     const picked: LightArea[] = lights.length ? lights : ["roofline"];
     return { kind: "lights", lights: picked, cleanup: [], other, phrase: `Christmas lights on ${list(picked.map((a) => LIGHT_PHRASE[a]))}` };
+  }
+  if (isLandscape && !/lea(f|ves)|storm|cleanup|clean up/i.test(context)) {
+    return { kind: "landscape", lights: [], cleanup: [], other, phrase: "a new look for your yard" };
   }
   if (isCleanup) {
     const cleanup = CLEANUP_WORDS.filter(([, re]) => re.test(answersOnly)).map(([a]) => a);
@@ -493,12 +502,12 @@ export function proposalMessage(input: MessageInput & { wants: Wants; link: stri
     );
     if (price.addon) paragraphs.push("If you'd like the roofline done too, you can tick it on the same page before you accept.");
     paragraphs.push(
-      `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. We order your lights as soon as you book and put you on the next open install day. ${held} Just accept on that page to get on the schedule.`
+      `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. We order your lights as soon as you book and give you the next open install day. ${held} Just accept on that page to book it.`
     );
     return asEmail(paragraphs.join("\n\n"), "Your Christmas lights proposal");
   }
   const otherLine = wants.other ? ` You also marked "other" on the form, so let me know what else you want cleared and I'll add it.` : "";
-  paragraphs.push(`It covers ${wants.phrase} together for one price. All you have to do is accept, and once payment comes in you're on our schedule. ${held}${otherLine}`);
+  paragraphs.push(`It covers ${wants.phrase} together for one price. All you have to do is accept, and once payment comes in we book your day. ${held}${otherLine}`);
   return asEmail(paragraphs.join("\n\n"), "Your cleanup proposal");
 }
 
@@ -516,7 +525,7 @@ export function litUpMessage(input: MessageInput & { wants: Wants; link: string;
     input.fromTheirPhoto ? `Hi ${input.firstName ?? "there"}!` : hello(input),
     opener,
     input.link,
-    `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. ${held} Just accept on that page to get on the schedule.`,
+    `We supply the lights, hang them, put them on a timer and take them down in January, and the lights are yours to keep. ${held} Just accept on that page to book your install day.`,
   ];
   return asEmail(paragraphs.join("\n\n"), "Your house with the lights on");
 }
@@ -530,8 +539,43 @@ export function askPhotoMessage(input: MessageInput & { wants: Wants; street: st
   return asEmail(text, "A photo of your house for your Christmas lights");
 }
 
+/**
+ * Landscape (spring pre-book, free design): their yard photos come first.
+ * The design picture and Good / Better / Best prices follow from them.
+ */
+export function askYardPhotoMessage(input: MessageInput & { wants: Wants }): Outgoing {
+  const text = [
+    hello(input),
+    "Thanks for asking about a free design for your yard! Text me 2 or 3 photos of the area you want redone (front, back, side, whatever you have in mind). We'll send you back a picture of your yard redone, with Good, Better and Best options and prices.",
+    "Anything you already know you want, like new beds, plants, a walkway or lighting, just tell me in the same text.",
+  ].join("\n\n");
+  return asEmail(text, "Your free yard design");
+}
+
+/** Their photo came back as a first design: the picture now, the prices right behind it. */
+export function yardDesignMessage(input: { firstName: string | null }): Outgoing {
+  const text = [
+    `Hi ${input.firstName ?? "there"}! Thanks for the photos. Here's a first look at your yard redone.`,
+    "We're putting your Good, Better and Best prices together now and will send them over today. If you want anything changed in the picture (more color, a walkway, lighting, less lawn), just reply and tell me.",
+  ].join("\n\n");
+  return asEmail(text, "A first look at your new yard");
+}
+
+/** Photos in but no picture made: still answered at once, a person makes it. */
+export function yardPhotosThanksMessage(input: { firstName: string | null }): Outgoing {
+  const text = `Hi ${input.firstName ?? "there"}! Got your photos, thank you. We're drawing up your yard design with Good, Better and Best prices and will send it over today.`;
+  return asEmail(text, "Your yard design is on the way");
+}
+
 /** No street address on the form: no price before the address (Jordan, Nov 29). */
 export function askAddressMessage(input: MessageInput & { wants: Wants }): Outgoing {
+  if (input.wants.kind === "landscape") {
+    const text = [
+      hello(input),
+      "Thanks for asking about a free design for your yard! What's the street address of the home? Then just text me 2 or 3 photos of the area you want redone and we'll send back a picture of it redone, with Good, Better and Best prices.",
+    ].join("\n\n");
+    return asEmail(text, "Your free yard design");
+  }
   const text = [
     hello(input),
     `Thanks for asking about ${input.wants.phrase}. I can put your price together from the county's satellite map today. What's the street address of the home?`,
@@ -575,7 +619,7 @@ export const SAVED_ANSWERS = [
   "Timer: included, so they come on by themselves every evening.",
   "Install timing: we order the lights as soon as they book and get them up as soon as we can; Jace confirms the exact day.",
   "Payment: on their proposal page they can pay straight from their bank for free (link: the proposal link + /pay), or drop off a check at 835 Flanagan Way, Aberdeen.",
-  "Booking: they accept on the proposal page; once payment comes in they're on the schedule.",
+  "Booking: they accept on the proposal page; once payment comes in we book their day. Never tell them they're \"on the schedule\".",
   "Prices come from Harford County's satellite property data, so they're as accurate as we can get without seeing it in person. If anything's different on site we tell them before we start.",
   "Area: Harford County and nearby (eastern Baltimore County like Perry Hall, Parkville, Towson, Essex and Dundalk, northeast Baltimore City, and Cecil County). Yes, we come to them; a small travel charge can apply outside Harford.",
   "Cleanups: two-person crew, everything hauled away, one price for the whole job.",

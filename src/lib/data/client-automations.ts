@@ -31,10 +31,25 @@ export async function loadSequenceSettings(
     .eq("organization_id", organizationId);
   // Before the migration is applied the table is missing: every sequence
   // reads as off, which is the safe answer.
-  return Object.assign(mergeSettings((data ?? []) as StoredSetting[]), {
-    ready: !error,
-  });
+  const settings = mergeSettings((data ?? []) as StoredSetting[]);
+  // Auto closing (Jordan, Dec 20-22: follow-ups go out with no approval):
+  // proposal follow-ups are on unless the office has stored a choice, and
+  // only for proposals sent from the day this went live, never the backlog.
+  const stored = ((data ?? []) as StoredSetting[]).some(
+    (r) => r.sequence === "proposal_follow_ups",
+  );
+  if (!error && !stored && process.env.PROPOSAL_FOLLOW_UPS_DEFAULT !== "off") {
+    settings.proposal_follow_ups = {
+      ...settings.proposal_follow_ups,
+      enabled: true,
+      startedAt: FOLLOW_UPS_LIVE_FROM,
+    };
+  }
+  return Object.assign(settings, { ready: !error });
 }
+
+/** When proposal follow-ups went on by default (auto closing, PR for Dec 22). */
+export const FOLLOW_UPS_LIVE_FROM = new Date("2026-12-22T00:00:00Z");
 
 export interface AutomationExceptionInput {
   organizationId: string;

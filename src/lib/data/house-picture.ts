@@ -7,6 +7,7 @@ import {
   geminiImage,
   geminiRequest,
   litUpPrompt,
+  yardDesignPrompt,
   streetViewImageUrl,
   streetViewMetadataUrl,
   usableStreetView,
@@ -88,6 +89,19 @@ export async function litUpPicture(
   photo: Buffer,
   areas: LightArea[],
 ): Promise<Buffer | null> {
+  return editPicture(photo, litUpPrompt(areas));
+}
+
+/** Their yard redone, as a JPEG, or null (no key, or the model gave no picture). */
+export async function yardDesignPicture(
+  photo: Buffer,
+  note?: string | null,
+): Promise<Buffer | null> {
+  return editPicture(photo, yardDesignPrompt(note));
+}
+
+/** One photo edited by Gemini with this instruction. */
+async function editPicture(photo: Buffer, prompt: string): Promise<Buffer | null> {
   const key = geminiKey();
   if (!key) return null;
   const sharp = (await import("sharp")).default;
@@ -106,7 +120,7 @@ export async function litUpPicture(
         geminiRequest(
           input.toString("base64"),
           "image/jpeg",
-          litUpPrompt(areas),
+          prompt,
         ),
       ),
     },

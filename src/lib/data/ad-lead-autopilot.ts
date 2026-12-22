@@ -36,6 +36,7 @@ import {
   geminiKey,
   litUpPicture,
   putPictureOnProposal,
+  yardDesignPicture,
   streetViewKey,
   streetViewPhoto,
 } from "@/lib/data/house-picture";
@@ -43,6 +44,9 @@ import { houseCenter, photoUrls } from "@/lib/house-picture";
 import {
   askAddressMessage,
   askPhotoMessage,
+  askYardPhotoMessage,
+  yardDesignMessage,
+  yardPhotosThanksMessage,
   currentDeal,
   dotPoints,
   fallbackReply,
@@ -699,6 +703,34 @@ export async function handleAdLead(
       in_harford: inHarford,
     });
 
+    // Landscape pre-book (Dec 21): the free design starts from their yard
+    // photos. They're asked at once; the picture goes back on its own when
+    // the photos come in, and the team prices Good / Better / Best.
+    if (wants.kind === "landscape") {
+      const ask = askYardPhotoMessage({ ...base, wants });
+      const asked = await deliver(contactId, ask, Boolean(lead.email));
+      await note(
+        db,
+        id,
+        {
+          status: "needs_photo",
+          sms_sent: asked.sms,
+          email_sent: asked.email,
+          first_message: ask.text,
+        },
+        `Landscape: asked for yard photos by ${channels(asked)}`,
+      );
+      const miles = Math.round(milesFromBelAir(place.lat, place.lng));
+      await alertTeam(
+        [
+          `NEW LANDSCAPE LEAD${lead.isTest ? " (TEST)" : ""}: ${who}, ${address}${inHarford ? "" : ` (outside Harford, about ${miles} miles from Bel Air)`}.`,
+          `They said: ${workAnswers(lead.answers).join("; ").slice(0, 300) || "nothing ticked"}.`,
+          `I asked for 2 or 3 yard photos by ${channels(asked)}. When they come in, the design picture goes back to them on its own and you get it here to price Good / Better / Best.`,
+        ].join("\n\n"),
+      );
+      return { ok: true, id, status: "needs_photo" };
+    }
+
     // Outside Harford we still do the work (Jordan, Dec 8): nobody gets an
     // automatic no. There's no county map outside Harford to size the house
     // from, so Jace prices these by hand (plus any travel charge), and past
@@ -1256,6 +1288,15 @@ export async function handleAdLeadReply(
     }
   }
 
+  // Landscape: their yard photos came in. Design picture back at once.
+  if (lead.status === "needs_photo" && lead.kind === "landscape") {
+    const photos = await theirRecentPhotos(contactId);
+    if (photos.length) {
+      await sendYardDesign(db, lead, contactId, photos, body);
+      return true;
+    }
+  }
+
   // We asked for a photo of the house: light it up and send the proposal (Jordan, Dec 7).
   if (lead.status === "needs_photo" && lead.proposal_token && lead.job_id) {
     const photos = await theirRecentPhotos(contactId);
@@ -1529,6 +1570,78 @@ async function sendForTheirPhoto(
   );
 }
 
+/**
+ * Landscape lead's yard photos are in: Gemini redraws the yard (Jordan's
+ * rendering rules), the picture goes straight back to them, and the team
+ * gets the photos + picture to price Good / Better / Best. No picture
+ * (no key, or the model failed): they still hear back at once.
+ */
+async function sendYardDesign(
+  db: Db,
+  lead: OpenLead,
+  contactId: string,
+  photos: string[],
+  body: string,
+): Promise<void> {
+  const who = lead.name ?? "A landscape lead";
+  const wanted = [
+    ...workAnswers(lead.answers),
+    body && !/^\s*$/.test(body) ? body : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+  let pictureUrl: string | null = null;
+  let why = "";
+  const photo = await downloadPhoto(photos[0]);
+  if (!photo) why = "couldn't download their photo";
+  else if (!geminiKey()) why = "no Gemini key in the app";
+  else {
+    const picture = await yardDesignPicture(photo, wanted).catch((error) => {
+      why =
+        error instanceof Error ? error.message.slice(0, 120) : String(error);
+      return null;
+    });
+    if (picture) {
+      const path = `ad-leads/${lead.id}/yard-design-${Date.now()}.jpg`;
+      const { error } = await db.storage
+        .from("canvas-images")
+        .upload(path, picture, { contentType: "image/jpeg", upsert: true });
+      if (error) why = `picture not saved: ${error.message}`;
+      else
+        pictureUrl = db.storage.from("canvas-images").getPublicUrl(path)
+          .data.publicUrl;
+    } else if (!why) why = "the picture model gave nothing back";
+  }
+  const msg = pictureUrl
+    ? yardDesignMessage({ firstName: lead.first_name })
+    : yardPhotosThanksMessage({ firstName: lead.first_name });
+  const sent = await deliver(
+    contactId,
+    msg,
+    Boolean(lead.email),
+    pictureUrl ?? undefined,
+  );
+  await note(
+    db,
+    lead.id,
+    { status: "needs_human", sms_sent: sent.sms, email_sent: sent.email },
+    pictureUrl
+      ? `Yard design picture sent by ${channels(sent)}`
+      : `Yard photos in, no picture (${why}); thanked them by ${channels(sent)}`,
+  );
+  await alertTeam(
+    [
+      `YARD PHOTOS IN from ${who}${lead.address ? `, ${lead.address}` : ""}.`,
+      pictureUrl
+        ? `I sent them this design picture by ${channels(sent)}: ${pictureUrl}`
+        : `No design picture made (${why}). I told them it's coming today, so please make one.`,
+      `Their photos: ${photos.slice(0, 4).join(" ")}`,
+      `They want: ${wanted.slice(0, 300) || "not said"}.`,
+      "Next: send their Good / Better / Best proposal today (add-ons: solar path lights, landscape lighting, walkway). Pay in full by Jan 31 saves 20%.",
+    ].join("\n\n"),
+  );
+}
+
 /* ------------------------------------------------- acceptance, payment */
 
 /** Tells Jordan and Jace once when an ad lead accepts, and once when they pay. */
@@ -1641,6 +1754,106 @@ export async function handleMetaLeadId(
 const FIRST_LOOK_MS = 2 * 3600_000;
 
 /**
+ * A lead older than this when the sweep first sees it (the connection was
+ * down) isn't texted a quote days late: the team gets it to call by hand.
+ * AD_LEAD_MAX_AUTO_HOURS overrides.
+ */
+function maxAutoAgeMs(): number {
+  const hours = Number(process.env.AD_LEAD_MAX_AUTO_HOURS);
+  return (Number.isFinite(hours) && hours > 0 ? hours : 24) * 3600_000;
+}
+
+/** The sweep's own health row in ad_lead_sweep: when the alarm last went. */
+const HEALTH_ROW = "_alarm";
+const ALARM_EVERY_MS = 6 * 3600_000;
+
+/**
+ * Lead capture is broken (Meta refused us, or no page is connected): Jordan
+ * and Jace are texted, at most every 6 hours, with the one-minute fix.
+ * Facebook leads went unanswered Dec 8-21 because nobody was told.
+ */
+async function alarmCaptureDown(db: Db, why: string): Promise<void> {
+  const { data } = await db
+    .from("ad_lead_sweep")
+    .select("checked_through")
+    .eq("organization_id", JS_ORG_ID)
+    .eq("form_id", HEALTH_ROW)
+    .maybeSingle();
+  const last = (data as { checked_through: string } | null)?.checked_through;
+  if (last && Date.now() - new Date(last).getTime() < ALARM_EVERY_MS) return;
+  await db.from("ad_lead_sweep").upsert({
+    organization_id: JS_ORG_ID,
+    form_id: HEALTH_ROW,
+    checked_through: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+  await alertTeam(
+    `FACEBOOK LEADS ARE NOT COMING IN. The app can't read your lead forms: ${why.slice(0, 160)}\n\nFix (1 minute, Jordan): open ${appBase()}/api/meta/connect, sign in, and tick every page and permission. Until then new form leads get no text.`,
+  );
+}
+
+/** Capture works again: the alarm clears so the next outage alarms at once. */
+async function clearCaptureAlarm(db: Db): Promise<void> {
+  await db
+    .from("ad_lead_sweep")
+    .delete()
+    .eq("organization_id", JS_ORG_ID)
+    .eq("form_id", HEALTH_ROW);
+}
+
+/** Leads found late: listed for the team to call, not auto-texted. */
+async function holdLateLeads(
+  db: Db,
+  late: AdLeadInput[],
+): Promise<number> {
+  const fresh: AdLeadInput[] = [];
+  for (const lead of late) {
+    const { data } = await db
+      .from("ad_leads")
+      .upsert(
+        {
+          organization_id: JS_ORG_ID,
+          source: lead.source,
+          external_id: lead.externalId,
+          form_id: lead.formId ?? null,
+          form_name: lead.formName ?? null,
+          ad_name: lead.adName ?? null,
+          campaign_name: lead.campaignName ?? null,
+          submitted_at: lead.submittedAt ?? null,
+          answers: lead.answers,
+          name: lead.name,
+          first_name: lead.firstName,
+          phone: lead.phone,
+          email: lead.email,
+          address: lead.address,
+          kind: readWants(lead).kind,
+          status: "needs_human",
+          error: "Came in while Facebook lead capture was down; call by hand",
+          is_test: Boolean(lead.isTest),
+        },
+        { onConflict: "organization_id,external_id", ignoreDuplicates: true },
+      )
+      .select("id");
+    if (data?.length) fresh.push(lead);
+  }
+  if (!fresh.length) return 0;
+  const lines = fresh.slice(0, 15).map((l) => {
+    const day = l.submittedAt
+      ? new Date(l.submittedAt).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          timeZone: "America/New_York",
+        })
+      : "?";
+    return `${day}: ${l.name ?? "no name"} ${l.phone ?? l.email ?? ""} (${l.formName ?? "form"})`;
+  });
+  await alertTeam(
+    `MISSED FACEBOOK LEADS (${fresh.length}) found late, so no automatic text went out. Please call or text them yourselves:\n\n${lines.join("\n")}${fresh.length > 15 ? `\n...and ${fresh.length - 15} more in Sales > Leads` : ""}`,
+  );
+  return fresh.length;
+}
+
+/**
  * The every-minute safety net under Meta's webhook: each connected page's
  * forms, any answer newer than the last check. Doubles are dropped on the
  * claim in handleAdLead.
@@ -1653,15 +1866,23 @@ export async function sweepMetaLeads(): Promise<{
   const pages = await leadPages(JS_ORG_ID);
   let checked = 0;
   let found = 0;
+  let failure: string | null = pages.length
+    ? null
+    : "no Facebook page is connected to the app";
+  let worked = false;
+  const late: AdLeadInput[] = [];
   for (const page of pages) {
-    const forms = await listLeadForms(page.pageId, page.token).catch(
-      (error) => {
-        log.warn("ad-lead.forms-failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
+    const forms = await listLeadForms(page.pageId, page.token)
+      .then((list) => {
+        worked = true;
+        return list;
+      })
+      .catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn("ad-lead.forms-failed", { error: message });
+        failure ??= message.replace(/\s+/g, " ");
         return [];
-      },
-    );
+      });
     for (const form of forms.filter(
       (f) => !f.status || /active/i.test(f.status),
     )) {
@@ -1680,17 +1901,23 @@ export async function sweepMetaLeads(): Promise<{
       const startedAt = new Date();
       const leads = await listFormLeads(form.id, page.token, since).catch(
         (error) => {
-          log.warn("ad-lead.leads-failed", {
-            form: form.id,
-            error: error instanceof Error ? error.message : String(error),
-          });
+          const message =
+            error instanceof Error ? error.message : String(error);
+          log.warn("ad-lead.leads-failed", { form: form.id, error: message });
+          failure ??= message.replace(/\s+/g, " ");
           return null;
         },
       );
       checked += 1;
       if (!leads) continue;
       for (const raw of leads) {
-        const r = await handleAdLead(leadFromMeta(raw, form.name ?? null));
+        const lead = leadFromMeta(raw, form.name ?? null);
+        const at = lead.submittedAt ? new Date(lead.submittedAt).getTime() : NaN;
+        if (Number.isFinite(at) && Date.now() - at > maxAutoAgeMs()) {
+          late.push(lead);
+          continue;
+        }
+        const r = await handleAdLead(lead);
         if (!r.skipped) found += 1;
       }
       await db
@@ -1703,6 +1930,9 @@ export async function sweepMetaLeads(): Promise<{
         });
     }
   }
+  if (late.length) found += await holdLateLeads(db, late);
+  if (failure && !worked) await alarmCaptureDown(db, failure);
+  else if (worked) await clearCaptureAlarm(db);
   return { checked, found };
 }
 

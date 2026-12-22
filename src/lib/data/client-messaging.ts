@@ -3,6 +3,12 @@ import { threadSentEmail } from "@/lib/data/thread-email";
 import { log, maskEmail, maskPhone } from "@/lib/log";
 import { isResendConfigured, isSmsConfigured } from "@/lib/env";
 import { sendSms, toE164 } from "@/lib/sms";
+import {
+  contactIdByPhone,
+  isGhlConfigured,
+  sendSmsMessage,
+  upsertLeadContact,
+} from "@/lib/ghl/client";
 import { sendEmail } from "@/lib/email/send";
 import {
   consentVerdict,
@@ -166,6 +172,40 @@ export function quietWindowFor(org: {
  * row is marked failed rather than deleted: a thing that was attempted and
  * did not work is worth more in a log than a gap.
  */
+/**
+ * Texts that go through the HighLevel business line while the app has no
+ * Twilio number. Proposal follow-ups only: the closing texts (Dec 22). Other
+ * reminder texts stay off until their GHL duplicates are cleaned up.
+ */
+const GHL_TEXT_KINDS = new Set(["proposal_follow_up"]);
+
+function textsThroughGhl(kind: string): boolean {
+  return !isSmsConfigured && isGhlConfigured && GHL_TEXT_KINDS.has(kind);
+}
+
+async function textThroughGhl(
+  number: string,
+  body: string,
+  name: string | null,
+): Promise<string | null> {
+  let contactId = await contactIdByPhone(number).catch(() => null);
+  if (!contactId) {
+    const [first, ...rest] = (name ?? "").trim().split(/\s+/);
+    contactId = await upsertLeadContact({
+      firstName: first || null,
+      lastName: rest.join(" ") || null,
+      email: null,
+      phone: number,
+      address1: null,
+      city: null,
+      postalCode: null,
+      source: "App proposal",
+      tags: ["app-proposal"],
+    });
+  }
+  return sendSmsMessage(contactId, body);
+}
+
 export async function sendClientMessage(
   message: ClientMessage,
   contact: ClientContact,
@@ -182,7 +222,9 @@ export async function sendClientMessage(
       message.channel === "sms" ? contact.smsConsent : contact.emailConsent,
     doNotContact: contact.doNotContact,
     providerReady:
-      message.channel === "sms" ? isSmsConfigured : isResendConfigured,
+      message.channel === "sms"
+        ? isSmsConfigured || textsThroughGhl(message.kind)
+        : isResendConfigured,
     address,
   });
 
@@ -330,6 +372,18 @@ export async function sendClientMessage(
     if (message.channel === "sms") {
       const number = toE164(contact.phone ?? "");
       if (!number) throw new Error("Unreadable phone number.");
+      if (textsThroughGhl(message.kind)) {
+        const id = await textThroughGhl(number, message.body, contact.name);
+        await record("sent", { providerId: id, detail: "Sent by HighLevel text" });
+        log.info("client_message.sent", {
+          kind: message.kind,
+          channel: "sms",
+          customerId: message.customerId,
+          to: maskPhone(number),
+          via: "ghl",
+        });
+        return { sent: true, providerId: id };
+      }
       await sendSms(number, message.body, { name: contact.name });
       log.info("client_message.sent", {
         kind: message.kind,
