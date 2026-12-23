@@ -70,6 +70,7 @@ const A = {
   tickets: { label: "Tickets", glyph: "check", color: "coral", what: "One ticket per customer who texts or writes in. Close it when they're taken care of.", go: { page: "/tickets" } },
   agentMap: { label: "Agent map", glyph: "map", color: "teal", what: "The 8 departments and what each agent did today.", go: soon },
   payments: { label: "Payments", glyph: "payout", color: "forest", what: "Payments in, payout requests to approve and mark sent.", go: { page: "/admin/payments" } },
+  funnels: { label: "Funnels", glyph: "eye", color: "sky", what: "Where people leave the salting and junk pages our ads send them to.", go: { page: "/admin/funnels" } },
   hiring: { label: "Hiring", glyph: "people", color: "plum", what: "New applicants, interviews and check-ins due.", go: { page: "/admin/hiring" } },
   todo: { label: "To do", glyph: "check", color: "coral", what: "Everything that needs a person: replies owed, estimates to do, jobs to do, and people we quoted or served and never followed up with.", go: { page: "/todo" } },
   salesApp: { label: "Sales", glyph: "pin", color: "teal", what: "Leads (most action first, and whether each is on the calendar), evaluations to price, book and go, and proposals to send and follow up, with closed projects at the bottom.", go: { page: "/sales" } },
@@ -121,7 +122,7 @@ const A = {
 type Key = keyof typeof A;
 // First version (Jordan, Nov 26): only what each role has to have. Dock = all the time.
 const LAYOUT: Record<MeScreen, { title: string; dock: Key[]; apps: Key[] }> = {
-  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["tickets", "todo", "scheduleApp", "salesApp", "payments", "viewAs"] },
+  owner: { title: "Owner", dock: ["yes", "ownerMoney", "hiring", "hlMsgs"], apps: ["tickets", "todo", "scheduleApp", "salesApp", "payments", "funnels", "viewAs"] },
   "account-manager": { title: "Account manager", dock: ["doNow", "clients", "scheduleApp", "hlMsgs"], apps: ["tickets", "todo", "sendLink", "wallet", "salesApp", "amHiring", "business"] },
   technician: { title: "Technician", dock: ["scheduleApp", "receipt", "ask", "wallet"], apps: ["plants", "weeds"] },
   partner: { title: "Location partner", dock: ["needsYou", "locMoney", "partnerSchedule", "msgs"], apps: ["partnerCrew", "partnerHiring"] },

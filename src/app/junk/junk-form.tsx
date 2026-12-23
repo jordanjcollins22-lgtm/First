@@ -12,6 +12,7 @@ import {
   sendJunkRequest,
   startJunkPhoto,
 } from "@/lib/actions/junk-actions";
+import { trackLandingStep } from "@/lib/landing-step-client";
 
 const BUCKET = "canvas-images";
 const MAX_PHOTOS = 10;
@@ -60,6 +61,31 @@ export function JunkForm() {
     () => () => photos.forEach((p) => URL.revokeObjectURL(p.preview)),
     [],
   ); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Where people leave the page (Jordan 2026-12-23): each part reached,
+  // once per visit. ?test=1 runs are left out.
+  const track = (step: string, detail?: string | null) => {
+    if (!test) trackLandingStep("junk", step, detail);
+  };
+  useEffect(() => track("opened"), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (what.trim().length >= 3) track("what");
+  }, [what]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (photos.length > 0) track("photo");
+  }, [photos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (picked) track("address");
+  }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (name.trim() && phone.replace(/\D/g, "").length >= 10) track("contact");
+  }, [name, phone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (error) track("error", error);
+  }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (done) track("sent", done.status);
+  }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploading = photos.some((p) => !p.path && !p.error);
   const ready = photos.filter((p) => p.path);

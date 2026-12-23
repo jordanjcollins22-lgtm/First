@@ -4,6 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { isSupabaseAdminConfigured } from "@/lib/env";
 import { saltOrderSummary, settleSaltOrder } from "@/lib/actions/public-salt-actions";
 import { SALT_KEPT_LINE } from "@/lib/salt";
+import { TrackStep } from "@/components/landing/track-step";
 
 /**
  * Where they land after paying.
@@ -37,6 +38,7 @@ export default async function SaltDonePage({
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-12">
+      {order.paid && <TrackStep page="salt" step="paid" />}
       <div className="flex flex-col items-center gap-2 text-center">
         <CheckCircle2 className="h-10 w-10 text-primary" />
         <h1 className="text-2xl font-bold">
