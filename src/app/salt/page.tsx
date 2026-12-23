@@ -11,13 +11,20 @@ import { SaltForm } from "@/components/salt/salt-form";
  */
 export const dynamic = "force-dynamic";
 
-export default async function SaltPage() {
+export default async function SaltPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Which ad they tapped, so the first screen shows that ad's picture and
+  // words. Salting B links carry utm_content=salting-b; ad A, flyer QR codes
+  // and plain visits all get A's look, which also fits someone who just
+  // typed the address in.
+  const tag = (await searchParams).utm_content;
+  const adLook = (Array.isArray(tag) ? tag[0] : tag)?.toLowerCase().includes("salting-b") ? "b" : "a";
+
   if (!isSupabaseAdminConfigured) return <Closed />;
 
   const offer = await saltOffer();
   if (!offer) return <Closed />;
 
-  return <SaltForm offer={offer} />;
+  return <SaltForm offer={offer} adLook={adLook} />;
 }
 
 function Closed() {
