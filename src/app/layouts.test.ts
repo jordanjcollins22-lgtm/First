@@ -119,6 +119,13 @@ describe("routes a customer opens", () => {
     expect(needsAuthCheck("/receipt/abc123")).toBe(false);
   });
 
+  // Our lawyer holds a link to the case files and has no account. The
+  // rebuilt app dropped /files from this list and the link went to a login.
+  it("lets our lawyer reach a shared case-file folder", () => {
+    expect(isPublic("/files/m5bcsfEwp2ZaMUP0LfEt8B75")).toBe(true);
+    expect(needsAuthCheck("/files/m5bcsfEwp2ZaMUP0LfEt8B75")).toBe(false);
+  });
+
   // Somebody answering a job ad has no account. A sign-in screen in front of
   // the apply form is an ad nobody can answer.
   it("lets an applicant reach the careers pages", () => {
