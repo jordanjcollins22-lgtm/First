@@ -10,6 +10,7 @@ import { ensureClientAccount } from "@/lib/data/client-accounts";
 import { lookupAddress } from "@/lib/mapbox-geocoding";
 import { serviceZone, type AreaZone } from "@/lib/service-area";
 import { notifyTeamMember } from "@/lib/notifications";
+import { alertTeam as textLeadTeam } from "@/lib/data/ad-lead-autopilot";
 import { fbcFromClickId, metaEndpoint, metaEvent, type MetaEventInput } from "@/lib/meta-capi";
 import { headers } from "next/headers";
 import {
@@ -61,7 +62,14 @@ async function alertTeam(admin: ReturnType<typeof createAdminClient>, orgId: str
     .in("role_name", ["account manager", "admin", "owner"])
     .eq("profiles.organization_id", orgId);
   const ids = [...new Set((people ?? []).map((p) => (p as { profile_id: string }).profile_id))];
-  await Promise.all(ids.map((id) => notifyTeamMember(id, "proposal_responses", body, { dedupeKey: `${dedupeKey}:${id}` }).catch(() => false)));
+  await Promise.all([
+    ...ids.map((id) => notifyTeamMember(id, "proposal_responses", body, { dedupeKey: `${dedupeKey}:${id}` }).catch(() => false)),
+    // With no Twilio line, notifyTeamMember falls back to email. The salting
+    // ad's leads need a text the moment they land (Jordan, Dec 22), so the
+    // same alert also goes out from the HighLevel business line, like every
+    // other ad lead.
+    textLeadTeam(body).catch(() => 0),
+  ]);
 }
 
 /** Who is asking, for matching the sale to the ad on Meta's side. */
