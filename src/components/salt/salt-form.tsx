@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
 import { checkSaltAddress, startSaltOrder, type SaltAreaCheck, type SaltOffer } from "@/lib/actions/public-salt-actions";
 import { MINIMUM_TREATMENTS } from "@/lib/salt";
+import { trackLandingStep } from "@/lib/landing-step-client";
 import { CAR_CENTS, MAX_CARS, priceHouse, SALT_PART_LABEL, SALT_PARTS, sizeOf, typicalHouse, type SaltPart } from "@/lib/salt-house";
 
 /**
@@ -48,6 +49,8 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
+    // Where people leave the page: each screen reached, once per visit.
+    trackLandingStep("salt", step === "address" ? "opened" : step);
   }, [step]);
 
   const house = area?.house ?? typicalHouse();
@@ -93,6 +96,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
         () => ({ zone: "unknown", lat: null, lng: null, house: typicalHouse() }) as SaltAreaCheck
       );
       setArea(result);
+      trackLandingStep("salt", "pick", result.zone);
       // A townhouse's walk is a few feet of path; the sidewalk out front is what matters there.
       setParts(result.house.townhouse ? ["driveway", "sidewalk"] : ["driveway", "walkways"]);
       setStep("pick");
@@ -108,6 +112,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
       fbp: document.cookie.split("; ").find((c) => c.startsWith("_fbp="))?.slice(5) ?? null,
       source: [params.get("utm_source"), params.get("utm_campaign")].filter(Boolean).join(" / ") || (params.get("fbclid") ? "facebook" : null),
     };
+    trackLandingStep("salt", "checkout");
     start(async () => {
       const result = await startSaltOrder({
         name,
@@ -127,6 +132,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
       });
       if (!result.ok) {
         setError(result.message);
+        trackLandingStep("salt", "error", result.message);
         return;
       }
       window.location.href = result.url;

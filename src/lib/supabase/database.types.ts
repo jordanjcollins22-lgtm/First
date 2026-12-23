@@ -2431,6 +2431,26 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["funnel_events"]["Row"]>;
         Relationships: [];
       };
+      landing_steps: {
+        Row: {
+          id: string;
+          organization_id: string | null;
+          page: string;
+          visit_id: string;
+          step: string;
+          detail: string | null;
+          source: string | null;
+          ad: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database["public"]["Tables"]["landing_steps"]["Row"]> & {
+          page: string;
+          visit_id: string;
+          step: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["landing_steps"]["Row"]>;
+        Relationships: [];
+      };
       job_estimates: {
         Row: {
           id: string;
