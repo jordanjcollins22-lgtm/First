@@ -28,40 +28,61 @@ export default async function BidPage({ params }: { params: Promise<{ ref: strin
         Enter your price
       </a>
 
-      <a href={job.mapImage} target="_blank" rel="noreferrer" className="mt-4 block overflow-hidden rounded-2xl border border-neutral-300 bg-white shadow">
+      {job.imageTitle && <h2 className="mt-5 text-lg font-semibold text-neutral-900">{job.imageTitle}</h2>}
+      <a href={job.mapImage} target="_blank" rel="noreferrer" className={`${job.imageTitle ? "mt-2" : "mt-4"} block overflow-hidden rounded-2xl border border-neutral-300 bg-white shadow`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={job.mapImage} alt={job.mapAlt} className="block w-full" />
-        <span className="block px-3 py-2 text-center text-xs text-neutral-500">Tap the map to open it full size</span>
+        <span className="block px-3 py-2 text-center text-xs text-neutral-500">Tap to open it full size</span>
       </a>
 
-      <section className="mt-5 rounded-2xl bg-white p-4 shadow sm:p-5">
-        <h2 className="text-lg font-semibold text-neutral-900">Footage by side</h2>
-        <table className="mt-2 w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-neutral-200 text-neutral-500">
-              <th className="py-2 pr-2">Side</th>
-              <th className="py-2 pr-2">Length</th>
-              <th className="py-2">What&apos;s there</th>
-            </tr>
-          </thead>
-          <tbody>
-            {job.sides.map((side) => (
-              <tr key={side.letter} className="border-b border-neutral-100 align-top">
-                <td className="py-2 pr-2 font-semibold text-neutral-900">
-                  {side.letter}. {side.name}
-                </td>
-                <td className="whitespace-nowrap py-2 pr-2 text-neutral-900">~{side.feet} ft</td>
-                <td className="py-2 text-neutral-700">{side.note}</td>
+      {job.measurements && job.measurements.length > 0 && (
+        <section className="mt-5 rounded-2xl bg-white p-4 shadow sm:p-5">
+          <h2 className="text-lg font-semibold text-neutral-900">Sizes</h2>
+          <table className="mt-2 w-full text-left text-sm">
+            <tbody>
+              {job.measurements.map((m) => (
+                <tr key={m.label} className="border-b border-neutral-100">
+                  <td className="py-2 pr-2 text-neutral-700">{m.label}</td>
+                  <td className="py-2 font-semibold text-neutral-900">{m.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {job.sides && job.sides.length > 0 && (
+        <section className="mt-5 rounded-2xl bg-white p-4 shadow sm:p-5">
+          <h2 className="text-lg font-semibold text-neutral-900">Footage by side</h2>
+          <table className="mt-2 w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-neutral-200 text-neutral-500">
+                <th className="py-2 pr-2">Side</th>
+                <th className="py-2 pr-2">Length</th>
+                <th className="py-2">What&apos;s there</th>
               </tr>
-            ))}
-            <tr className="font-semibold text-neutral-900">
-              <td className="py-2 pr-2">Total</td>
-              <td className="whitespace-nowrap py-2 pr-2">~{job.totalFeet} ft</td>
-              <td className="py-2 font-normal text-neutral-600">Measured from the 2025 county aerial, about plus or minus 10%.</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
+            </thead>
+            <tbody>
+              {job.sides.map((side) => (
+                <tr key={side.letter} className="border-b border-neutral-100 align-top">
+                  <td className="py-2 pr-2 font-semibold text-neutral-900">
+                    {side.letter}. {side.name}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-2 text-neutral-900">~{side.feet} ft</td>
+                  <td className="py-2 text-neutral-700">{side.note}</td>
+                </tr>
+              ))}
+              {job.totalFeet != null && (
+                <tr className="font-semibold text-neutral-900">
+                  <td className="py-2 pr-2">Total</td>
+                  <td className="whitespace-nowrap py-2 pr-2">~{job.totalFeet} ft</td>
+                  <td className="py-2 font-normal text-neutral-600">Measured from the 2025 county aerial, about plus or minus 10%.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="mt-4 rounded-2xl bg-white p-4 shadow sm:p-5">
         <h2 className="text-lg font-semibold text-neutral-900">Scope</h2>
@@ -73,7 +94,7 @@ export default async function BidPage({ params }: { params: Promise<{ ref: strin
       </section>
 
       <section className="mt-4 rounded-2xl bg-white p-4 shadow sm:p-5">
-        <h2 className="text-lg font-semibold text-neutral-900">Terrain (from the aerial)</h2>
+        <h2 className="text-lg font-semibold text-neutral-900">{job.terrainTitle ?? "Terrain (from the aerial)"}</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-800">
           {job.terrain.map((line) => (
             <li key={line}>{line}</li>

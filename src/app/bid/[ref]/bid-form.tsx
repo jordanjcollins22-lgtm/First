@@ -10,9 +10,11 @@ const field =
   "w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20";
 
 export function BidForm({ refId, open, priceIncludes }: { refId: string; open: boolean; priceIncludes: string[] }) {
-  const test = useSearchParams().get("test") === "1";
-  const [company, setCompany] = useState("");
-  const [contactName, setContactName] = useState("");
+  const params = useSearchParams();
+  const test = params.get("test") === "1";
+  // A sub's own list page links here with their name and company filled in.
+  const [company, setCompany] = useState(params.get("company") ?? "");
+  const [contactName, setContactName] = useState(params.get("name") ?? "");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [price, setPrice] = useState("");
@@ -82,7 +84,7 @@ export function BidForm({ refId, open, priceIncludes }: { refId: string; open: b
         </label>
         <textarea
           className={`${field} min-h-28`}
-          placeholder="Notes: post type and spacing, gate size, what's included, anything else"
+          placeholder="Notes: materials, what's included, anything else"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
         />
