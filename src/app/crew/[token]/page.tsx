@@ -9,9 +9,11 @@ import { canvasImageUrl } from "@/lib/canvas-image-url";
 import { crewZoneLabel, jobIdFromCrewToken } from "@/lib/crew-link";
 import { loadCrewJob, loadCrewLayout } from "@/lib/data/crew-job";
 import { loadCrewReports } from "@/lib/data/crew-reports";
+import { loadJobCrew, mulchPasses } from "@/lib/data/training";
 import { fetchLotFromCounty } from "@/lib/data/lot-map";
 import { isSupabaseConfigured } from "@/lib/env";
 import { PREVIEW } from "@/lib/storage-image-url";
+import { isMulchJob } from "@/lib/training/mulch-quiz";
 import { focusFrame } from "@/lib/zone-focus";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +58,10 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
   const areas = [...new Set(job.zones.map((z, i) => crewZoneLabel(z.zoneName, i + 1)))];
 
   const layout = await loadCrewLayout(job.jobId);
+  // A mulch job: every technician on it passes the mulch bed quiz before they start.
+  const mulchCrew = isMulchJob(job.zones) ? await loadJobCrew(job.jobId) : [];
+  const mulchPassed = await mulchPasses(mulchCrew.map((c) => c.profileId));
+  const mulchUntrained = isMulchJob(job.zones) && (mulchCrew.length === 0 || mulchCrew.some((c) => !mulchPassed.has(c.profileId)));
   const hasMap = !layout && Boolean(job.siteImagePath && job.siteImageTransform);
   const lot =
     !layout && !hasMap && job.lat != null && job.lng != null ? await fetchLotFromCounty(job.lat, job.lng, job.address).catch(() => null) : null;
@@ -120,6 +126,35 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
               </p>
             </article>
           ))}
+        </section>
+      )}
+
+      {isMulchJob(job.zones) && (
+        <section
+          className={`flex flex-col gap-2 rounded-lg border-2 p-4 ${mulchUntrained ? "border-amber-500 bg-amber-50 text-amber-950" : "border-teal-700 bg-teal-50 text-teal-950"}`}
+        >
+          <h2 className="text-sm font-bold uppercase tracking-wider">Mulch training</h2>
+          <p className="text-sm">
+            {mulchUntrained
+              ? "Before your first mulch job, watch the mulch bed video and pass the quiz."
+              : "Everyone on this job has passed the mulch bed quiz."}
+          </p>
+          {mulchCrew.length > 0 && (
+            <ul className="flex flex-col gap-1 text-sm font-medium">
+              {mulchCrew.map((c) => (
+                <li key={c.profileId}>
+                  {mulchPassed.has(c.profileId) ? "✓" : "○"} {c.name}
+                  {mulchPassed.has(c.profileId) ? " · passed" : " · not yet"}
+                </li>
+              ))}
+            </ul>
+          )}
+          <a
+            href={`/crew/${job.jobId}/mulch-training`}
+            className={`mt-1 inline-flex w-fit rounded-md px-4 py-2 text-sm font-semibold text-white ${mulchUntrained ? "bg-amber-600" : "bg-teal-700"}`}
+          >
+            {mulchUntrained ? "Watch and take the quiz" : "Watch the video again"}
+          </a>
         </section>
       )}
 
