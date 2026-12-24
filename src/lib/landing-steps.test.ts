@@ -20,7 +20,7 @@ describe("summarizeLanding", () => {
       row("c", "value", "salting-a"),
     ]);
     expect(s.visits).toBe(3);
-    expect(s.steps.map((x) => x.reached)).toEqual([3, 2, 1, 0, 0, 0]);
+    expect(s.steps.map((x) => x.reached)).toEqual([3, 2, 2, 1, 0, 0, 0]);
     expect(s.steps[1].pctOfPrevious).toBe(67);
     expect(s.biggestDrop).toEqual({ after: "Opened the page", lost: 1 });
     expect(s.byAd).toEqual([

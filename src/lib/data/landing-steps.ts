@@ -11,7 +11,8 @@ export async function getLandingSummaries(since: Date): Promise<LandingSummary[]
     .order("created_at")
     .limit(20000);
   if (error) throw new Error(error.message);
-  const rows = (data ?? []) as (LandingStepRow & { page: string })[];
+  // Our own check runs carry an ad tag starting "claude-test"; they aren't visitors.
+  const rows = ((data ?? []) as (LandingStepRow & { page: string })[]).filter((r) => !r.ad?.startsWith("claude-test"));
   return (Object.keys(LANDING_PAGES) as LandingPage[]).map((page) =>
     summarizeLanding(
       page,
