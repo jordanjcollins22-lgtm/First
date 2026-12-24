@@ -19,11 +19,20 @@ export interface SubBidJob {
   /** Under /public. */
   mapImage: string;
   mapAlt: string;
+  /** Heading over the picture; defaults to none (an aerial map). */
+  imageTitle?: string;
   summary: string;
-  totalFeet: number;
+  /** Fence-style jobs: footage per side. Other jobs leave these out. */
+  totalFeet?: number;
+  sides?: SubBidSide[];
+  /** Plain sizes, for jobs that aren't measured in sides (a ramp, a deck). */
+  measurements?: { label: string; value: string }[];
   scope: string[];
-  sides: SubBidSide[];
   terrain: string[];
+  /** Heading over the terrain list. */
+  terrainTitle?: string;
+  /** Which subs this job was sent to: their list page is /bid/for/<slug>. */
+  forSubs?: string[];
   /** Questions under the price box, so every bid prices the same thing. */
   priceIncludes: string[];
   /** Shown while the job is open; a closed job's page says so. */
@@ -66,7 +75,53 @@ export const SUB_BID_JOBS: Record<string, SubBidJob> = {
     priceIncludes: ["All materials", "Labor and equipment", "Haul-away of any scrap"],
     open: true,
   },
+  "jarrettsville-shed-ramp": {
+    ref: "jarrettsville-shed-ramp",
+    title: "Shed ramp: pressure treated, 50 in wide x 55 in long, 13 in high",
+    town: "Jarrettsville, MD (Harford County)",
+    mapImage: "/bids/jarrettsville-shed-ramp.svg",
+    mapAlt:
+      "Drawing of the shed ramp from the side and from above: 13 inches high at the shed door, sloping down to the ground over 55 inches, and 50 inches wide",
+    imageTitle: "Ramp sizes (from the homeowner)",
+    summary:
+      "A small wooden ramp up to the door of a backyard shed. The homeowner gave the sizes: 13 in high at the door, 50 in wide and 55 in long, all pressure treated.",
+    measurements: [
+      { label: "Height at the shed door", value: "13 in" },
+      { label: "Width", value: "50 in" },
+      { label: "Length (door to ground)", value: "55 in" },
+      { label: "Material", value: "Pressure treated lumber" },
+    ],
+    scope: [
+      "Build one ramp to the shed door, 50 in wide x 55 in long, rising 13 in at the door",
+      "Framed base (stringers or sleepers) with pressure treated deck boards across the width",
+      "Top edge flush with the shed door threshold, bottom edge meeting the ground",
+      "Ground-contact rated lumber for anything touching the ground",
+      "Fasten it to the shed or leave it free-standing, whatever you'd normally do (say which in the notes)",
+    ],
+    terrainTitle: "Site",
+    terrain: [
+      "Residential backyard shed in Jarrettsville",
+      "We'll send the exact address as soon as you need it (just ask), or once the job is yours",
+    ],
+    priceIncludes: ["All materials", "Labor", "Haul-away of any scrap"],
+    forSubs: ["jared"],
+    open: true,
+  },
 };
+
+/** The people we send bids to, by the slug in /bid/for/<slug>. */
+export const BID_SUBS: Record<string, { name: string; company: string }> = {
+  jared: { name: "Jared", company: "Signature Restoration" },
+};
+
+export function subBidSub(slug: string) {
+  return Object.prototype.hasOwnProperty.call(BID_SUBS, slug) ? BID_SUBS[slug] : null;
+}
+
+/** Every open job sent to one sub, for their list page. */
+export function subBidJobsFor(slug: string): SubBidJob[] {
+  return Object.values(SUB_BID_JOBS).filter((job) => job.open && job.forSubs?.includes(slug));
+}
 
 export function subBidJob(ref: string): SubBidJob | null {
   return Object.prototype.hasOwnProperty.call(SUB_BID_JOBS, ref) ? SUB_BID_JOBS[ref] : null;
