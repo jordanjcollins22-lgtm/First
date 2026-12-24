@@ -50,6 +50,7 @@ import { listScopeRecommendations, zonesForReview } from "@/lib/data/scope-revie
 import { reviewBlocker, reviewsFor } from "@/lib/scope-review";
 import { zeroPriceBlocker } from "@/lib/proposal-guard";
 import { DEFAULT_VALID_DAYS, expiryOf, isValidDays } from "@/lib/proposal-validity";
+import { zoneTagFor } from "@/lib/zone-types";
 
 function generateToken(): string {
   return randomUUID().replace(/-/g, "");
@@ -200,6 +201,13 @@ export async function generateProposal(
     const areaCost = own[index];
     return [{
       zoneName: zone.name,
+      zoneTag: zoneTagFor({
+        zoneTag: zone.zoneTag,
+        serviceTypeId: zone.service?.typeId,
+        values: zone.service?.values,
+        serviceLabel: serviceLabelFor(def, pricing),
+        zoneName: zone.name,
+      }),
       serviceLabel: serviceLabelFor(def, pricing),
       // Salting says its price in its words: at the price it came to.
       // Salting in its own area's words: a walkway is not "on the driveway"

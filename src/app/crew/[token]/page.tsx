@@ -53,7 +53,7 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
   const reports = await loadCrewReports(job.jobId);
   const moved = reports.filter((r) => r.kind === "position_change");
   const asked = reports.filter((r) => r.kind === "extra_work");
-  const areas = [...new Set(job.zones.map((z, i) => crewZoneLabel(z.zoneName, i + 1)))];
+  const areas = [...new Set(job.zones.map((z, i) => crewZoneLabel(z.zoneName, i + 1, z.zoneTag)))];
 
   const layout = await loadCrewLayout(job.jobId);
   const hasMap = !layout && Boolean(job.siteImagePath && job.siteImageTransform);
@@ -150,7 +150,7 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
           <FocusableSiteMap
             imagePath={job.siteImagePath!}
             transform={job.siteImageTransform!}
-            zones={job.zones.map((z, i) => ({ zoneName: crewZoneLabel(z.zoneName, i + 1), color: z.color, points: z.points, shapes: z.shapes, number: i + 1 }))}
+            zones={job.zones.map((z, i) => ({ zoneName: crewZoneLabel(z.zoneName, i + 1, z.zoneTag), color: z.color, points: z.points, shapes: z.shapes, number: i + 1 }))}
             defaultFrame={frame}
             numbered
             dimSurroundings
@@ -185,7 +185,7 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
                   {i + 1}
                 </span>
                 <h3 className="font-semibold">
-                  {crewZoneLabel(z.zoneName, i + 1)}
+                  {crewZoneLabel(z.zoneName, i + 1, z.zoneTag)}
                   {z.serviceLabel ? <span className="font-normal text-muted-foreground"> · {z.serviceLabel}</span> : null}
                 </h3>
               </div>
@@ -200,7 +200,7 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
               {z.photoPaths.length > 0 && (
                 <div className="flex snap-x gap-2 overflow-x-auto pb-1">
                   {z.photoPaths.map((p) => (
-                    <CrewPhoto key={p} href={canvasImageUrl(p)} src={canvasImageUrl(p, PREVIEW)} alt={`${crewZoneLabel(z.zoneName, i + 1)} photo`}>
+                    <CrewPhoto key={p} href={canvasImageUrl(p)} src={canvasImageUrl(p, PREVIEW)} alt={`${crewZoneLabel(z.zoneName, i + 1, z.zoneTag)} photo`}>
                       {(z.photoTaps[p] ?? []).map((t, k) => (
                         <span
                           key={k}

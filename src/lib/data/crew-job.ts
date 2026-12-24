@@ -1,3 +1,4 @@
+import { zoneTagFor, type ZoneTag } from "@/lib/zone-types";
 import { crewPay, readSetPay, type CrewPay } from "@/lib/crew-pay";
 import { hazardLines, pickVisit, workOnly } from "@/lib/crew-route";
 import { readCrewMap, type CrewMap } from "@/lib/crew-map-areas";
@@ -11,6 +12,8 @@ import type {
 
 export interface CrewZone {
   zoneName: string;
+  /** What the area is (zone type and subtype), saved or read off its words. Null for add-ons. */
+  zoneTag: ZoneTag | null;
   serviceLabel: string;
   scopeText: string;
   /** What to do and what to bring, from the proposal's own lines. Never prices. */
@@ -212,6 +215,11 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
     zones: [
       ...snapshot.map((z, i) => ({
         zoneName: z.zoneName,
+        zoneTag: zoneTagFor({
+          zoneTag: z.zoneTag,
+          serviceLabel: z.serviceLabel,
+          zoneName: z.zoneName,
+        }),
         serviceLabel: z.serviceLabel,
         scopeText: z.scopeText,
         details: (z.lines ?? [])
@@ -231,6 +239,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
         : []
       ).map((a) => ({
         zoneName: a.name,
+        zoneTag: null,
         serviceLabel: a.name,
         scopeText: addonLines(a).join("\n"),
         details: [] as string[],
