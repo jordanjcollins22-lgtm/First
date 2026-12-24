@@ -1,3 +1,4 @@
+import type { ZoneTag } from "@/lib/zone-types";
 import type { CanvasMark } from "@/lib/canvas-marks";
 
 export interface Point {
@@ -33,6 +34,11 @@ export interface WorkZone {
   points: Point[];
   location: string;
   service: ZoneServiceData | null;
+  /**
+   * What the area is (lib/zone-types): set by hand when the service and its
+   * answers can't say, e.g. a lawn's grass type. Unset reads it off the service.
+   */
+  zoneTag?: ZoneTag | null;
   /**
    * Measured on site as length x width; area and perimeter are derived from
    * them. On-screen pixel measurements weren't reliable enough to trust.

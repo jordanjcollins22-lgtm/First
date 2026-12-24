@@ -1,3 +1,4 @@
+import { zoneTitle, type ZoneTag } from "@/lib/zone-types";
 /**
  * The crew's link to one job, opened with no login.
  *
@@ -27,7 +28,11 @@ export function jobIdFromCrewToken(token: string): string | null {
  * Zones keep the name they were drawn with, so a job whose zone 3 was
  * deleted shows markers 1 to 4 next to "Zone 1, 2, 4, 5", and the crew ask
  * which one is three. A real name ("Front bed") is kept as it is.
+ *
+ * When the area's zone type is known it is named by it instead, the same way
+ * on every job: "Zone 2: Landscape bed, mulch", never "side bed".
  */
-export function crewZoneLabel(zoneName: string, number: number): string {
+export function crewZoneLabel(zoneName: string, number: number, tag?: ZoneTag | null): string {
+  if (tag) return zoneTitle(number, tag);
   return /^\s*zone\s*\d+\s*$/i.test(zoneName) || !zoneName.trim() ? `Zone ${number}` : zoneName;
 }
