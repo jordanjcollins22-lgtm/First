@@ -25,7 +25,7 @@ export const MULCH_QUIZ: QuizQuestion[] = [
   { id: "cleanup", question: "What happens to the weeds, cut sod and clippings?", choices: ["Raked out and hauled off before mulching", "Buried under the mulch", "Left on the lawn"] },
   { id: "average", question: "You measured a bed's width at 6, 8 and 7 ft. What's the average width?", choices: ["7 ft", "21 ft", "8 ft"] },
   { id: "calculator", question: "What goes into the mulch calculator?", choices: ["The length and the average width", "The widest spot only", "A guess of the bed's size"] },
-  { id: "depth", question: "How deep does mulch go?", choices: ["3 inches in spring, 2 inches in winter", "1 inch all year", "6 inches all year"] },
+  { id: "depth", question: "How deep does mulch go?", choices: ["3 inches in spring and summer, 2 inches in fall and winter", "1 inch all year", "6 inches all year"] },
   { id: "stems", question: "How close can mulch get to stems, trunks and the house?", choices: ["2 inches away", "Piled up against them", "It doesn't matter"] },
   { id: "last", question: "What's the last step?", choices: ["Blow off the lawn, walks and driveway", "Leave right after spreading", "Hose the mulch down"] },
 ];
