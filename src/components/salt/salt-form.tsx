@@ -38,7 +38,7 @@ const AD_LOOKS = {
   a: {
     photo: "/salt/ad-a.jpg",
     position: "50% 40%",
-    tag: "Before the first ice",
+    tag: "Before the next ice",
     head: "Done salting your own driveway",
     accent: "at 6 AM?",
     sub: "Type your address, see YOUR exact price in 2 minutes.",
@@ -94,6 +94,7 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
 
   function onAddress(value: string) {
     setAddress(value);
+    if (value.trim()) trackLandingStep("salt", "typed");
     setPicked(null);
     setArea(null);
     if (debounce.current) clearTimeout(debounce.current);
@@ -104,8 +105,9 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
     debounce.current = setTimeout(async () => {
       try {
         setSuggestions(await searchAddress(value));
-      } catch {
+      } catch (err) {
         setSuggestions([]);
+        trackLandingStep("salt", "error", `address search: ${err instanceof Error ? err.message : "failed"}`);
       }
     }, 300);
   }
@@ -404,7 +406,7 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
 function AdHero({ look }: { look: (typeof AD_LOOKS)[SaltAdLook] }) {
   return (
     <header
-      className="relative overflow-hidden px-4 pb-6 pt-6 text-white"
+      className="relative overflow-hidden px-4 pb-5 pt-5 text-white"
       style={{ backgroundImage: `url(${look.photo})`, backgroundSize: "cover", backgroundPosition: look.position }}
     >
       <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(6,22,14,.88) 0%, rgba(6,22,14,.55) 45%, rgba(6,22,14,.9) 100%)" }} />
@@ -419,11 +421,11 @@ function AdHero({ look }: { look: (typeof AD_LOOKS)[SaltAdLook] }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/junk/mark-white.png" alt="JS Landscaping" className="h-12 w-12 drop-shadow" />
         </div>
-        <h1 className="text-[2rem] font-black leading-[1.05] tracking-tight">
+        <h1 className="text-[1.75rem] font-black leading-[1.05] tracking-tight">
           {look.head} <span style={{ color: LIME }}>{look.accent}</span>
         </h1>
-        <div className="mt-24">
-          <p className="text-3xl font-black tracking-tight">
+        <div className="mt-3">
+          <p className="text-2xl font-black tracking-tight">
             From <span style={{ color: LIME }}>$55</span> a treatment
           </p>
           <p className="mt-1 text-sm text-white/85">{look.sub}</p>

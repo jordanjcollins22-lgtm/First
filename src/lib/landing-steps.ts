@@ -22,7 +22,10 @@ export const LANDING_PAGES: Record<LandingPage, { name: string; path: string; st
     path: "/salt",
     steps: [
       { key: "opened", label: "Opened the page" },
-      { key: "pick", label: "Typed an address and saw their price" },
+      // Without this, "left on the first screen" can't tell somebody who never
+      // touched the address box from somebody whose address search failed.
+      { key: "typed", label: "Started typing an address" },
+      { key: "pick", label: "Saw their price" },
       { key: "value", label: "Picked what to salt" },
       { key: "details", label: "Read what they get, went on to book" },
       { key: "checkout", label: "Filled in details and went to the card" },
