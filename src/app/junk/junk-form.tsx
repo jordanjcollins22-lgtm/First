@@ -12,6 +12,7 @@ import {
   sendJunkRequest,
   startJunkPhoto,
 } from "@/lib/actions/junk-actions";
+import { trackLandingStep } from "@/lib/landing-step-client";
 
 const BUCKET = "canvas-images";
 const MAX_PHOTOS = 10;
@@ -60,6 +61,31 @@ export function JunkForm() {
     () => () => photos.forEach((p) => URL.revokeObjectURL(p.preview)),
     [],
   ); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Where people leave the page (Jordan 2026-12-23): each part reached,
+  // once per visit. ?test=1 runs are left out.
+  const track = (step: string, detail?: string | null) => {
+    if (!test) trackLandingStep("junk", step, detail);
+  };
+  useEffect(() => track("opened"), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (what.trim().length >= 3) track("what");
+  }, [what]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (photos.length > 0) track("photo");
+  }, [photos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (picked) track("address");
+  }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (name.trim() && phone.replace(/\D/g, "").length >= 10) track("contact");
+  }, [name, phone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (error) track("error", error);
+  }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (done) track("sent", done.status);
+  }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploading = photos.some((p) => !p.path && !p.error);
   const ready = photos.filter((p) => p.path);
@@ -429,13 +455,27 @@ function Shell({ children }: { children: React.ReactNode }) {
             <Phone className="h-4 w-4" /> Call
           </a>
         </header>
-        <h1 className="text-3xl font-extrabold leading-tight text-white">
-          Send a photo. Get your price.
-        </h1>
-        <p className="mb-5 mt-2 text-white/80">
-          We do all the lifting, loading and hauling in Harford County. Send a
-          few photos and your price comes by text and email.
-        </p>
+        {/* The ad's own picture and words (Jordan 2026-12-23): whoever tapped
+            the junk ad should see they landed in the right place. Keep this
+            copy word for word with the ad image in Ads Manager. */}
+        <div
+          className="relative mb-5 overflow-hidden rounded-2xl text-white shadow-xl"
+          style={{ backgroundImage: "url(/junk/ad-garage.jpg)", backgroundSize: "cover", backgroundPosition: "50% 50%" }}
+        >
+          <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(6,22,14,.85) 0%, rgba(6,22,14,.35) 50%, rgba(6,22,14,.9) 100%)" }} />
+          <div className="relative p-5">
+            <span className="inline-block rounded-md px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.15em] text-[#0b2a17]" style={{ background: LIME }}>
+              After the holidays
+            </span>
+            <h1 className="mt-3 text-3xl font-black leading-[1.05] tracking-tight">
+              Garage full of boxes and <span style={{ color: LIME }}>old stuff?</span>
+            </h1>
+            <p className="mt-24 text-2xl font-black tracking-tight">
+              Hauled away <span style={{ color: LIME }}>from $125</span>
+            </p>
+            <p className="mt-1 text-sm text-white/85">Send a photo, get your price by text. We do the lifting.</p>
+          </div>
+        </div>
         {children}
         <ul className="mt-6 grid grid-cols-3 gap-2 text-center text-xs font-semibold text-white/80">
           <li>Furniture &amp; appliances</li>

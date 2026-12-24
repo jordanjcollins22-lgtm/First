@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
 import { checkSaltAddress, startSaltOrder, type SaltAreaCheck, type SaltOffer } from "@/lib/actions/public-salt-actions";
 import { MINIMUM_TREATMENTS } from "@/lib/salt";
+import { trackLandingStep } from "@/lib/landing-step-client";
 import { CAR_CENTS, MAX_CARS, priceHouse, SALT_PART_LABEL, SALT_PARTS, sizeOf, typicalHouse, type SaltPart } from "@/lib/salt-house";
 
 /**
@@ -26,9 +27,35 @@ const TEAL = "#0A4F5C";
 const LIME = "#98D101";
 
 type Step = "address" | "pick" | "value" | "details";
+
+/**
+ * The first screen wears the ad's own picture, tag, headline and price line
+ * (Jordan 2026-12-23: the page should look like the ad they tapped), so
+ * nobody wonders if they landed in the right place. Copy here must match
+ * the ad images in Ads Manager word for word.
+ */
+const AD_LOOKS = {
+  a: {
+    photo: "/salt/ad-a.jpg",
+    position: "50% 40%",
+    tag: "Before the first ice",
+    head: "Done salting your own driveway",
+    accent: "at 6 AM?",
+    sub: "Type your address, see YOUR exact price in 2 minutes.",
+  },
+  b: {
+    photo: "/salt/ad-b.jpg",
+    position: "50% 70%",
+    tag: "Pre-book your salting",
+    head: "Ice tonight?",
+    accent: "You’re already on our route.",
+    sub: "Priced to your driveway. Unused ones carry to next winter.",
+  },
+} as const;
+export type SaltAdLook = keyof typeof AD_LOOKS;
 const STEPS: Step[] = ["address", "pick", "value", "details"];
 
-export function SaltForm({ offer }: { offer: SaltOffer }) {
+export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: SaltAdLook }) {
   const [step, setStep] = useState<Step>("address");
   const [address, setAddress] = useState("");
   const [picked, setPicked] = useState<GeocodeSuggestion | null>(null);
@@ -48,6 +75,8 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
+    // Where people leave the page: each screen reached, once per visit.
+    trackLandingStep("salt", step === "address" ? "opened" : step);
   }, [step]);
 
   const house = area?.house ?? typicalHouse();
@@ -93,6 +122,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
         () => ({ zone: "unknown", lat: null, lng: null, house: typicalHouse() }) as SaltAreaCheck
       );
       setArea(result);
+      trackLandingStep("salt", "pick", result.zone);
       // A townhouse's walk is a few feet of path; the sidewalk out front is what matters there.
       setParts(result.house.townhouse ? ["driveway", "sidewalk"] : ["driveway", "walkways"]);
       setStep("pick");
@@ -108,6 +138,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
       fbp: document.cookie.split("; ").find((c) => c.startsWith("_fbp="))?.slice(5) ?? null,
       source: [params.get("utm_source"), params.get("utm_campaign")].filter(Boolean).join(" / ") || (params.get("fbclid") ? "facebook" : null),
     };
+    trackLandingStep("salt", "checkout");
     start(async () => {
       const result = await startSaltOrder({
         name,
@@ -127,6 +158,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
       });
       if (!result.ok) {
         setError(result.message);
+        trackLandingStep("salt", "error", result.message);
         return;
       }
       window.location.href = result.url;
@@ -139,6 +171,9 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#f4f7f2]">
+      {step === "address" ? (
+        <AdHero look={AD_LOOKS[adLook]} />
+      ) : (
       <header style={{ background: TEAL }} className="px-4 pb-5 pt-6 text-white">
         <div className="mx-auto flex max-w-md flex-col gap-2">
           <span
@@ -148,16 +183,10 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
             Winter salting pre-book
           </span>
           <h1 className="text-2xl font-extrabold leading-tight">
-            {step === "address" && "Never salt your own driveway at 6 AM again."}
             {step === "pick" && "Your house, measured"}
             {step === "value" && "Here’s everything you get"}
             {step === "details" && "Lock in your spot on the route"}
           </h1>
-          {step === "address" && (
-            <p className="text-sm text-white/85">
-              Put in your address and see your price right now. Book in about 2 minutes. No calls, no waiting for a quote.
-            </p>
-          )}
           <div className="mt-2 flex gap-1.5" aria-label={`Step ${index + 1} of ${STEPS.length}`}>
             {STEPS.map((s, i) => (
               <span key={s} className="h-1.5 flex-1 rounded-full" style={{ background: i <= index ? LIME : "rgba(255,255,255,0.25)" }} />
@@ -165,6 +194,7 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
           </div>
         </div>
       </header>
+      )}
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5">
         {step === "address" && (
@@ -368,6 +398,43 @@ export function SaltForm({ offer }: { offer: SaltOffer }) {
         {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       </main>
     </div>
+  );
+}
+
+function AdHero({ look }: { look: (typeof AD_LOOKS)[SaltAdLook] }) {
+  return (
+    <header
+      className="relative overflow-hidden px-4 pb-6 pt-6 text-white"
+      style={{ backgroundImage: `url(${look.photo})`, backgroundSize: "cover", backgroundPosition: look.position }}
+    >
+      <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(6,22,14,.88) 0%, rgba(6,22,14,.55) 45%, rgba(6,22,14,.9) 100%)" }} />
+      <div className="relative mx-auto flex max-w-md flex-col gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <span
+            style={{ background: LIME, color: "#0b2a17" }}
+            className="w-fit rounded-md px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.15em]"
+          >
+            {look.tag}
+          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/junk/mark-white.png" alt="JS Landscaping" className="h-12 w-12 drop-shadow" />
+        </div>
+        <h1 className="text-[2rem] font-black leading-[1.05] tracking-tight">
+          {look.head} <span style={{ color: LIME }}>{look.accent}</span>
+        </h1>
+        <div className="mt-24">
+          <p className="text-3xl font-black tracking-tight">
+            From <span style={{ color: LIME }}>$55</span> a treatment
+          </p>
+          <p className="mt-1 text-sm text-white/85">{look.sub}</p>
+        </div>
+        <div className="mt-2 flex gap-1.5" aria-label="Step 1 of 4">
+          {STEPS.map((s, i) => (
+            <span key={s} className="h-1.5 flex-1 rounded-full" style={{ background: i === 0 ? LIME : "rgba(255,255,255,0.25)" }} />
+          ))}
+        </div>
+      </div>
+    </header>
   );
 }
 

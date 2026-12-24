@@ -1,3 +1,4 @@
+import type { ZoneTag } from "@/lib/zone-types";
 import type { CanvasMark } from "@/lib/canvas-marks";
 /**
  * Core domain types. Mirrors the Supabase/Postgres schema in
@@ -669,6 +670,11 @@ export type ProposalStatus = "needs_approval" | "sent" | "accepted" | "declined"
 /** One work area as it appeared on the proposal at the moment it was generated. */
 export interface ProposalZoneSnapshot {
   zoneName: string;
+  /**
+   * What the area is: zone type, subtype, and what it is becoming
+   * (lib/zone-types). Optional: older proposals have it read off their words.
+   */
+  zoneTag?: ZoneTag | null;
   serviceLabel: string;
   scopeText: string;
   photoPaths: string[];

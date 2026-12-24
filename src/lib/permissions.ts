@@ -129,6 +129,9 @@ export const UNGOVERNED_ROUTES: Record<string, string> = {
   "/admin/hiring/[id]":
     "One applicant, opened from the Hiring list. Checks the hiring tab itself, and its actions check it again " +
     "before rating, moving or emailing anyone.",
+  "/admin/funnels":
+    "Where people leave the salting and junk ad pages. Checks for an admin itself and sends anyone else to their home; " +
+    "it shows counts and ad names, no client details.",
   "/login": "Sign-in page, nobody is signed in yet, so there are no roles to check.",
   "/admin/view-as":
     "See the app as another team member. Gated on the account actually signed in being an admin, " +
