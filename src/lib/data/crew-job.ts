@@ -1,5 +1,7 @@
+import { jobTime, type JobTime } from "@/lib/capacity";
 import { zoneTagFor, type ZoneTag } from "@/lib/zone-types";
-import { crewPay, readSetPay, type CrewPay } from "@/lib/crew-pay";
+import { BUDGET_TECHS, crewPay, readSetPay, type CrewPay } from "@/lib/crew-pay";
+import { CREW_SPLIT, LABOR_PER_TECH_HOUR } from "@/lib/hiring/positions";
 import { hazardLines, pickVisit, workOnly } from "@/lib/crew-route";
 import { readCrewMap, type CrewMap } from "@/lib/crew-map-areas";
 import { addonLines, readAddons } from "@/lib/proposal-addons";
@@ -26,6 +28,8 @@ export interface CrewZone {
   color: string;
   /** This area's share of the crew's pay, in cents (null for an add-on, whose pay the office sets). */
   payCents: number | null;
+  /** Tech-hours this area is budgeted for (null for an add-on or a partner's area). */
+  budgetedHours: number | null;
 }
 
 export interface CrewJob {
@@ -49,6 +53,10 @@ export interface CrewJob {
   crewMap: CrewMap | null;
   /** What the job pays the crew (38% of the labor, never materials). Never the client's price. */
   pay: CrewPay | null;
+  /** First names of the people assigned to the job, the lead first. */
+  crew: string[];
+  /** Budgeted and productive hours, and the time on site for the crew assigned. */
+  time: JobTime | null;
 }
 
 type Line = { note?: string | null; materialCents?: number | null };
@@ -119,6 +127,28 @@ export async function loadCrewLayout(jobId: string): Promise<string | null> {
     return `${jobId}/${file.name}${stamp}`;
   } catch {
     return null;
+  }
+}
+
+/** Tech-hours a share of the crew's pool pays for: the labor it came from at $95 a tech-hour. */
+function techHours(payCents: number): number {
+  return Math.round((payCents / CREW_SPLIT / 100 / LABOR_PER_TECH_HOUR) * 10) / 10;
+}
+
+/** First names of the people on a job's crew, the lead first. Empty when nobody is assigned or it can't be read. */
+async function loadCrewNames(admin: ReturnType<typeof createAdminClient>, jobId: string): Promise<string[]> {
+  try {
+    const { data } = await admin
+      .from("job_crew")
+      .select("is_lead, created_at, profiles!job_crew_profile_id_fkey(first_name, full_name)")
+      .eq("job_id", jobId)
+      .order("is_lead", { ascending: false })
+      .order("created_at", { ascending: true });
+    return ((data ?? []) as unknown as { profiles: { first_name: string | null; full_name: string | null } | null }[]).map(
+      (r) => r.profiles?.first_name || (r.profiles?.full_name ?? "").split(/\s+/)[0] || "Technician",
+    );
+  } catch {
+    return [];
   }
 }
 
@@ -198,6 +228,8 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
       : null,
   );
 
+  const crew = await loadCrewNames(admin, jobId);
+
   return {
     jobId,
     title: cleanTitle(job.name ?? "", place?.address ?? ""),
@@ -212,6 +244,8 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
     hazards: hazardLines(visit?.purpose, job.client_notes),
     crewMap: readCrewMap(chosen?.options),
     pay,
+    crew,
+    time: jobTime(pay?.budgetTechHours, crew.length, BUDGET_TECHS),
     zones: [
       ...snapshot.map((z, i) => ({
         zoneName: z.zoneName,
@@ -231,6 +265,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
         shapes: z.shapes,
         color: z.color,
         payCents: pay ? pay.areaCents[i] : null,
+        budgetedHours: pay && pay.areaCents[i] > 0 ? techHours(pay.areaCents[i]) : null,
       })),
       // Add-ons the client ticked when they signed (Christmas lights, say), so
       // the crew sees them as part of the job. No outline: they are not an area.
@@ -249,6 +284,7 @@ export async function loadCrewJob(jobId: string): Promise<CrewJob | null> {
         shapes: undefined,
         color: "#c0392b",
         payCents: null,
+        budgetedHours: null,
       })),
     ],
     siteImagePath: chosen?.site_image_path ?? null,
