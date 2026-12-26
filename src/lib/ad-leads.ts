@@ -121,7 +121,7 @@ export const LIGHT_AREAS: LightArea[] = ["roofline", "sides", "back", "door", "b
 export type CleanupWork = "leaves" | "branches" | "debris" | "storm" | "other";
 
 export interface Wants {
-  kind: "lights" | "cleanup" | "landscape" | "other";
+  kind: "lights" | "cleanup" | "landscape" | "tree" | "other";
   lights: LightArea[];
   cleanup: CleanupWork[];
   /** They ticked "other" or wrote something we don't price by ourselves. */
@@ -180,6 +180,11 @@ export function readWants(input: Pick<AdLeadInput, "answers" | "formName" | "adN
     .join(" | ");
   const other = /\bother\b/i.test(answersOnly);
 
+  // The after-Christmas tree haul-away ad (Dec 25): checked first, since "tree" and
+  // "Christmas" would otherwise read as a lights lead.
+  if (/tree haul|haul[- ]?away|tree pick ?up|tree removal/i.test(context)) {
+    return { kind: "tree", lights: [], cleanup: [], other: false, phrase: "taking your tree away" };
+  }
   // A landscape form wins even when they ticked landscape lighting as an add-on.
   if (isLandscape && /landscap|yard|design/i.test(context) && !/christmas|holiday/i.test(context)) {
     return { kind: "landscape", lights: [], cleanup: [], other, phrase: "a new look for your yard" };
@@ -585,6 +590,13 @@ export function askAddressMessage(input: MessageInput & { wants: Wants }): Outgo
 
 /** Something we can't price by ourselves: say we have it, Jace prices it by hand. */
 export function holdingMessage(input: MessageInput & { wants: Wants }): Outgoing {
+  if (input.wants.kind === "tree") {
+    const text = [
+      hello(input),
+      "Thanks for asking about taking your tree away. It's $89 a tree ($129 if it's 10 ft or taller), and we carry it out, sweep up the needles and haul it off. I'll text you your pickup day and a pay link shortly.",
+    ].join("\n\n");
+    return asEmail(text, "Your tree pickup from J's Landscaping");
+  }
   const text = [
     hello(input),
     `Thanks for reaching out about ${input.wants.phrase}. I'm putting your proposal together now and I'll send it over shortly. If you have a photo or two of the area, feel free to text them here.`,
