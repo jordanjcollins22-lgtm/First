@@ -312,7 +312,7 @@ function Market({ items, state, isOwner, ready, open, add }: { items: FlipItem[]
           </button>
         ))}
       </div>
-      {!ready && isOwner && <div className="mx-4 mt-2 rounded-xl bg-amber-100 p-3 text-xs text-amber-900">The Market can&apos;t hold items until the 0411 SQL is run. Until then saves stay on this device.</div>}
+      {!ready && isOwner && <div className="mx-4 mt-2 rounded-xl bg-amber-100 p-3 text-xs text-amber-900">The Market can&apos;t hold items until the 0412 SQL is run. Until then saves stay on this device.</div>}
       {shown.length === 0 ? (
         <Empty
           title="No listings yet"

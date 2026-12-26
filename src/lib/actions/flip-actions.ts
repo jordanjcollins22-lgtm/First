@@ -51,7 +51,7 @@ export async function flipPhotoUpload(fileName: string): Promise<{ ok: true; pat
   const path = `${profile.organization_id}/${randomUUID()}.${ext}`;
   const storage = flipDb().storage.from("flip-photos");
   const { data, error } = await storage.createSignedUploadUrl(path);
-  if (error || !data) return { ok: false, message: "Photo upload isn't set up yet. Run the 0411 SQL first." };
+  if (error || !data) return { ok: false, message: "Photo upload isn't set up yet. Run the 0412 SQL first." };
   return { ok: true, path, token: data.token, publicUrl: storage.getPublicUrl(path).data.publicUrl };
 }
 
@@ -103,7 +103,7 @@ export async function addFlipItem(input: {
     .insert(row)
     .select("id, title, category, description, photos, asking_price, resale_value, repair_cost, condition, size, location")
     .single();
-  if (error || !data) return { ok: false, message: "Couldn't save. Run the 0411 SQL first." };
+  if (error || !data) return { ok: false, message: "Couldn't save. Run the 0412 SQL first." };
   return { ok: true, item: toFlipItem(data as FlipItemRow) };
 }
 

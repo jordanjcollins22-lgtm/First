@@ -41,7 +41,7 @@ export type FlipLoad = { items: FlipItem[]; state: FlipState; ready: boolean };
 
 /**
  * The Market's real items and this player's save. `ready` is false until the
- * 0411 SQL has been run; the game still plays (saved in the browser) with an
+ * 0412 SQL has been run; the game still plays (saved in the browser) with an
  * empty Market.
  */
 export async function loadFlip(organizationId: string, profileId: string): Promise<FlipLoad> {
