@@ -1,65 +1,92 @@
 import "server-only";
 
-import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseState, type FlipItem, type FlipState } from "@/lib/flip";
 
-/** The flip tables aren't in the generated types; the shapes are checked here. */
+import { listBoardJobs } from "@/lib/data/job-board";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { toStatus, type BuyerOffer, type FlipItem, type ListingLink } from "@/lib/flip";
+import type { BoardJob } from "@/lib/job-board";
+
+/** flip_items isn't in the generated types; the shapes are checked here. */
 export const flipDb = () => createAdminClient() as unknown as SupabaseClient;
 
-export type FlipItemRow = {
-  id: string;
-  title: string;
-  category: string;
-  description: string;
-  photos: unknown;
-  asking_price: number;
-  resale_value: number;
-  repair_cost: number;
-  condition: string;
-  size: number;
-  location: string;
-};
+export const FLIP_COLUMNS =
+  "id, status, title, category, description, photos, source_url, seller_name, location, asking_price, resale_estimate, repair_estimate, " +
+  "offer_amount, seller_counter, meetup_at, meetup_place, bought_price, bought_at, repair_spent, other_costs, list_price, listing_title, " +
+  "listing_text, listings, offers, sold_price, sold_to, sold_at, notes, updated_at, added:profiles!flip_items_added_by_fkey(full_name, email)";
 
-export function toFlipItem(r: FlipItemRow): FlipItem {
+export type FlipRow = Record<string, unknown> & { added?: { full_name: string | null; email: string | null } | null };
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+
+export function toFlipItem(r: FlipRow): FlipItem {
   return {
-    id: r.id,
-    title: r.title,
-    category: r.category,
-    description: r.description ?? "",
-    photos: Array.isArray(r.photos) ? r.photos.filter((p): p is string => typeof p === "string") : [],
-    askingPrice: r.asking_price,
-    resaleValue: r.resale_value,
-    repairCost: r.repair_cost ?? 0,
-    condition: r.condition ?? "Good",
-    size: r.size ?? 1,
-    location: r.location ?? "",
+    id: str(r.id),
+    status: toStatus(r.status) ?? "found",
+    title: str(r.title),
+    category: str(r.category) || "Other",
+    description: str(r.description),
+    photos: arr(r.photos).filter((p): p is string => typeof p === "string"),
+    sourceUrl: str(r.source_url),
+    sellerName: str(r.seller_name),
+    location: str(r.location),
+    askingPrice: num(r.asking_price),
+    resaleEstimate: num(r.resale_estimate),
+    repairEstimate: num(r.repair_estimate) ?? 0,
+    offerAmount: num(r.offer_amount),
+    sellerCounter: num(r.seller_counter),
+    meetupAt: str(r.meetup_at) || null,
+    meetupPlace: str(r.meetup_place),
+    boughtPrice: num(r.bought_price),
+    boughtAt: str(r.bought_at) || null,
+    repairSpent: num(r.repair_spent) ?? 0,
+    otherCosts: num(r.other_costs) ?? 0,
+    listPrice: num(r.list_price),
+    listingTitle: str(r.listing_title),
+    listingText: str(r.listing_text),
+    listings: arr(r.listings).filter((l): l is ListingLink => !!l && typeof l === "object" && typeof (l as ListingLink).url === "string"),
+    offers: arr(r.offers).filter((o): o is BuyerOffer => !!o && typeof o === "object" && typeof (o as BuyerOffer).amount === "number"),
+    soldPrice: num(r.sold_price),
+    soldTo: str(r.sold_to),
+    soldAt: str(r.sold_at) || null,
+    notes: str(r.notes),
+    addedByName: r.added?.full_name || r.added?.email || "",
+    updatedAt: str(r.updated_at),
   };
 }
 
-export type FlipLoad = { items: FlipItem[]; state: FlipState; ready: boolean };
+export interface Rig {
+  id: string;
+  name: string;
+  kind: string;
+  condition: string;
+  detail: string;
+}
+
+export type FlipLoad = { items: FlipItem[]; jobs: BoardJob[]; rigs: Rig[]; ready: boolean };
 
 /**
- * The Market's real items and this player's save. `ready` is false until the
- * 0412 SQL has been run; the game still plays (saved in the browser) with an
- * empty Market.
+ * Everything the Flip screens show: the company's items (until the 0412 SQL
+ * runs there are none and `ready` is false), its real jobs, and its trucks
+ * and trailers.
  */
-export async function loadFlip(organizationId: string, profileId: string): Promise<FlipLoad> {
+export async function loadFlip(organizationId: string): Promise<FlipLoad> {
   const db = flipDb();
-  const [items, save] = await Promise.all([
-    db
-      .from("flip_items")
-      .select("id, title, category, description, photos, asking_price, resale_value, repair_cost, condition, size, location")
-      .eq("organization_id", organizationId)
-      .eq("active", true)
-      .order("created_at", { ascending: false })
-      .limit(500),
-    db.from("flip_saves").select("state").eq("profile_id", profileId).maybeSingle(),
+  const [items, jobs, rigs] = await Promise.all([
+    db.from("flip_items").select(FLIP_COLUMNS).eq("organization_id", organizationId).order("updated_at", { ascending: false }).limit(1000),
+    listBoardJobs().catch(() => [] as BoardJob[]),
+    createClient()
+      .then((sb) => sb.from("fleet_assets").select("id, name, kind, condition, year, make, model, retired_on").eq("organization_id", organizationId).is("retired_on", null).order("name"))
+      .catch(() => ({ data: null })),
   ]);
-  if (items.error || save.error) return { items: [], state: parseState(null), ready: false };
+  const rigRows = ((rigs as { data: unknown }).data ?? []) as { id: string; name: string; kind: string; condition: string; year: number | null; make: string | null; model: string | null }[];
   return {
-    items: ((items.data ?? []) as FlipItemRow[]).map(toFlipItem),
-    state: parseState((save.data as { state?: unknown } | null)?.state),
-    ready: true,
+    items: items.error ? [] : ((items.data ?? []) as unknown as FlipRow[]).map(toFlipItem),
+    jobs,
+    rigs: rigRows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, condition: r.condition, detail: [r.year, r.make, r.model].filter(Boolean).join(" ") })),
+    ready: !items.error,
   };
 }

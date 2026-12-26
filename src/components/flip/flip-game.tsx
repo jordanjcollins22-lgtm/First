@@ -2,244 +2,168 @@
 
 /* eslint-disable @next/next/no-img-element -- item photos are public storage URLs of any size */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Briefcase, Car, ChevronLeft, Handshake, Minus, Plus, Store, Tag, X } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { Briefcase, Car, ChevronLeft, ExternalLink, Handshake, Minus, Plus, Store, Tag, X } from "lucide-react";
 
-import { addFlipItem, flipPhotoUpload, removeFlipItem, resetFlipState, saveFlipState } from "@/lib/actions/flip-actions";
+import { createFlipItem, flipPhotoUpload, updateFlipItem } from "@/lib/actions/flip-actions";
+import type { Rig } from "@/lib/data/flip-data";
 import {
   FLIP_CATEGORIES,
-  JOBS,
+  GUIDE,
   PHRASE_CHIPS,
-  VEHICLES,
-  acceptAndDeliver,
-  acceptCounter,
-  buyVehicle,
-  finishJob,
-  garageCapacity,
-  garageUsed,
-  guideSteps,
-  haulHome,
-  levelOf,
+  PLATFORMS,
+  costIn,
+  listingCopy,
   listingQuality,
-  makeOffer,
   marginFor,
-  meetAndPay,
-  newState,
   offerFeedback,
-  parseState,
+  offerMessage,
   priceShortcuts,
-  publish,
+  profitOf,
   qualityLabel,
-  repair,
   sellStats,
-  tick,
-  unlist,
-  vehicleOf,
-  worthOf,
   type FlipItem,
-  type FlipState,
-  type Job,
-  type Owned,
-  type Result,
 } from "@/lib/flip";
+import type { BoardJob } from "@/lib/job-board";
 import { createClient } from "@/lib/supabase/client";
 
 type Tab = "market" | "deals" | "sell" | "jobs" | "garage";
-type Screen =
-  | { kind: "item"; id: string }
-  | { kind: "offer"; id: string }
-  | { kind: "draft"; uid: string }
-  | { kind: "listing"; uid: string }
-  | { kind: "job"; id: string }
-  | { kind: "guide" }
-  | { kind: "add" }
-  | null;
+type Screen = { kind: "item"; id: string } | { kind: "edit"; id: string | null } | { kind: "draft"; id: string } | { kind: "listing"; id: string } | { kind: "guide" } | null;
+type Field = { key: string; label: string; type?: "money" | "text" | "datetime" | "textarea"; value?: string };
+type Ask = { title: string; fields: Field[]; button: string; note?: string; run: (values: Record<string, string>) => Promise<void> };
+type Save = (id: string | null, patch: Record<string, unknown>, status?: string) => Promise<boolean>;
 
-/** The clock, read only in handlers and timers. */
-const now = () => Date.now();
-const $ = (n: number) => `$${Math.round(n).toLocaleString()}`;
+const $ = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `$${Math.round(n).toLocaleString()}`);
 const ICON: Record<string, string> = { Tools: "🔧", Equipment: "🚜", Furniture: "🛋️", Outdoor: "🌳", Vehicles: "🚗", Electronics: "📺", Other: "📦" };
+const nowIso = () => new Date().toISOString();
+const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+const day = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "No date yet");
 
-export function FlipGame(props: { profileId: string; name: string; isOwner: boolean; ready: boolean; items: FlipItem[]; state: FlipState }) {
-  const storeKey = `jsflip:${props.profileId}`;
+export function FlipGame(props: { profileId: string; name: string; ready: boolean; items: FlipItem[]; jobs: BoardJob[]; rigs: Rig[]; today: string }) {
   const [items, setItems] = useState(props.items);
-  const [state, setState] = useState<FlipState>(props.state);
   const [tab, setTab] = useState<Tab>("market");
   const [screen, setScreen] = useState<Screen>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const loaded = useRef(false);
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const stats = sellStats(items);
 
-  // Without the server tables, the browser keeps the save.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (!props.ready) {
-        try {
-          const raw = localStorage.getItem(storeKey);
-          if (raw) setState(parseState(JSON.parse(raw)));
-        } catch {
-          /* a broken save starts fresh */
-        }
-      }
-      loaded.current = true;
-    }, 0);
-    return () => clearTimeout(t);
-  }, [props.ready, storeKey]);
+  function say(message: string) {
+    setToast(message);
+    setTimeout(() => setToast((t) => (t === message ? null : t)), 3200);
+  }
 
-  // Save: browser at once, server a moment later.
-  useEffect(() => {
-    if (!loaded.current) return;
-    try {
-      localStorage.setItem(storeKey, JSON.stringify(state));
-    } catch {
-      /* private mode */
+  const save: Save = async (id, patch, status) => {
+    const r = id ? await updateFlipItem(id, patch, status) : await createFlipItem(patch);
+    if (!r.ok) {
+      say(r.message);
+      return false;
     }
-    if (!props.ready) return;
-    const t = setTimeout(() => void saveFlipState(state), 1200);
-    return () => clearTimeout(t);
-  }, [state, props.ready, storeKey]);
+    setItems((xs) => [r.item, ...xs.filter((x) => x.id !== r.item.id)]);
+    return true;
+  };
 
-  // Buyers keep sending offers while you play.
-  useEffect(() => {
-    const first = setTimeout(() => setState((s) => tick(s, now())), 0);
-    const t = setInterval(() => setState((s) => tick(s, now())), 4000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  const apply = useCallback((r: Result) => {
-    if (r.ok) setState(r.state);
-    setToast(r.message);
-    return r.ok;
-  }, []);
-
-  const stats = sellStats(state);
-  const level = levelOf(state.xp);
-  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const go = (t: Tab) => {
+    setTab(t);
+    setScreen(null);
+  };
 
   return (
-    <div className="flex min-h-[calc(100dvh-56px)] items-start justify-center bg-[#0b2a27] py-4 sm:py-8">
-      <div className="relative flex h-[min(860px,calc(100dvh-88px))] w-full max-w-[420px] flex-col overflow-hidden rounded-none bg-[#f4f6f4] text-[#14201e] shadow-2xl sm:rounded-[36px] sm:border-[10px] sm:border-[#111]">
-        {/* Status bar + header */}
+    <div className="flex min-h-[calc(100dvh-56px)] items-start justify-center bg-[#0b2a27] sm:py-8">
+      <div className="relative flex h-[calc(100dvh-56px)] w-full max-w-[420px] flex-col overflow-hidden bg-[#f4f6f4] text-[#14201e] shadow-2xl sm:h-[min(860px,calc(100dvh-120px))] sm:rounded-[36px] sm:border-[10px] sm:border-[#111]">
         <div className="bg-[#0e3b37] px-5 pb-3 pt-2 text-white">
           <div className="flex justify-between text-[11px] opacity-70">
             <span>JS Flip</span>
-            <span>Level {level} · {state.xp % 100}/100 XP</span>
+            <span>{props.name}</span>
           </div>
           <div className="mt-1 flex items-end justify-between">
             <div>
-              <div className="text-xs opacity-70">Cash</div>
-              <div className="text-2xl font-bold tracking-tight">{$(state.cash)}</div>
+              <div className="text-xs opacity-70">Flip profit</div>
+              <div className="text-2xl font-bold tracking-tight">
+                {stats.profit < 0 ? "−" : ""}
+                {$(Math.abs(stats.profit))}
+              </div>
             </div>
             <div className="text-right text-xs leading-5 opacity-80">
-              <div>{vehicleOf(state).name}</div>
               <div>
-                Garage {garageUsed(state)}/{garageCapacity(state)}
+                {stats.holding} held · {$(stats.holdingCost)} in
+              </div>
+              <div>
+                {stats.sold} sold · {$(stats.revenue)} in sales
               </div>
             </div>
           </div>
         </div>
 
         <div className="relative flex-1 overflow-y-auto">
-          {tab === "market" && <Market items={items} state={state} isOwner={props.isOwner} ready={props.ready} open={(id) => setScreen({ kind: "item", id })} add={() => setScreen({ kind: "add" })} />}
-          {tab === "deals" && <Deals state={state} itemById={itemById} apply={apply} goMarket={() => setTab("market")} open={(id) => setScreen({ kind: "item", id })} goGarage={() => setTab("garage")} />}
-          {tab === "sell" && <Sell state={state} stats={stats} draft={(uid) => setScreen({ kind: "draft", uid })} listing={(uid) => setScreen({ kind: "listing", uid })} goGarage={() => setTab("garage")} />}
-          {tab === "jobs" && <Jobs state={state} open={(id) => setScreen({ kind: "job", id })} guide={() => setScreen({ kind: "guide" })} />}
-          {tab === "garage" && (
-            <Garage
-              state={state}
-              apply={apply}
-              draft={(uid) => setScreen({ kind: "draft", uid })}
-              reset={async () => {
-                if (!window.confirm("Start over with $250 and an empty garage?")) return;
-                if (props.ready) await resetFlipState();
-                setState(newState());
-                setToast("Fresh start.");
-              }}
-            />
-          )}
+          {!props.ready && <div className="m-4 rounded-xl bg-amber-100 p-3 text-xs text-amber-900">Flip can&apos;t save items until the 0412 SQL is run in Supabase. Jobs and trucks are live.</div>}
+          {tab === "market" && <Market items={items} open={(id) => setScreen({ kind: "item", id })} add={() => setScreen({ kind: "edit", id: null })} />}
+          {tab === "deals" && <Deals items={items} open={(id) => setScreen({ kind: "item", id })} goMarket={() => go("market")} save={save} setAsk={setAsk} say={say} />}
+          {tab === "sell" && <Sell items={items} draft={(id) => setScreen({ kind: "draft", id })} listing={(id) => setScreen({ kind: "listing", id })} goGarage={() => go("garage")} />}
+          {tab === "jobs" && <Jobs jobs={props.jobs} profileId={props.profileId} today={props.today} guide={() => setScreen({ kind: "guide" })} />}
+          {tab === "garage" && <Garage items={items} rigs={props.rigs} save={save} setAsk={setAsk} say={say} draft={(id) => setScreen({ kind: "draft", id })} open={(id) => setScreen({ kind: "listing", id })} />}
 
           {screen?.kind === "item" && (
             <ItemScreen
-              item={itemById.get(screen.id)}
-              state={state}
-              isOwner={props.isOwner}
+              item={byId.get(screen.id)}
               back={() => setScreen(null)}
-              apply={apply}
-              offer={() => setScreen({ kind: "offer", id: screen.id })}
-              toDeals={() => {
-                setScreen(null);
-                setTab("deals");
-              }}
-              remove={async (id) => {
-                const r = await removeFlipItem(id);
-                if (!r.ok) return setToast(r.message);
-                setItems((xs) => xs.filter((x) => x.id !== id));
-                setScreen(null);
-                setToast("Taken off the Market.");
+              save={save}
+              setAsk={setAsk}
+              say={say}
+              edit={() => setScreen({ kind: "edit", id: screen.id })}
+              toDeals={() => go("deals")}
+              toGarage={() => go("garage")}
+            />
+          )}
+          {screen?.kind === "edit" && (
+            <EditItem
+              item={screen.id ? byId.get(screen.id) : undefined}
+              back={() => setScreen(screen.id ? { kind: "item", id: screen.id } : null)}
+              save={async (patch) => {
+                const ok = await save(screen.id, patch);
+                if (ok) {
+                  say(screen.id ? "Saved." : "Added to the Market.");
+                  setScreen(screen.id ? { kind: "item", id: screen.id } : null);
+                }
               }}
             />
           )}
-          {screen?.kind === "draft" && <Draft owned={state.owned.find((o) => o.uid === screen.uid)} back={() => setScreen(null)} publish={(input) => apply(publish(state, screen.uid, input, now())) && (setScreen(null), setTab("sell"))} />}
-          {screen?.kind === "listing" && <ListingScreen owned={state.owned.find((o) => o.uid === screen.uid)} back={() => setScreen(null)} apply={apply} state={state} />}
-          {screen?.kind === "job" && <JobScreen job={JOBS.find((j) => j.id === screen.id)!} state={state} back={() => setScreen(null)} done={(id) => apply(finishJob(state, id)) && setScreen(null)} />}
-          {screen?.kind === "guide" && <Guide state={state} back={() => setScreen(null)} />}
-          {screen?.kind === "add" && (
-            <AddItem
+          {screen?.kind === "draft" && (
+            <Draft
+              item={byId.get(screen.id)}
               back={() => setScreen(null)}
-              added={(item) => {
-                setItems((xs) => [item, ...xs]);
-                setScreen(null);
-                setToast("Added to the Market.");
+              save={async (patch, list) => {
+                const ok = await save(screen.id, patch, list ? "listed" : undefined);
+                if (ok) {
+                  say(list ? "Listed. Copy the text into Marketplace, then add the link." : "Saved.");
+                  setScreen({ kind: "listing", id: screen.id });
+                  if (list) setTab("sell");
+                }
               }}
+              say={say}
             />
           )}
+          {screen?.kind === "listing" && <ListingScreen item={byId.get(screen.id)} back={() => setScreen(null)} save={save} setAsk={setAsk} say={say} draft={() => setScreen({ kind: "draft", id: screen.id })} />}
+          {screen?.kind === "guide" && <Guide back={() => setScreen(null)} />}
         </div>
 
-        {screen?.kind === "offer" && itemById.get(screen.id) && (
-          <OfferSheet
-            item={itemById.get(screen.id)!}
-            close={() => setScreen({ kind: "item", id: screen.id })}
-            send={(amount) => {
-              const item = itemById.get(screen.id)!;
-              const ok = apply(makeOffer(state, item, amount, now()));
-              if (ok) setScreen({ kind: "item", id: screen.id });
-            }}
-          />
-        )}
-
+        {ask && <AskSheet ask={ask} close={() => setAsk(null)} />}
         {toast && <div className="pointer-events-none absolute inset-x-4 bottom-20 z-50 rounded-xl bg-[#14201e] px-4 py-3 text-center text-sm text-white shadow-lg">{toast}</div>}
 
-        {/* Bottom tabs */}
         <nav className="grid grid-cols-5 border-t border-black/10 bg-white pb-[env(safe-area-inset-bottom)]">
           {(
             [
-              ["market", "Market", Store],
-              ["deals", "Deals", Handshake],
-              ["sell", "Sell", Tag],
-              ["jobs", "Jobs", Briefcase],
-              ["garage", "Garage", Car],
+              ["market", "Market", Store, items.filter((i) => i.status === "found").length],
+              ["deals", "Deals", Handshake, items.filter((i) => i.status === "negotiating").length],
+              ["sell", "Sell", Tag, items.filter((i) => i.status === "listed").reduce((n, i) => n + i.offers.length, 0)],
+              ["jobs", "Jobs", Briefcase, 0],
+              ["garage", "Garage", Car, items.filter((i) => i.status === "bought").length],
             ] as const
-          ).map(([id, label, Icon]) => {
-            const badge = id === "deals" ? state.deals.filter((d) => d.status === "accepted" || d.status === "countered").length + state.owned.filter((o) => o.where === "seller").length : id === "sell" ? state.owned.reduce((n, o) => n + (o.listing?.status === "live" ? o.listing.offers.length : 0), 0) : 0;
+          ).map(([id, label, Icon, badge]) => {
             const on = tab === id;
             return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setTab(id);
-                  setScreen(null);
-                }}
-                className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${on ? "text-[#0e7c74]" : "text-black/50"}`}
-              >
+              <button key={id} type="button" onClick={() => go(id)} className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${on ? "text-[#0e7c74]" : "text-black/50"}`}>
                 <Icon size={22} strokeWidth={on ? 2.4 : 1.8} />
                 {label}
                 {badge > 0 && <span className="absolute right-[22%] top-1 min-w-4 rounded-full bg-[#84cc16] px-1 text-[10px] font-bold text-[#14201e]">{badge}</span>}
@@ -267,7 +191,7 @@ function Head({ title, back, right }: { title: string; back?: () => void; right?
           <ChevronLeft size={22} />
         </button>
       )}
-      <h2 className="flex-1 text-lg font-bold">{title}</h2>
+      <h2 className="flex-1 truncate text-lg font-bold">{title}</h2>
       {right}
     </div>
   );
@@ -284,7 +208,7 @@ function Btn({ children, onClick, kind = "primary", disabled, className }: { chi
 
 function Empty({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center px-8 py-16 text-center">
+    <div className="flex flex-col items-center px-8 py-14 text-center">
       <div className="text-lg font-bold">{title}</div>
       <p className="mt-1 text-sm text-black/60">{body}</p>
       {action && <div className="mt-4">{action}</div>}
@@ -296,28 +220,122 @@ function Overlay({ children }: { children: React.ReactNode }) {
   return <div className="absolute inset-0 z-20 overflow-y-auto bg-[#f4f6f4]">{children}</div>;
 }
 
+function Line({ a, b, strong }: { a: string; b: React.ReactNode; strong?: boolean }) {
+  return (
+    <div className={`flex justify-between ${strong ? "border-t border-black/10 pt-1 font-bold" : ""}`}>
+      <span className={strong ? "" : "text-black/70"}>{a}</span>
+      <span>{b}</span>
+    </div>
+  );
+}
+
+function Card({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={`rounded-2xl bg-white p-3 shadow-sm ${className ?? ""}`}>{children}</div>;
+}
+
+async function copy(text: string, say: (m: string) => void, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(`${what} copied.`);
+  } catch {
+    say("Couldn't copy on this device.");
+  }
+}
+
+/** A bottom sheet that asks for a few values, then runs. */
+function AskSheet({ ask, close }: { ask: Ask; close: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(ask.fields.map((f) => [f.key, f.value ?? ""])));
+  const [busy, setBusy] = useState(false);
+  const field = "mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-normal";
+  return (
+    <div className="absolute inset-0 z-40 flex items-end bg-black/40" onClick={close}>
+      <div className="w-full rounded-t-3xl bg-white p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <div className="text-lg font-bold">{ask.title}</div>
+          <button type="button" aria-label="Close" onClick={close}>
+            <X size={20} />
+          </button>
+        </div>
+        {ask.note && <p className="mt-1 text-xs text-black/60">{ask.note}</p>}
+        <div className="mt-3 space-y-3 text-sm">
+          {ask.fields.map((f) => (
+            <label key={f.key} className="block font-semibold">
+              {f.label}
+              {f.type === "textarea" ? (
+                <textarea rows={3} value={values[f.key]} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} className={field} />
+              ) : (
+                <input
+                  type={f.type === "datetime" ? "datetime-local" : "text"}
+                  inputMode={f.type === "money" ? "numeric" : undefined}
+                  value={values[f.key]}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  placeholder={f.type === "money" ? "$" : undefined}
+                  className={field}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+        <Btn
+          className="mt-4 w-full"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await ask.run(values);
+            setBusy(false);
+            close();
+          }}
+        >
+          {busy ? "Saving…" : ask.button}
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+function localInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function boughtAsk(item: FlipItem, save: Save, say: (m: string) => void, after?: () => void): Ask {
+  return {
+    title: "Bought it",
+    note: "Log what you really paid. It moves to the Garage.",
+    fields: [
+      { key: "boughtPrice", label: "Paid", type: "money", value: String(item.sellerCounter ?? item.offerAmount ?? item.askingPrice ?? "") },
+      { key: "otherCosts", label: "Gas and other costs so far", type: "money", value: String(item.otherCosts || "") },
+    ],
+    button: "Move to Garage",
+    run: async (v) => {
+      if (await save(item.id, v, "bought")) {
+        say("Bought. It's in the Garage.");
+        after?.();
+      }
+    },
+  };
+}
+
 /* ---------- Market ---------- */
 
-function Market({ items, state, isOwner, ready, open, add }: { items: FlipItem[]; state: FlipState; isOwner: boolean; ready: boolean; open: (id: string) => void; add: () => void }) {
-  const [cat, setCat] = useState<string>("All");
-  const available = items.filter((i) => !state.bought.includes(i.id));
-  const shown = cat === "All" ? available : available.filter((i) => i.category === cat);
+function Market({ items, open, add }: { items: FlipItem[]; open: (id: string) => void; add: () => void }) {
+  const [cat, setCat] = useState("All");
+  const found = items.filter((i) => i.status === "found");
+  const shown = cat === "All" ? found : found.filter((i) => i.category === cat);
   return (
     <div>
-      <Head title="Local Market" right={isOwner && ready ? <Btn onClick={add} className="!px-3 !py-1.5">+ Add item</Btn> : undefined} />
+      <Head title="Market" right={<Btn onClick={add} className="!px-3 !py-1.5">+ Add a deal</Btn>} />
       <div className="flex gap-2 overflow-x-auto px-4 pb-2 pt-3">
         {["All", ...FLIP_CATEGORIES].map((c) => (
-          <button key={c} type="button" onClick={() => setCat(c)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${cat === c ? "bg-[#0e7c74] text-white" : "bg-white text-black/70 border border-black/10"}`}>
+          <button key={c} type="button" onClick={() => setCat(c)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${cat === c ? "bg-[#0e7c74] text-white" : "border border-black/10 bg-white text-black/70"}`}>
             {c}
           </button>
         ))}
       </div>
-      {!ready && isOwner && <div className="mx-4 mt-2 rounded-xl bg-amber-100 p-3 text-xs text-amber-900">The Market can&apos;t hold items until the 0412 SQL is run. Until then saves stay on this device.</div>}
       {shown.length === 0 ? (
-        <Empty
-          title="No listings yet"
-          body={isOwner ? "The Market shows real items you add. Tap + Add item to put the first one up." : "Real items show up here as the company adds them. Do a job in the meantime to build up cash."}
-        />
+        <Empty title="No deals yet" body="When you spot something for sale that's worth flipping (Marketplace, a yard sale, a client getting rid of it), add it here with the link and photos." action={<Btn onClick={add}>Add the first deal</Btn>} />
       ) : (
         <div className="grid grid-cols-2 gap-3 p-4">
           {shown.map((i) => {
@@ -328,9 +346,12 @@ function Market({ items, state, isOwner, ready, open, add }: { items: FlipItem[]
                 <div className="p-2.5">
                   <div className="text-base font-bold">{$(i.askingPrice)}</div>
                   <div className="truncate text-xs text-black/70">{i.title}</div>
-                  <div className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${m.profit > 0 ? "bg-lime-100 text-lime-800" : "bg-red-100 text-red-700"}`}>
-                    Est. {$(i.resaleValue)} · {m.profit >= 0 ? "+" : "−"}{$(Math.abs(m.profit))}
-                  </div>
+                  {m.verdict !== "unknown" && (
+                    <div className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${m.profit > 0 ? "bg-lime-100 text-lime-800" : "bg-red-100 text-red-700"}`}>
+                      Resale {$(i.resaleEstimate)} · {m.profit >= 0 ? "+" : "−"}
+                      {$(Math.abs(m.profit))}
+                    </div>
+                  )}
                 </div>
               </button>
             );
@@ -341,25 +362,25 @@ function Market({ items, state, isOwner, ready, open, add }: { items: FlipItem[]
   );
 }
 
-function ItemScreen({ item, state, isOwner, back, apply, offer, toDeals, remove }: { item?: FlipItem; state: FlipState; isOwner: boolean; back: () => void; apply: (r: Result) => boolean; offer: () => void; toDeals: () => void; remove: (id: string) => void }) {
+function ItemScreen({ item, back, save, setAsk, say, edit, toDeals, toGarage }: { item?: FlipItem; back: () => void; save: Save; setAsk: (a: Ask) => void; say: (m: string) => void; edit: () => void; toDeals: () => void; toGarage: () => void }) {
   const [shot, setShot] = useState(0);
-  const [checked, setChecked] = useState(false);
-  const [chat, setChat] = useState<string | null>(null);
+  const [offering, setOffering] = useState(false);
   if (!item) {
     return (
       <Overlay>
-        <Head title="Listing" back={back} />
-        <Empty title="Gone" body="This item was taken off the Market." />
+        <Head title="Deal" back={back} />
+        <Empty title="Gone" body="This item isn't here anymore." />
       </Overlay>
     );
   }
-  const deal = state.deals.find((d) => d.itemId === item.id);
-  const m = marginFor(item, deal?.status === "accepted" || deal?.status === "countered" ? deal.price : item.askingPrice, vehicleOf(state).gasPerSize);
+  const price = item.boughtPrice ?? item.sellerCounter ?? item.offerAmount ?? item.askingPrice;
+  const m = marginFor(item, price);
+  const open = item.status === "found" || item.status === "negotiating";
   return (
     <Overlay>
-      <Head title={item.title} back={back} />
+      <Head title={item.title} back={back} right={<Btn kind="ghost" className="!px-3 !py-1.5" onClick={edit}>Edit</Btn>} />
       <div className="relative">
-        {item.photos.length > 0 ? <img src={item.photos[shot]} alt={item.title} className="aspect-[4/3] w-full object-cover" /> : <Photo item={item} className="aspect-[4/3] w-full" />}
+        {item.photos.length > 0 ? <img src={item.photos[Math.min(shot, item.photos.length - 1)]} alt={item.title} className="aspect-[4/3] w-full object-cover" /> : <Photo item={item} className="aspect-[4/3] w-full" />}
         {item.photos.length > 1 && (
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5">
             {item.photos.map((p, i) => (
@@ -370,86 +391,102 @@ function ItemScreen({ item, state, isOwner, back, apply, offer, toDeals, remove 
       </div>
       <div className="space-y-4 p-4">
         <div>
-          <div className="text-2xl font-bold">{$(item.askingPrice)}</div>
-          <div className="text-sm text-black/60">
-            {item.condition} · {item.category}
-            {item.location ? ` · ${item.location}` : ""} · takes {item.size} truck space{item.size > 1 ? "s" : ""}
+          <div className="text-2xl font-bold">
+            {$(item.askingPrice)} <span className="text-sm font-normal text-black/50">asking</span>
           </div>
+          <div className="text-sm text-black/60">{[item.category, item.location, item.sellerName && `Seller: ${item.sellerName}`].filter(Boolean).join(" · ")}</div>
+          {item.addedByName && <div className="text-xs text-black/40">Added by {item.addedByName}</div>}
         </div>
         {item.description && <p className="whitespace-pre-line text-sm">{item.description}</p>}
+        {item.sourceUrl && (
+          <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm font-semibold text-[#0e7c74]">
+            Open the seller&apos;s listing <ExternalLink size={14} />
+          </a>
+        )}
 
-        <div className="rounded-2xl bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="font-bold">Price check</div>
-            {!checked && <Btn kind="ghost" className="!py-1.5" onClick={() => setChecked(true)}>Run it</Btn>}
-          </div>
-          {checked && (
+        <Card>
+          <div className="font-bold">Price check</div>
+          {m.verdict === "unknown" ? (
+            <div className="mt-1 text-sm text-black/60">Add the asking price and what it resells for (Edit) to see the margin.</div>
+          ) : (
             <div className="mt-2 space-y-1 text-sm">
-              <Line a="Resells for" b={$(m.resale)} />
-              <Line a={deal?.status === "accepted" ? "Your price" : "Buy at"} b={`− ${$(m.buy)}`} />
+              <Line a="Resells for (estimate)" b={$(m.resale)} />
+              <Line a={item.boughtPrice !== null ? "Paid" : item.sellerCounter !== null ? "Their counter" : item.offerAmount !== null ? "Your offer" : "Asking"} b={`− ${$(m.buy)}`} />
               <Line a="Repairs" b={`− ${$(m.repairs)}`} />
-              <Line a="Gas there and back" b={`− ${$(m.gas)}`} />
-              <div className="flex justify-between border-t border-black/10 pt-1 font-bold">
-                <span>Profit</span>
-                <span className={m.profit >= 0 ? "text-lime-700" : "text-red-600"}>
-                  {m.profit >= 0 ? "" : "−"}{$(Math.abs(m.profit))} ({m.percent}%)
-                </span>
-              </div>
-              <div className="text-xs text-black/60">{m.verdict === "great" ? "Great flip." : m.verdict === "ok" ? "Decent. Try for a lower price." : m.verdict === "thin" ? "Thin margin. Only worth it with a lower price." : "You'd lose money at this price."}</div>
+              <Line a="Gas and other" b={`− ${$(m.other)}`} />
+              <Line
+                strong
+                a="Profit"
+                b={
+                  <span className={m.profit >= 0 ? "text-lime-700" : "text-red-600"}>
+                    {m.profit < 0 ? "−" : ""}
+                    {$(Math.abs(m.profit))} ({m.percent}%)
+                  </span>
+                }
+              />
+              <div className="text-xs text-black/60">{m.verdict === "great" ? "Great flip." : m.verdict === "ok" ? "Decent. Try for a lower price." : m.verdict === "thin" ? "Thin. Only worth it at a lower price." : "You'd lose money at this price."}</div>
             </div>
           )}
-        </div>
+        </Card>
 
-        {deal && (
-          <div className="rounded-2xl bg-[#e7f3f1] p-3 text-sm">
-            <div className="text-xs font-semibold text-black/50">Seller</div>
-            <div>“{deal.message}”</div>
-          </div>
-        )}
-        {chat && (
-          <div className="rounded-2xl bg-[#e7f3f1] p-3 text-sm">
-            <div className="text-xs font-semibold text-black/50">Seller</div>
-            <div>“{chat}”</div>
-          </div>
+        {item.status === "negotiating" && (
+          <Card className="space-y-1 text-sm">
+            <Line a="Your offer" b={$(item.offerAmount)} />
+            {item.sellerCounter !== null && <Line a="Their counter" b={$(item.sellerCounter)} />}
+            {item.meetupAt && <Line a="Meetup" b={`${shortDate(item.meetupAt)}${item.meetupPlace ? `, ${item.meetupPlace}` : ""}`} />}
+          </Card>
         )}
 
-        {deal?.status === "accepted" ? (
-          <Btn className="w-full" onClick={toDeals}>Deal agreed at {$(deal.price)}. Go meet the seller</Btn>
-        ) : deal?.status === "walked" ? (
-          <div className="text-center text-sm text-black/60">This seller stopped answering you.</div>
-        ) : (
+        {open && (
           <div className="grid grid-cols-3 gap-2">
-            <Btn kind="ghost" onClick={() => setChat(item.repairCost > 0 ? "Yes, still available. It needs a little work, priced to match." : "Yes, still available! Works like it should.")}>Message</Btn>
-            <Btn kind="dark" onClick={() => apply(makeOffer(state, item, item.askingPrice, now()))}>Meet up</Btn>
-            <Btn onClick={offer}>Make offer</Btn>
+            <Btn kind="ghost" onClick={() => copy(offerMessage(item, item.offerAmount ?? item.askingPrice ?? 0), say, "Message")}>Copy message</Btn>
+            <Btn onClick={() => setOffering(true)}>{item.status === "negotiating" ? "New offer" : "Make offer"}</Btn>
+            <Btn kind="dark" onClick={() => setAsk(boughtAsk(item, save, say, toGarage))}>Bought it</Btn>
           </div>
         )}
-        {deal?.status === "countered" && (
-          <Btn kind="ghost" className="w-full" onClick={() => apply(acceptCounter(state, deal.id, now()))}>Take their {$(deal.price)} counter</Btn>
-        )}
-        {isOwner && (
-          <button type="button" onClick={() => window.confirm("Take this item off the Market for everyone?") && remove(item.id)} className="w-full pt-2 text-center text-xs text-red-600 underline">
-            Owner: take off the Market
+        {open && (
+          <button
+            type="button"
+            onClick={async () => {
+              if (await save(item.id, {}, "passed")) {
+                say("Passed on it.");
+                back();
+              }
+            }}
+            className="w-full text-center text-xs text-black/50 underline"
+          >
+            Pass on this deal
           </button>
         )}
+        {item.status === "passed" && (
+          <Btn kind="ghost" className="w-full" onClick={async () => void ((await save(item.id, {}, "found")) && say("Back on the Market."))}>
+            Put back on the Market
+          </Btn>
+        )}
+        {item.notes && <p className="whitespace-pre-line rounded-xl bg-black/5 p-3 text-xs">{item.notes}</p>}
       </div>
+      {offering && (
+        <OfferSheet
+          item={item}
+          close={() => setOffering(false)}
+          send={async (amount) => {
+            if (await save(item.id, { offerAmount: amount, sellerCounter: null }, "negotiating")) {
+              setOffering(false);
+              await copy(offerMessage(item, amount), say, "Offer logged. Message");
+              toDeals();
+            }
+          }}
+        />
+      )}
     </Overlay>
   );
 }
 
-function Line({ a, b }: { a: string; b: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-black/70">{a}</span>
-      <span>{b}</span>
-    </div>
-  );
-}
-
 function OfferSheet({ item, close, send }: { item: FlipItem; close: () => void; send: (n: number) => void }) {
-  const [amount, setAmount] = useState(Math.round((item.askingPrice * 0.85) / 5) * 5);
-  const step = item.askingPrice >= 500 ? 25 : 5;
-  const fb = offerFeedback(item.askingPrice, amount);
+  const asking = item.askingPrice ?? 0;
+  const [amount, setAmount] = useState(Math.round((asking * 0.85) / 5) * 5 || 0);
+  const step = asking >= 500 ? 25 : 5;
+  const fb = offerFeedback(asking, amount);
   return (
     <div className="absolute inset-0 z-40 flex items-end bg-black/40" onClick={close}>
       <div className="w-full rounded-t-3xl bg-white p-5 pb-8" onClick={(e) => e.stopPropagation()}>
@@ -464,7 +501,7 @@ function OfferSheet({ item, close, send }: { item: FlipItem; close: () => void; 
           </button>
         </div>
         <div className="mt-5 flex items-center justify-center gap-4">
-          <button type="button" aria-label="Lower" onClick={() => setAmount((a) => Math.max(step, a - step))} className="rounded-full border border-black/15 p-2">
+          <button type="button" aria-label="Lower" onClick={() => setAmount((a) => Math.max(0, a - step))} className="rounded-full border border-black/15 p-2">
             <Minus size={18} />
           </button>
           <div className="flex items-center text-3xl font-bold">
@@ -475,10 +512,15 @@ function OfferSheet({ item, close, send }: { item: FlipItem; close: () => void; 
             <Plus size={18} />
           </button>
         </div>
-        <div className="mt-2 text-center text-sm">
-          <span className="font-semibold">{fb.discount > 0 ? `${fb.discount}% off` : "Full price"}</span> · <span className="text-black/60">{fb.label}</span>
-        </div>
-        <Btn className="mt-5 w-full" onClick={() => send(amount)}>Send offer</Btn>
+        {asking > 0 && (
+          <div className="mt-2 text-center text-sm">
+            <span className="font-semibold">{fb.discount > 0 ? `${fb.discount}% off` : "Full price"}</span> · <span className="text-black/60">{fb.label}</span>
+          </div>
+        )}
+        <Btn className="mt-5 w-full" disabled={amount <= 0} onClick={() => send(amount)}>
+          Log offer and copy message
+        </Btn>
+        <p className="mt-2 text-center text-[11px] text-black/50">You send it to the seller (Marketplace, text). This logs it so the team can see it.</p>
       </div>
     </div>
   );
@@ -486,13 +528,13 @@ function OfferSheet({ item, close, send }: { item: FlipItem; close: () => void; 
 
 /* ---------- Deals ---------- */
 
-function Deals({ state, itemById, apply, goMarket, open, goGarage }: { state: FlipState; itemById: Map<string, FlipItem>; apply: (r: Result) => boolean; goMarket: () => void; open: (id: string) => void; goGarage: () => void }) {
-  const pickups = state.owned.filter((o) => o.where === "seller");
-  if (state.deals.length === 0 && pickups.length === 0) {
+function Deals({ items, open, goMarket, save, setAsk, say }: { items: FlipItem[]; open: (id: string) => void; goMarket: () => void; save: Save; setAsk: (a: Ask) => void; say: (m: string) => void }) {
+  const deals = items.filter((i) => i.status === "negotiating").sort((a, b) => (a.meetupAt ?? "9").localeCompare(b.meetupAt ?? "9"));
+  if (deals.length === 0) {
     return (
       <div>
         <Head title="Deals" />
-        <Empty title="No deals yet" body="Open a listing to make your first offer." action={<Btn onClick={goMarket}>Browse listings</Btn>} />
+        <Empty title="No deals yet" body="Open something on the Market and make an offer. It shows up here until you buy it." action={<Btn onClick={goMarket}>Browse the Market</Btn>} />
       </div>
     );
   }
@@ -500,43 +542,63 @@ function Deals({ state, itemById, apply, goMarket, open, goGarage }: { state: Fl
     <div>
       <Head title="Deals" />
       <div className="space-y-3 p-4">
-        {pickups.map((o) => (
-          <div key={o.uid} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm">
-            <Photo item={o} className="h-16 w-16 shrink-0 rounded-xl" />
-            <div className="flex-1">
-              <div className="font-semibold">{o.title}</div>
-              <div className="text-xs text-black/60">Paid {$(o.paid)} · waiting at the seller&apos;s</div>
-              <Btn className="mt-2 !py-1.5" onClick={() => apply(haulHome(state, o.uid)) && goGarage()}>Load up and drive home ({$(o.size * vehicleOf(state).gasPerSize)} gas)</Btn>
-            </div>
-          </div>
-        ))}
-        {state.deals.map((d) => (
-          <div key={d.id} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm">
-            <button type="button" onClick={() => open(d.itemId)}>
-              <Photo item={{ photos: d.photo ? [d.photo] : [], category: itemById.get(d.itemId)?.category ?? "Other", title: d.title }} className="h-16 w-16 shrink-0 rounded-xl" />
+        {deals.map((d) => (
+          <Card key={d.id} className="flex gap-3">
+            <button type="button" onClick={() => open(d.id)} className="shrink-0">
+              <Photo item={d} className="h-16 w-16 rounded-xl" />
             </button>
-            <div className="flex-1">
-              <div className="flex justify-between">
-                <span className="font-semibold">{d.title}</span>
-                <span className={`text-xs font-bold ${d.status === "accepted" ? "text-lime-700" : d.status === "walked" ? "text-red-600" : "text-amber-700"}`}>
-                  {d.status === "accepted" ? "Agreed" : d.status === "countered" ? "Counter" : d.status === "walked" ? "Seller left" : "Declined"}
-                </span>
-              </div>
+            <div className="min-w-0 flex-1">
+              <button type="button" onClick={() => open(d.id)} className="block truncate text-left font-semibold">
+                {d.title}
+              </button>
               <div className="text-xs text-black/60">
-                Asking {$(d.asking)} · you offered {$(d.offer)}
-                {d.status === "countered" ? ` · they want ${$(d.price)}` : ""}
+                Asking {$(d.askingPrice)} · offered {$(d.offerAmount)}
+                {d.sellerCounter !== null ? ` · counter ${$(d.sellerCounter)}` : ""}
               </div>
-              <div className="mt-1 text-xs italic">“{d.message}”</div>
-              {d.status === "accepted" && <Btn className="mt-2 !py-1.5" onClick={() => apply(meetAndPay(state, d.id, itemById.get(d.itemId)))}>Meet seller and pay {$(d.price)}</Btn>}
-              {d.status === "countered" && (
-                <div className="mt-2 flex gap-2">
-                  <Btn className="!py-1.5" onClick={() => apply(acceptCounter(state, d.id, now()))}>Accept {$(d.price)}</Btn>
-                  <Btn kind="ghost" className="!py-1.5" onClick={() => open(d.itemId)}>Counter</Btn>
+              {d.meetupAt && (
+                <div className="text-xs font-semibold text-[#0e7c74]">
+                  Meet {shortDate(d.meetupAt)}
+                  {d.meetupPlace ? `, ${d.meetupPlace}` : ""}
                 </div>
               )}
-              {d.status === "declined" && <Btn kind="ghost" className="mt-2 !py-1.5" onClick={() => open(d.itemId)}>Try again</Btn>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Btn
+                  kind="ghost"
+                  className="!px-3 !py-1.5"
+                  onClick={() =>
+                    setAsk({
+                      title: "Seller answered",
+                      fields: [{ key: "sellerCounter", label: "Their counter (blank if none)", type: "money", value: d.sellerCounter === null ? "" : String(d.sellerCounter) }],
+                      button: "Save",
+                      run: async (v) => void ((await save(d.id, v)) && say("Saved.")),
+                    })
+                  }
+                >
+                  Counter
+                </Btn>
+                <Btn
+                  kind="ghost"
+                  className="!px-3 !py-1.5"
+                  onClick={() =>
+                    setAsk({
+                      title: "Set the meetup",
+                      fields: [
+                        { key: "meetupAt", label: "When", type: "datetime", value: localInput(d.meetupAt) },
+                        { key: "meetupPlace", label: "Where", value: d.meetupPlace },
+                      ],
+                      button: "Save meetup",
+                      run: async (v) => void ((await save(d.id, { meetupPlace: v.meetupPlace, meetupAt: v.meetupAt ? new Date(v.meetupAt).toISOString() : null })) && say("Meetup saved.")),
+                    })
+                  }
+                >
+                  Meetup
+                </Btn>
+                <Btn className="!px-3 !py-1.5" onClick={() => setAsk(boughtAsk(d, save, say))}>
+                  Bought it
+                </Btn>
+              </div>
             </div>
-          </div>
+          </Card>
         ))}
       </div>
     </div>
@@ -545,56 +607,67 @@ function Deals({ state, itemById, apply, goMarket, open, goGarage }: { state: Fl
 
 /* ---------- Sell ---------- */
 
-function Sell({ state, stats, draft, listing, goGarage }: { state: FlipState; stats: ReturnType<typeof sellStats>; draft: (uid: string) => void; listing: (uid: string) => void; goGarage: () => void }) {
-  const inGarage = state.owned.filter((o) => o.where === "garage");
+function Sell({ items, draft, listing, goGarage }: { items: FlipItem[]; draft: (id: string) => void; listing: (id: string) => void; goGarage: () => void }) {
+  const stats = sellStats(items);
+  const ready = items.filter((i) => i.status === "bought");
+  const listed = items.filter((i) => i.status === "listed");
+  const sold = items.filter((i) => i.status === "sold");
   return (
     <div>
       <Head title="Sell" />
       <div className="grid grid-cols-3 gap-2 px-4 pt-3">
-        <Stat label="Active" value={String(stats.active)} />
+        <Stat label="Listed" value={String(stats.listed)} />
         <Stat label="Sold" value={String(stats.sold)} />
         <Stat label="Profit" value={`${stats.profit < 0 ? "−" : ""}${$(Math.abs(stats.profit))}`} />
       </div>
-      {inGarage.length === 0 ? (
-        <Empty title="Nothing to sell" body="Buy something on the Market and bring it to your garage. It shows up here ready to list." action={<Btn kind="ghost" onClick={goGarage}>Open garage</Btn>} />
-      ) : (
-        <div className="space-y-3 p-4">
-          {inGarage.map((o) => {
-            const worth = worthOf(o);
-            const cost = o.paid + o.spent;
-            const live = o.listing?.status === "live";
-            return (
-              <div key={o.uid} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm">
-                <Photo item={o} className="h-20 w-20 shrink-0 rounded-xl" />
-                <div className="flex-1">
-                  <div className="font-semibold">{o.title}</div>
-                  <div className="text-xs text-black/60">
-                    Worth {$(worth)} · cost {$(cost)} · margin <span className={worth - cost >= 0 ? "text-lime-700" : "text-red-600"}>{$(worth - cost)}</span>
-                  </div>
-                  {live ? (
-                    <Btn className="mt-2 !py-1.5" onClick={() => listing(o.uid)}>
-                      Listed at {$(o.listing!.price)} · {o.listing!.offers.length} offer{o.listing!.offers.length === 1 ? "" : "s"}
-                    </Btn>
-                  ) : (
-                    <Btn className="mt-2 !py-1.5" onClick={() => draft(o.uid)}>New listing</Btn>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {listed.length === 0 && ready.length === 0 && sold.length === 0 && (
+        <Empty title="Nothing to sell yet" body="Once you buy something it waits in the Garage. List it from here or there." action={<Btn kind="ghost" onClick={goGarage}>Open the Garage</Btn>} />
       )}
-      {state.sold.length > 0 && (
+      <div className="space-y-3 p-4">
+        {listed.map((i) => (
+          <Card key={i.id} className="flex gap-3">
+            <Photo item={i} className="h-20 w-20 shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold">{i.listingTitle || i.title}</div>
+              <div className="text-xs text-black/60">
+                Listed {$(i.listPrice)} · cost {$(costIn(i))} · {i.listings.length ? i.listings.map((l) => l.platform).join(", ") : "not posted yet"}
+              </div>
+              <Btn className="mt-2 !py-1.5" onClick={() => listing(i.id)}>
+                {i.offers.length} offer{i.offers.length === 1 ? "" : "s"} · open
+              </Btn>
+            </div>
+          </Card>
+        ))}
+        {ready.map((i) => (
+          <Card key={i.id} className="flex gap-3">
+            <Photo item={i} className="h-20 w-20 shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold">{i.title}</div>
+              <div className="text-xs text-black/60">
+                In the garage · cost {$(costIn(i))} · resale {$(i.resaleEstimate)}
+              </div>
+              <Btn className="mt-2 !py-1.5" onClick={() => draft(i.id)}>
+                New listing
+              </Btn>
+            </div>
+          </Card>
+        ))}
+      </div>
+      {sold.length > 0 && (
         <div className="px-4 pb-6">
           <div className="mb-2 text-sm font-bold">Sold</div>
-          {state.sold.slice(0, 20).map((r) => (
-            <div key={r.uid} className="flex justify-between border-b border-black/5 py-1.5 text-sm">
-              <span className="truncate">{r.title}</span>
-              <span className={r.soldFor - r.cost >= 0 ? "text-lime-700" : "text-red-600"}>
-                {$(r.soldFor)} ({r.soldFor - r.cost >= 0 ? "+" : "−"}{$(Math.abs(r.soldFor - r.cost))})
-              </span>
-            </div>
-          ))}
+          {sold.map((r) => {
+            const p = profitOf(r) ?? 0;
+            return (
+              <button key={r.id} type="button" onClick={() => listing(r.id)} className="flex w-full justify-between border-b border-black/5 py-1.5 text-left text-sm">
+                <span className="truncate">{r.title}</span>
+                <span className={p >= 0 ? "text-lime-700" : "text-red-600"}>
+                  {$(r.soldPrice)} ({p >= 0 ? "+" : "−"}
+                  {$(Math.abs(p))})
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -610,32 +683,28 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Draft({ owned, back, publish }: { owned?: Owned; back: () => void; publish: (input: { title: string; description: string; price: number }) => void }) {
-  const worth = owned ? worthOf(owned) : 0;
-  const [title, setTitle] = useState(owned?.title ?? "");
-  const [description, setDescription] = useState(owned?.description ?? "");
-  const [price, setPrice] = useState(worth);
-  if (!owned) return null;
+function Draft({ item, back, save, say }: { item?: FlipItem; back: () => void; save: (patch: Record<string, unknown>, list: boolean) => void; say: (m: string) => void }) {
+  const worth = item?.resaleEstimate ?? item?.listPrice ?? 0;
+  const [title, setTitle] = useState(item?.listingTitle || item?.title || "");
+  const [description, setDescription] = useState(item?.listingText || item?.description || "");
+  const [price, setPrice] = useState(item?.listPrice ?? worth);
+  if (!item) return null;
   const shortcuts = priceShortcuts(worth);
-  const quality = listingQuality({ title, description, photos: owned.photos.length, repaired: owned.repaired || owned.repairCost <= 0 });
+  const quality = listingQuality({ title, description, photos: item.photos.length });
   const step = worth >= 500 ? 25 : 5;
+  const cost = costIn(item);
   return (
     <Overlay>
-      <Head title="New listing" back={back} />
+      <Head title="Listing" back={back} />
       <div className="space-y-4 p-4">
-        <div className="flex gap-2 overflow-x-auto">
-          {(owned.photos.length ? owned.photos : [""]).slice(0, 4).map((p, i) => (
-            <Photo key={i} item={{ ...owned, photos: p ? [p] : [] }} className="h-24 w-24 shrink-0 rounded-xl" />
-          ))}
-        </div>
-        {!owned.repaired && owned.repairCost > 0 && <div className="rounded-xl bg-amber-100 p-3 text-xs text-amber-900">This still needs work. Fix it in the Garage first and it sells for {$(owned.resaleValue)}.</div>}
+        <div className="flex gap-2 overflow-x-auto">{item.photos.length ? item.photos.map((p) => <img key={p} src={p} alt="" className="h-24 w-24 shrink-0 rounded-xl object-cover" />) : <Photo item={item} className="h-24 w-24 rounded-xl" />}</div>
         <label className="block text-sm font-semibold">
           Title
           <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-normal" />
         </label>
         <label className="block text-sm font-semibold">
           Description
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-normal" />
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={5} className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-normal" />
         </label>
         <div className="flex flex-wrap gap-2">
           {PHRASE_CHIPS.map((c) => (
@@ -644,7 +713,7 @@ function Draft({ owned, back, publish }: { owned?: Owned; back: () => void; publ
             </button>
           ))}
         </div>
-        <div className="rounded-2xl bg-white p-3 shadow-sm">
+        <Card>
           <div className="flex justify-between text-sm">
             <span className="font-semibold">Listing quality</span>
             <span>
@@ -654,310 +723,405 @@ function Draft({ owned, back, publish }: { owned?: Owned; back: () => void; publ
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/10">
             <div className="h-full bg-[#84cc16]" style={{ width: `${quality}%` }} />
           </div>
-          <div className="mt-1 text-xs text-black/60">{quality >= 80 ? "Buyers will trust this one." : "A longer description and a clear title get more and better offers."}</div>
-        </div>
-        <div className="rounded-2xl bg-white p-3 shadow-sm">
+          <div className="mt-1 text-xs text-black/60">{quality >= 80 ? "Buyers will trust this one." : "A clear title, a real description and more photos get more offers."}</div>
+        </Card>
+        <Card>
           <div className="text-sm font-semibold">Price</div>
           <div className="mt-2 flex items-center justify-center gap-4">
             <button type="button" aria-label="Lower" onClick={() => setPrice((p) => Math.max(step, p - step))} className="rounded-full border border-black/15 p-2">
               <Minus size={18} />
             </button>
-            <div className="text-3xl font-bold">{$(price)}</div>
+            <div className="flex items-center text-3xl font-bold">
+              $
+              <input inputMode="numeric" value={price} onChange={(e) => setPrice(Number(e.target.value.replace(/\D/g, "")) || 0)} className="w-28 bg-transparent text-center outline-none" />
+            </div>
             <button type="button" aria-label="Raise" onClick={() => setPrice((p) => p + step)} className="rounded-full border border-black/15 p-2">
               <Plus size={18} />
             </button>
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-            <Btn kind="ghost" className="!px-1" onClick={() => setPrice(shortcuts.quick)}>Quick sale {$(shortcuts.quick)}</Btn>
-            <Btn kind="ghost" className="!px-1" onClick={() => setPrice(shortcuts.resale)}>Resale {$(shortcuts.resale)}</Btn>
-            <Btn kind="ghost" className="!px-1" onClick={() => setPrice(shortcuts.ambitious)}>Ambitious {$(shortcuts.ambitious)}</Btn>
+          <div className="mt-1 text-center text-xs text-black/60">
+            Cost so far {$(cost)} · profit at this price{" "}
+            <span className={price - cost >= 0 ? "text-lime-700" : "text-red-600"}>
+              {price - cost < 0 ? "−" : ""}
+              {$(Math.abs(price - cost))}
+            </span>
           </div>
-        </div>
-        <Btn className="w-full" onClick={() => publish({ title, description, price })}>Publish</Btn>
-        <p className="text-center text-[11px] text-black/50">This is the game: nothing is posted anywhere real.</p>
+          {worth > 0 && (
+            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+              <Btn kind="ghost" className="!px-1" onClick={() => setPrice(shortcuts.quick)}>
+                Quick sale {$(shortcuts.quick)}
+              </Btn>
+              <Btn kind="ghost" className="!px-1" onClick={() => setPrice(shortcuts.resale)}>
+                Resale {$(shortcuts.resale)}
+              </Btn>
+              <Btn kind="ghost" className="!px-1" onClick={() => setPrice(shortcuts.ambitious)}>
+                Ambitious {$(shortcuts.ambitious)}
+              </Btn>
+            </div>
+          )}
+        </Card>
+        <Btn kind="ghost" className="w-full" onClick={() => copy(listingCopy({ listingTitle: title, title: item.title, listingText: description, listPrice: price, location: item.location }), say, "Listing text")}>
+          Copy listing text
+        </Btn>
+        {item.status === "listed" ? (
+          <Btn className="w-full" onClick={() => save({ listingTitle: title, listingText: description, listPrice: price }, false)}>
+            Save changes
+          </Btn>
+        ) : (
+          <Btn className="w-full" disabled={price <= 0} onClick={() => save({ listingTitle: title, listingText: description, listPrice: price }, true)}>
+            Mark as listed
+          </Btn>
+        )}
+        <p className="text-center text-[11px] text-black/50">Post it on Marketplace yourself with the copied text and photos, then add the link on the listing.</p>
       </div>
     </Overlay>
   );
 }
 
-function ListingScreen({ owned, back, apply, state }: { owned?: Owned; back: () => void; apply: (r: Result) => boolean; state: FlipState }) {
-  if (!owned?.listing) {
+function ListingScreen({ item, back, save, setAsk, say, draft }: { item?: FlipItem; back: () => void; save: Save; setAsk: (a: Ask) => void; say: (m: string) => void; draft: () => void }) {
+  if (!item) {
     return (
       <Overlay>
         <Head title="Listing" back={back} />
-        <Empty title="Sold" body="This one is gone. Nice work." />
+        <Empty title="Gone" body="This item isn't here anymore." />
       </Overlay>
     );
   }
-  const l = owned.listing;
-  const cost = owned.paid + owned.spent + owned.size * vehicleOf(state).gasPerSize;
+  const cost = costIn(item);
+  const sold = item.status === "sold";
+  const offers = [...item.offers].sort((a, b) => b.amount - a.amount);
+  const markSold = (amount: number | null, buyer: string) =>
+    setAsk({
+      title: "Sold",
+      note: "Log what you really got once it's delivered and paid.",
+      fields: [
+        { key: "soldPrice", label: "Sold for", type: "money", value: amount === null ? String(item.listPrice ?? "") : String(amount) },
+        { key: "soldTo", label: "Buyer", value: buyer },
+        { key: "otherCosts", label: "Gas and other costs (total)", type: "money", value: String(item.otherCosts || "") },
+      ],
+      button: "Mark sold",
+      run: async (v) => void ((await save(item.id, v, "sold")) && say("Sold. Nice work.")),
+    });
   return (
     <Overlay>
-      <Head title={l.title} back={back} />
+      <Head
+        title={item.listingTitle || item.title}
+        back={back}
+        right={
+          !sold ? (
+            <Btn kind="ghost" className="!px-3 !py-1.5" onClick={draft}>
+              Edit
+            </Btn>
+          ) : undefined
+        }
+      />
       <div className="space-y-3 p-4">
         <div className="flex gap-3">
-          <Photo item={owned} className="h-20 w-20 rounded-xl" />
+          <Photo item={item} className="h-20 w-20 rounded-xl" />
           <div className="text-sm">
-            <div className="text-xl font-bold">{$(l.price)}</div>
+            <div className="text-xl font-bold">{sold ? `Sold ${$(item.soldPrice)}` : item.status === "listed" ? $(item.listPrice) : "Not listed"}</div>
             <div className="text-black/60">
-              Quality {l.quality}/100 · worth {$(worthOf(owned))}
+              Cost {$(cost)} (paid {$(item.boughtPrice)}, repairs {$(item.repairSpent)}, other {$(item.otherCosts)})
             </div>
-            <div className="text-black/60">Break even at {$(cost)} (incl. delivery gas)</div>
+            {sold && (
+              <div className="font-semibold text-lime-700">
+                Profit {$(profitOf(item))}
+                {item.soldTo ? ` · ${item.soldTo}` : ""}
+              </div>
+            )}
           </div>
         </div>
-        <div className="text-sm font-bold">Offers {l.offers.length > 0 ? `(${l.offers.length}, best first)` : ""}</div>
-        {l.offers.length === 0 && <div className="rounded-2xl bg-white p-4 text-sm text-black/60 shadow-sm">No offers yet. Buyers write in every so often. If nobody bites, a lower price or a better description helps.</div>}
-        {l.offers.map((o) => (
-          <div key={o.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e7f3f1] font-bold text-[#0e7c74]">{o.buyer[0]}</div>
-            <div className="flex-1">
+
+        <div className="flex items-center justify-between pt-2 text-sm font-bold">
+          <span>Posted on</span>
+          {!sold && (
+            <button
+              type="button"
+              className="text-xs font-semibold text-[#0e7c74]"
+              onClick={() =>
+                setAsk({
+                  title: "Add a listing link",
+                  note: `Sites: ${PLATFORMS.join(", ")}.`,
+                  fields: [
+                    { key: "platform", label: "Site", value: "Facebook Marketplace" },
+                    { key: "url", label: "Link (https://…)" },
+                  ],
+                  button: "Add link",
+                  run: async (v) => void ((await save(item.id, { listings: [...item.listings, { platform: v.platform, url: v.url }] })) && say("Link added.")),
+                })
+              }
+            >
+              + Add link
+            </button>
+          )}
+        </div>
+        {item.listings.length === 0 && <div className="text-xs text-black/50">Not posted anywhere yet.</div>}
+        {item.listings.map((l) => (
+          <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-xl bg-white px-3 py-2 text-sm shadow-sm">
+            {l.platform} <ExternalLink size={14} />
+          </a>
+        ))}
+
+        <div className="flex items-center justify-between pt-2 text-sm font-bold">
+          <span>Buyer offers {offers.length ? "(best first)" : ""}</span>
+          {!sold && (
+            <button
+              type="button"
+              className="text-xs font-semibold text-[#0e7c74]"
+              onClick={() =>
+                setAsk({
+                  title: "Log a buyer offer",
+                  fields: [
+                    { key: "buyer", label: "Buyer" },
+                    { key: "amount", label: "Offer", type: "money" },
+                    { key: "note", label: "Note (pickup time, etc.)" },
+                  ],
+                  button: "Log offer",
+                  run: async (v) => void ((await save(item.id, { offers: [...item.offers, { id: "", buyer: v.buyer, amount: Number(v.amount.replace(/\D/g, "")), note: v.note, at: nowIso() }] })) && say("Offer logged.")),
+                })
+              }
+            >
+              + Log offer
+            </button>
+          )}
+        </div>
+        {offers.length === 0 && <Card className="text-sm text-black/60">No offers logged. When a buyer messages a price, log it here so you can compare.</Card>}
+        {offers.map((o) => (
+          <Card key={o.id} className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e7f3f1] font-bold text-[#0e7c74]">{(o.buyer || "?")[0]}</div>
+            <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold">
-                {o.buyer} · {$(o.amount)}
+                {o.buyer || "Buyer"} · {$(o.amount)}
               </div>
-              <div className="text-xs text-black/60">
-                “{o.note}” · <span className={o.amount - cost >= 0 ? "text-lime-700" : "text-red-600"}>{o.amount - cost >= 0 ? "+" : "−"}{$(Math.abs(o.amount - cost))}</span>
+              <div className="truncate text-xs text-black/60">
+                {o.note ? `${o.note} · ` : ""}
+                <span className={o.amount - cost >= 0 ? "text-lime-700" : "text-red-600"}>
+                  {o.amount - cost >= 0 ? "+" : "−"}
+                  {$(Math.abs(o.amount - cost))}
+                </span>
               </div>
             </div>
-            <Btn className="!px-3 !py-1.5" onClick={() => apply(acceptAndDeliver(state, owned.uid, o.id, now())) && back()}>Deliver</Btn>
-          </div>
+            {!sold && (
+              <Btn className="!px-3 !py-1.5" onClick={() => markSold(o.amount, o.buyer)}>
+                Accept
+              </Btn>
+            )}
+          </Card>
         ))}
-        <Btn kind="ghost" className="w-full" onClick={() => apply(unlist(state, owned.uid)) && back()}>Take listing down</Btn>
+        {!sold && (
+          <Btn kind="dark" className="w-full" onClick={() => markSold(null, "")}>
+            Sold it (delivered and paid)
+          </Btn>
+        )}
+        {item.status === "listed" && (
+          <Btn
+            kind="ghost"
+            className="w-full"
+            onClick={async () => {
+              if (await save(item.id, {}, "bought")) {
+                say("Taken down. Back in the Garage.");
+                back();
+              }
+            }}
+          >
+            Take listing down
+          </Btn>
+        )}
+        {sold && (
+          <Btn kind="ghost" className="w-full" onClick={async () => void ((await save(item.id, {}, "listed")) && say("Back on sale."))}>
+            Sale fell through: relist
+          </Btn>
+        )}
       </div>
     </Overlay>
   );
 }
 
-/* ---------- Jobs ---------- */
+/* ---------- Jobs: the company's real work ---------- */
 
-function Jobs({ state, open, guide }: { state: FlipState; open: (id: string) => void; guide: () => void }) {
-  const level = levelOf(state.xp);
-  const steps = guideSteps(state);
-  const done = steps.filter((s) => s.done).length;
+function Jobs({ jobs, profileId, today, guide }: { jobs: BoardJob[]; profileId: string; today: string; guide: () => void }) {
+  const [who, setWho] = useState<"mine" | "all">("mine");
+  const live = jobs.filter((j) => !j.declined && j.status !== "completed");
+  const isMine = (j: BoardJob) => j.assignedToId === profileId || j.accountManagerId === profileId;
+  const mine = live.filter(isMine);
+  const list = who === "mine" ? mine : live;
+  const todayJobs = list.filter((j) => j.workStartsOn === today || (j.status === "in_progress" && (!j.workStartsOn || j.workStartsOn <= today)));
+  const upcoming = list.filter((j) => !todayJobs.includes(j) && j.workStartsOn && j.workStartsOn > today).sort((a, b) => (a.workStartsOn ?? "").localeCompare(b.workStartsOn ?? ""));
+  const unscheduled = list.filter((j) => !todayJobs.includes(j) && !upcoming.includes(j));
+  const done = jobs.filter((j) => j.completedAt && (who === "all" || isMine(j))).length;
   return (
     <div>
-      <Head title="Choose your work" />
+      <Head title="Jobs" />
       <div className="space-y-4 p-4">
         <button type="button" onClick={guide} className="w-full rounded-2xl bg-[#0e3b37] p-4 text-left text-white">
           <div className="text-xs opacity-70">Flip guide</div>
-          <div className="font-bold">How to make money flipping</div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/20">
-            <div className="h-full bg-[#84cc16]" style={{ width: `${(done / steps.length) * 100}%` }} />
-          </div>
-          <div className="mt-1 text-xs opacity-70">
-            {done} of {steps.length} steps done
-          </div>
+          <div className="font-bold">How we make money flipping, step by step</div>
         </button>
-        {(["lawn", "haul"] as const).map((kind) => (
-          <div key={kind}>
-            <div className="mb-2 text-sm font-bold">{kind === "lawn" ? "🌱 Lawn Care" : "🚛 Hauling"}</div>
-            <div className="space-y-2">
-              {JOBS.filter((j) => j.kind === kind).map((j) => {
-                const locked = level < j.level;
-                const tooSmall = j.space > vehicleOf(state).capacity;
-                return (
-                  <button key={j.id} type="button" disabled={locked} onClick={() => open(j.id)} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm disabled:opacity-50">
-                    <div className="flex-1">
-                      <div className="font-semibold">{j.title}</div>
-                      <div className="text-xs text-black/60">{j.blurb}</div>
-                      {tooSmall && !locked && <div className="text-xs text-amber-700">Needs {j.space} truck spaces</div>}
-                    </div>
-                    <div className="text-right text-sm">
-                      <div className="font-bold text-lime-700">{$(j.pay)}</div>
-                      <div className="text-[11px] text-black/50">{locked ? `🔒 Level ${j.level}` : `+${j.xp} XP`}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-        <div className="text-center text-xs text-black/50">Jobs done: {state.jobsDone}</div>
+        <div className="grid grid-cols-2 rounded-xl bg-black/5 p-1 text-sm font-semibold">
+          {(["mine", "all"] as const).map((x) => (
+            <button key={x} type="button" onClick={() => setWho(x)} className={`rounded-lg py-1.5 ${who === x ? "bg-white shadow-sm" : "text-black/50"}`}>
+              {x === "mine" ? `My jobs (${mine.length})` : `All jobs (${live.length})`}
+            </button>
+          ))}
+        </div>
+        <JobGroup title="Today" jobs={todayJobs} empty="Nothing scheduled today." />
+        <JobGroup title="Coming up" jobs={upcoming} empty="Nothing booked ahead." />
+        {unscheduled.length > 0 && <JobGroup title="Sold, no work day yet" jobs={unscheduled} empty="" />}
+        <div className="text-center text-xs text-black/50">
+          {done} jobs finished{who === "mine" ? " (yours)" : ""}
+        </div>
       </div>
     </div>
   );
 }
 
-function JobScreen({ job, state, back, done }: { job: Job; state: FlipState; back: () => void; done: (id: string) => void }) {
-  return (
-    <Overlay>
-      <Head title={job.title} back={back} />
-      <div className="p-4">{job.kind === "lawn" ? <Mow job={job} done={done} /> : <Haul job={job} state={state} done={done} />}</div>
-    </Overlay>
-  );
-}
-
-function Mow({ job, done }: { job: Job; done: (id: string) => void }) {
-  const rows = job.level >= 4 ? 8 : job.level >= 2 ? 6 : 5;
-  const cols = 5;
-  const [cut, setCut] = useState<boolean[]>(() => Array(rows * cols).fill(false));
-  const left = cut.filter((c) => !c).length;
+function JobGroup({ title, jobs, empty }: { title: string; jobs: BoardJob[]; empty: string }) {
   return (
     <div>
-      <p className="text-sm text-black/70">{job.blurb} Pay {$(job.pay)}.</p>
-      <div className="mt-4 grid gap-1 rounded-2xl bg-[#3f6212] p-2" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
-        {cut.map((c, i) => (
-          <button
-            key={i}
-            type="button"
-            aria-label={c ? "Mowed" : "Mow"}
-            onClick={() => setCut((xs) => xs.map((x, j) => (j === i ? true : x)))}
-            onPointerEnter={(e) => e.buttons === 1 && setCut((xs) => xs.map((x, j) => (j === i ? true : x)))}
-            className={`aspect-square rounded-md transition-colors ${c ? "bg-[#a3e635] bg-[repeating-linear-gradient(90deg,#a3e635_0_6px,#bef264_6px_12px)]" : "bg-[#4d7c0f]"}`}
-          >
-            {c ? "" : "🌿"}
-          </button>
-        ))}
-      </div>
-      <div className="mt-3 text-center text-sm">{left > 0 ? `${left} strips left` : "All mowed!"}</div>
-      <Btn className="mt-3 w-full" disabled={left > 0} onClick={() => done(job.id)}>Get paid {$(job.pay)}</Btn>
-    </div>
-  );
-}
-
-function Haul({ job, state, done }: { job: Job; state: FlipState; done: (id: string) => void }) {
-  const [start, setStart] = useState<number | null>(null);
-  const [clock, setClock] = useState(0);
-  useEffect(() => {
-    if (start === null) return;
-    const t = setInterval(() => setClock(now()), 200);
-    return () => clearInterval(t);
-  }, [start]);
-  const v = vehicleOf(state);
-  const progress = start === null ? 0 : Math.min(1, (clock - start) / (job.seconds * 1000));
-  const tooSmall = job.space > v.capacity;
-  return (
-    <div>
-      <p className="text-sm text-black/70">{job.blurb}</p>
-      <div className="mt-3 rounded-2xl bg-white p-4 text-sm shadow-sm">
-        <Line a="Pay" b={$(job.pay)} />
-        <Line a="XP" b={`+${job.xp}`} />
-        <Line a="Truck space needed" b={`${job.space} (yours: ${v.capacity})`} />
-      </div>
-      <div className="mt-5 text-center text-5xl">{progress >= 1 ? "✅" : start ? "🚛💨" : "🚛"}</div>
-      <div className="mt-4 h-3 overflow-hidden rounded-full bg-black/10">
-        <div className="h-full bg-[#0e7c74] transition-[width]" style={{ width: `${progress * 100}%` }} />
-      </div>
-      {tooSmall ? (
-        <div className="mt-4 text-center text-sm text-amber-700">Your {v.name} is too small. Upgrade in the Garage.</div>
-      ) : progress >= 1 ? (
-        <Btn className="mt-4 w-full" onClick={() => done(job.id)}>Get paid {$(job.pay)}</Btn>
+      <div className="mb-2 text-sm font-bold">{title}</div>
+      {jobs.length === 0 ? (
+        <div className="text-xs text-black/50">{empty}</div>
       ) : (
-        <Btn
-          className="mt-4 w-full"
-          disabled={start !== null}
-          onClick={() => {
-            const t = now();
-            setStart(t);
-            setClock(t);
-          }}
-        >
-          {start ? "Loading and hauling…" : "Start the haul"}
-        </Btn>
+        <div className="space-y-2">
+          {jobs.slice(0, 40).map((j) => (
+            <Link key={j.id} href={`/jobs/${j.id}`} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm">
+              <div className="text-2xl">🌱</div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{j.customerName || j.name}</div>
+                <div className="truncate text-xs text-black/60">
+                  {j.jobNumber ? `#${j.jobNumber} · ` : ""}
+                  {j.name}
+                </div>
+                <div className="truncate text-xs text-black/50">{j.address}</div>
+              </div>
+              <div className="shrink-0 text-right text-[11px] text-black/60">
+                <div>{day(j.workStartsOn)}</div>
+                <div>{j.status === "in_progress" ? "In progress" : j.assignedToName || "Unassigned"}</div>
+              </div>
+            </Link>
+          ))}
+        </div>
       )}
     </div>
   );
 }
 
-function Guide({ state, back }: { state: FlipState; back: () => void }) {
+function Guide({ back }: { back: () => void }) {
   return (
     <Overlay>
       <Head title="Flip guide" back={back} />
       <ol className="space-y-2 p-4">
-        {guideSteps(state).map((s, i) => (
+        {GUIDE.map((s, i) => (
           <li key={i} className="flex gap-3 rounded-2xl bg-white p-3 text-sm shadow-sm">
-            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${s.done ? "bg-[#84cc16]" : "bg-black/10"}`}>{s.done ? "✓" : i + 1}</span>
-            <span className={s.done ? "text-black/50 line-through" : ""}>{s.text}</span>
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#84cc16] text-xs font-bold">{i + 1}</span>
+            <span>{s}</span>
           </li>
         ))}
+        <li className="p-2 text-xs text-black/60">Slow week for flips? The Jobs tab has the lawn and landscaping work.</li>
       </ol>
     </Overlay>
   );
 }
 
-/* ---------- Garage ---------- */
+/* ---------- Garage: what we hold, and the trucks ---------- */
 
-function Garage({ state, apply, draft, reset }: { state: FlipState; apply: (r: Result) => boolean; draft: (uid: string) => void; reset: () => void }) {
+function Garage({ items, rigs, save, setAsk, say, draft, open }: { items: FlipItem[]; rigs: Rig[]; save: Save; setAsk: (a: Ask) => void; say: (m: string) => void; draft: (id: string) => void; open: (id: string) => void }) {
   const [view, setView] = useState<"items" | "rides">("items");
-  const v = vehicleOf(state);
-  const inGarage = state.owned.filter((o) => o.where === "garage");
-  const level = levelOf(state.xp);
+  const held = items.filter((i) => i.status === "bought" || i.status === "listed");
   return (
     <div>
       <Head title="Garage" />
-      <div className="mx-4 mt-3 rounded-2xl bg-gradient-to-br from-[#0e3b37] to-[#0e7c74] p-4 text-white">
-        <div className="text-6xl">{v.id === "box" ? "🚚" : v.id === "trailer" ? "🛻🔗" : "🛻"}</div>
-        <div className="mt-2 font-bold">{v.name}</div>
-        <div className="text-xs opacity-80">
-          Carries {v.capacity} · ${v.gasPerSize} gas per space · garage {garageUsed(state)}/{garageCapacity(state)} used
-        </div>
-      </div>
       <div className="mx-4 mt-3 grid grid-cols-2 rounded-xl bg-black/5 p-1 text-sm font-semibold">
         {(["items", "rides"] as const).map((x) => (
           <button key={x} type="button" onClick={() => setView(x)} className={`rounded-lg py-1.5 ${view === x ? "bg-white shadow-sm" : "text-black/50"}`}>
-            {x === "items" ? `Items (${inGarage.length})` : "Rides"}
+            {x === "items" ? `Inventory (${held.length})` : `Trucks (${rigs.length})`}
           </button>
         ))}
       </div>
       {view === "items" ? (
-        inGarage.length === 0 ? (
-          <Empty title="Empty garage" body="What you buy and haul home lives here until it sells." />
+        held.length === 0 ? (
+          <Empty title="Nothing in the garage" body="What we buy lives here until it sells: cost, repairs, and where it's listed." />
         ) : (
           <div className="space-y-3 p-4">
-            {inGarage.map((o) => (
-              <div key={o.uid} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm">
-                <Photo item={o} className="h-16 w-16 shrink-0 rounded-xl" />
-                <div className="flex-1">
-                  <div className="font-semibold">{o.title}</div>
+            {held.map((i) => (
+              <Card key={i.id} className="flex gap-3">
+                <Photo item={i} className="h-16 w-16 shrink-0 rounded-xl" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{i.title}</div>
                   <div className="text-xs text-black/60">
-                    {o.repaired || o.repairCost <= 0 ? "Ready to sell" : "Needs work"} · worth {$(worthOf(o))} · {o.size} space{o.size > 1 ? "s" : ""}
+                    Paid {$(i.boughtPrice)} · repairs {$(i.repairSpent)} · other {$(i.otherCosts)} · resale {$(i.resaleEstimate)}
                   </div>
-                  <div className="mt-2 flex gap-2">
-                    {!o.repaired && o.repairCost > 0 && <Btn kind="dark" className="!py-1.5" onClick={() => apply(repair(state, o.uid))}>Fix ({$(o.repairCost)})</Btn>}
-                    {o.listing?.status === "live" ? <span className="self-center text-xs text-lime-700">Listed at {$(o.listing.price)}</span> : <Btn className="!py-1.5" onClick={() => draft(o.uid)}>List it</Btn>}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Btn
+                      kind="dark"
+                      className="!px-3 !py-1.5"
+                      onClick={() =>
+                        setAsk({
+                          title: "Log money spent",
+                          note: "Totals so far, not just today's.",
+                          fields: [
+                            { key: "repairSpent", label: "Parts and repairs (total)", type: "money", value: String(i.repairSpent || "") },
+                            { key: "otherCosts", label: "Gas, fees, other (total)", type: "money", value: String(i.otherCosts || "") },
+                            { key: "notes", label: "Notes", type: "textarea", value: i.notes },
+                          ],
+                          button: "Save",
+                          run: async (v) => void ((await save(i.id, v)) && say("Saved.")),
+                        })
+                      }
+                    >
+                      Log spend
+                    </Btn>
+                    {i.status === "listed" ? (
+                      <Btn className="!px-3 !py-1.5" onClick={() => open(i.id)}>
+                        Listed {$(i.listPrice)}
+                      </Btn>
+                    ) : (
+                      <Btn className="!px-3 !py-1.5" onClick={() => draft(i.id)}>
+                        List it
+                      </Btn>
+                    )}
                   </div>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         )
+      ) : rigs.length === 0 ? (
+        <Empty title="No trucks on file" body="Company trucks and trailers from the fleet list show up here." />
       ) : (
         <div className="space-y-2 p-4">
-          <div className="text-sm font-bold">Upgrade shop</div>
-          {VEHICLES.map((x) => {
-            const owned = state.vehicles.includes(x.id);
-            const driving = state.vehicle === x.id;
-            return (
-              <div key={x.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm">
-                <div className="flex-1">
-                  <div className="font-semibold">{x.name}</div>
-                  <div className="text-xs text-black/60">
-                    Carries {x.capacity} · ${x.gasPerSize}/space gas{!owned && level < x.level ? ` · 🔒 level ${x.level}` : ""}
-                  </div>
-                </div>
-                {driving ? (
-                  <span className="text-xs font-bold text-lime-700">Driving</span>
-                ) : (
-                  <Btn className="!px-3 !py-1.5" disabled={!owned && level < x.level} onClick={() => apply(buyVehicle(state, x.id))}>
-                    {owned ? "Drive" : `Buy ${$(x.price)}`}
-                  </Btn>
-                )}
+          {rigs.map((r) => (
+            <Card key={r.id} className="flex items-center gap-3">
+              <div className="text-3xl">{/trailer/i.test(r.kind + r.name) ? "🔗" : /mower/i.test(r.kind + r.name) ? "🚜" : "🛻"}</div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{r.name}</div>
+                <div className="truncate text-xs text-black/60">{[r.detail, r.kind].filter(Boolean).join(" · ")}</div>
               </div>
-            );
-          })}
-          <button type="button" onClick={reset} className="w-full pt-6 text-center text-xs text-black/40 underline">
-            Start over
-          </button>
+              <div className="text-xs text-black/60">{r.condition}</div>
+            </Card>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-/* ---------- Owner: add a real item ---------- */
+/* ---------- Add or edit a deal ---------- */
 
-function AddItem({ back, added }: { back: () => void; added: (item: FlipItem) => void }) {
-  const [form, setForm] = useState({ title: "", category: "Equipment", description: "", askingPrice: "", resaleValue: "", repairCost: "0", condition: "Good", size: "1", location: "" });
-  const [photos, setPhotos] = useState<string[]>([]);
+function EditItem({ item, back, save }: { item?: FlipItem; back: () => void; save: (patch: Record<string, unknown>) => Promise<void> }) {
+  const [form, setForm] = useState({
+    title: item?.title ?? "",
+    category: item?.category ?? "Equipment",
+    description: item?.description ?? "",
+    sourceUrl: item?.sourceUrl ?? "",
+    sellerName: item?.sellerName ?? "",
+    location: item?.location ?? "",
+    askingPrice: item?.askingPrice?.toString() ?? "",
+    resaleEstimate: item?.resaleEstimate?.toString() ?? "",
+    repairEstimate: item?.repairEstimate ? String(item.repairEstimate) : "",
+    notes: item?.notes ?? "",
+  });
+  const [photos, setPhotos] = useState<string[]>(item?.photos ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -966,7 +1130,7 @@ function AddItem({ back, added }: { back: () => void; added: (item: FlipItem) =>
     if (!files) return;
     setBusy(true);
     setError(null);
-    for (const file of Array.from(files).slice(0, 8 - photos.length)) {
+    for (const file of Array.from(files).slice(0, 10 - photos.length)) {
       const slot = await flipPhotoUpload(file.name);
       if (!slot.ok) {
         setError(slot.message);
@@ -982,21 +1146,11 @@ function AddItem({ back, added }: { back: () => void; added: (item: FlipItem) =>
     setBusy(false);
   }
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    const r = await addFlipItem({ ...form, photos });
-    setBusy(false);
-    if (!r.ok) return setError(r.message);
-    added(r.item);
-  }
-
   const field = "mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-normal";
   return (
     <Overlay>
-      <Head title="Add a real item" back={back} />
+      <Head title={item ? "Edit deal" : "Add a deal"} back={back} />
       <div className="space-y-3 p-4 text-sm">
-        <p className="text-xs text-black/60">This goes on every player&apos;s Market. Use a real item and real prices.</p>
         <label className="block font-semibold">
           Photos
           <input type="file" accept="image/*" multiple onChange={(e) => void upload(e.target.files)} className="mt-1 block w-full text-xs" />
@@ -1004,12 +1158,15 @@ function AddItem({ back, added }: { back: () => void; added: (item: FlipItem) =>
         {photos.length > 0 && (
           <div className="flex gap-2 overflow-x-auto">
             {photos.map((p) => (
-              <img key={p} src={p} alt="" className="h-16 w-16 rounded-lg object-cover" />
+              <button key={p} type="button" title="Remove" onClick={() => setPhotos((xs) => xs.filter((x) => x !== p))} className="relative shrink-0">
+                <img src={p} alt="" className="h-16 w-16 rounded-lg object-cover" />
+                <span className="absolute -right-1 -top-1 rounded-full bg-black px-1 text-[10px] text-white">×</span>
+              </button>
             ))}
           </div>
         )}
         <label className="block font-semibold">
-          Title
+          What is it
           <input value={form.title} onChange={set("title")} className={field} placeholder="Craftsman 21in push mower" />
         </label>
         <div className="grid grid-cols-2 gap-2">
@@ -1022,16 +1179,20 @@ function AddItem({ back, added }: { back: () => void; added: (item: FlipItem) =>
             </select>
           </label>
           <label className="block font-semibold">
-            Condition
-            <select value={form.condition} onChange={set("condition")} className={field}>
-              {["Like new", "Good", "Fair", "Needs work"].map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+            Where
+            <input value={form.location} onChange={set("location")} className={field} placeholder="Bel Air" />
           </label>
         </div>
         <label className="block font-semibold">
-          Description
+          Seller&apos;s listing link
+          <input value={form.sourceUrl} onChange={set("sourceUrl")} className={field} placeholder="https://www.facebook.com/marketplace/item/…" />
+        </label>
+        <label className="block font-semibold">
+          Seller
+          <input value={form.sellerName} onChange={set("sellerName")} className={field} />
+        </label>
+        <label className="block font-semibold">
+          Description and condition
           <textarea value={form.description} onChange={set("description")} rows={3} className={field} />
         </label>
         <div className="grid grid-cols-3 gap-2">
@@ -1041,29 +1202,30 @@ function AddItem({ back, added }: { back: () => void; added: (item: FlipItem) =>
           </label>
           <label className="block font-semibold">
             Resells $
-            <input inputMode="numeric" value={form.resaleValue} onChange={set("resaleValue")} className={field} />
+            <input inputMode="numeric" value={form.resaleEstimate} onChange={set("resaleEstimate")} className={field} />
           </label>
           <label className="block font-semibold">
             Repairs $
-            <input inputMode="numeric" value={form.repairCost} onChange={set("repairCost")} className={field} />
+            <input inputMode="numeric" value={form.repairEstimate} onChange={set("repairEstimate")} className={field} />
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block font-semibold">
-            Size
-            <select value={form.size} onChange={set("size")} className={field}>
-              <option value="1">Small (1 space)</option>
-              <option value="2">Medium (2)</option>
-              <option value="3">Large (3)</option>
-            </select>
-          </label>
-          <label className="block font-semibold">
-            Location
-            <input value={form.location} onChange={set("location")} className={field} placeholder="Bel Air" />
-          </label>
-        </div>
+        <p className="text-[11px] text-black/50">Resells = what similar ones sold for nearby (check sold listings). Repairs = your best guess to make it sellable.</p>
+        <label className="block font-semibold">
+          Notes
+          <textarea value={form.notes} onChange={set("notes")} rows={2} className={field} />
+        </label>
         {error && <div className="rounded-xl bg-red-100 p-3 text-xs text-red-800">{error}</div>}
-        <Btn className="w-full" disabled={busy} onClick={() => void save()}>{busy ? "Working…" : "Put it on the Market"}</Btn>
+        <Btn
+          className="w-full"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await save({ ...form, photos });
+            setBusy(false);
+          }}
+        >
+          {busy ? "Working…" : item ? "Save" : "Add to the Market"}
+        </Btn>
       </div>
     </Overlay>
   );

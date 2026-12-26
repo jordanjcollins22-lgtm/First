@@ -1,122 +1,84 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  acceptAndDeliver,
-  acceptCounter,
-  finishJob,
-  haulHome,
-  makeOffer,
-  marginFor,
-  meetAndPay,
-  newState,
-  parseState,
-  publish,
-  repair,
-  sellerFloor,
-  sellerReply,
-  tick,
-  worthOf,
-  OFFER_EVERY_MS,
-  type FlipItem,
-  type FlipState,
-} from "./flip";
+import { canMove, dollars, listingCopy, marginFor, moveProblem, profitOf, sellStats, type FlipItem } from "./flip";
 
-const item: FlipItem = {
-  id: "item-1",
+const base: FlipItem = {
+  id: "1",
+  status: "found",
   title: "Push mower",
   category: "Equipment",
-  description: "Runs, needs a new blade.",
-  photos: ["a.jpg"],
-  askingPrice: 100,
-  resaleValue: 220,
-  repairCost: 30,
-  condition: "Needs work",
-  size: 2,
+  description: "",
+  photos: [],
+  sourceUrl: "",
+  sellerName: "",
   location: "Bel Air",
+  askingPrice: 100,
+  resaleEstimate: 220,
+  repairEstimate: 30,
+  offerAmount: null,
+  sellerCounter: null,
+  meetupAt: null,
+  meetupPlace: "",
+  boughtPrice: null,
+  boughtAt: null,
+  repairSpent: 0,
+  otherCosts: 10,
+  listPrice: null,
+  listingTitle: "",
+  listingText: "",
+  listings: [],
+  offers: [],
+  soldPrice: null,
+  soldTo: "",
+  soldAt: null,
+  notes: "",
+  addedByName: "",
+  updatedAt: "",
 };
 
-function ok(r: ReturnType<typeof makeOffer>): FlipState {
-  if (!r.ok) throw new Error(r.message);
-  return r.state;
-}
-
-describe("seller", () => {
-  it("takes the asking price and anything at or over the floor", () => {
-    expect(sellerReply(item, 100, 0).kind).toBe("accepted");
-    expect(sellerReply(item, sellerFloor(item), 0)).toMatchObject({ kind: "accepted", price: sellerFloor(item) });
+describe("money", () => {
+  it("reads dollar amounts people type", () => {
+    expect(dollars("$1,250")).toBe(1250);
+    expect(dollars("")).toBeNull();
+    expect(dollars("abc")).toBeNull();
+    expect(dollars(-5)).toBeNull();
   });
-  it("counters close offers, never below the floor", () => {
-    const floor = sellerFloor(item);
-    const r = sellerReply(item, Math.ceil(floor * 0.9), 0);
-    expect(r.kind).toBe("countered");
-    if (r.kind === "countered") expect(r.price).toBeGreaterThanOrEqual(floor);
-  });
-  it("walks after three lowballs", () => {
-    let s = newState();
-    s = ok(makeOffer(s, item, 10, 0));
-    s = ok(makeOffer(s, item, 10, 0));
-    s = ok(makeOffer(s, item, 10, 0));
-    expect(s.deals[0].status).toBe("walked");
-    expect(makeOffer(s, item, 100, 0).ok).toBe(false);
-  });
-});
-
-describe("the whole flip", () => {
-  it("buys, hauls, fixes, lists, gets offers and sells", () => {
-    let s = newState();
-    s = ok(makeOffer(s, item, 100, 0));
-    const deal = s.deals[0];
-    expect(deal.status).toBe("accepted");
-    s = ok(meetAndPay(s, deal.id, item));
-    expect(s.cash).toBe(150);
-    expect(s.bought).toContain(item.id);
-    const uid = s.owned[0].uid;
-    s = ok(haulHome(s, uid));
-    expect(s.owned[0].where).toBe("garage");
-    expect(worthOf(s.owned[0])).toBeLessThan(220);
-    s = ok(repair(s, uid));
-    expect(worthOf(s.owned[0])).toBe(220);
-    s = ok(publish(s, uid, { title: "Push mower, new blade", description: "Starts first pull. ".repeat(8), price: 220 }, 1000));
-    s = tick(s, 1000 + OFFER_EVERY_MS * 40);
-    const offers = s.owned[0].listing!.offers;
-    expect(offers.length).toBeGreaterThan(0);
-    expect(offers.every((o) => o.amount <= 220)).toBe(true);
-    // Same time, same offers: catch-up is repeatable.
-    expect(tick(s, 1000 + OFFER_EVERY_MS * 40)).toBe(s);
-    const before = s.cash;
-    s = ok(acceptAndDeliver(s, uid, offers[0].id, 5000));
-    expect(s.owned).toHaveLength(0);
-    expect(s.sold).toHaveLength(1);
-    expect(s.cash).toBeGreaterThan(before);
-  });
-
-  it("won't let you pay without the cash", () => {
-    let s = { ...newState(), cash: 20 };
-    s = ok(makeOffer(s, item, 100, 0));
-    expect(meetAndPay(s, s.deals[0].id, item).ok).toBe(false);
-  });
-
-  it("accepts a counter", () => {
-    const floor = sellerFloor(item);
-    let s = ok(makeOffer(newState(), item, Math.ceil(floor * 0.9), 0));
-    s = ok(acceptCounter(s, s.deals[0].id, 1));
-    expect(s.deals[0].status).toBe("accepted");
-  });
-});
-
-describe("jobs and saves", () => {
-  it("pays for a job and locks higher ones", () => {
-    const s = ok(finishJob(newState(), "lawn-starter"));
-    expect(s.cash).toBe(285);
-    expect(finishJob(newState(), "haul-estate").ok).toBe(false);
-  });
-  it("starts fresh from a bad save", () => {
-    expect(parseState(null).cash).toBe(250);
-    expect(parseState({ version: 9 }).cash).toBe(250);
-  });
-  it("margin counts repairs and gas", () => {
-    const m = marginFor(item, 100);
-    expect(m.profit).toBe(220 - 100 - 30 - 24);
+  it("price check counts repairs and other costs", () => {
+    const m = marginFor(base, 100);
+    expect(m.profit).toBe(220 - 100 - 30 - 10);
     expect(m.verdict).toBe("great");
+    expect(marginFor({ ...base, resaleEstimate: null }, 100).verdict).toBe("unknown");
+  });
+  it("real repair spend replaces the estimate once it's bigger", () => {
+    expect(marginFor({ ...base, repairSpent: 80 }, 100).repairs).toBe(80);
+  });
+  it("profit is sale minus everything put in", () => {
+    expect(profitOf({ ...base, boughtPrice: 90, repairSpent: 25, soldPrice: 200 })).toBe(200 - 90 - 25 - 10);
+    expect(profitOf(base)).toBeNull();
+  });
+});
+
+describe("the loop", () => {
+  it("only moves in order", () => {
+    expect(canMove("found", "negotiating")).toBe(true);
+    expect(canMove("found", "sold")).toBe(false);
+    expect(canMove("listed", "sold")).toBe(true);
+  });
+  it("asks for the number each step needs", () => {
+    expect(moveProblem(base, "negotiating", {})).toBe("Enter your offer.");
+    expect(moveProblem(base, "negotiating", { offerAmount: 80 })).toBeNull();
+    expect(moveProblem({ ...base, status: "negotiating" }, "bought", {})).toBe("Enter what you paid.");
+    expect(moveProblem({ ...base, status: "bought" }, "listed", { listPrice: 200 })).toBeNull();
+    expect(moveProblem({ ...base, status: "listed" }, "sold", {})).toBe("Enter what it sold for.");
+  });
+  it("adds up what we hold and what we've made", () => {
+    const s = sellStats([
+      { ...base, status: "bought", boughtPrice: 90 },
+      { ...base, id: "2", status: "sold", boughtPrice: 50, soldPrice: 150 },
+    ]);
+    expect(s).toMatchObject({ holding: 1, holdingCost: 100, sold: 1, revenue: 150, profit: 90 });
+  });
+  it("builds listing text to paste", () => {
+    expect(listingCopy({ ...base, listPrice: 200, listingText: "Starts first pull." })).toBe("Push mower\n\n$200\n\nStarts first pull.\n\nPickup: Bel Air");
   });
 });
