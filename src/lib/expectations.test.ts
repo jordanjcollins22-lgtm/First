@@ -48,6 +48,15 @@ describe("expectationsFor", () => {
     expect(expectationsFor([{ serviceLabel: "Bush removal", scopeText: "We'll remove the bush." }]).map((e) => e.heading)).toContain("Removals leave roots behind");
   });
 
+  it("explains a whole-tree takedown without the planting or root-ball notes", () => {
+    const headings = expectationsFor([
+      { serviceLabel: "Tree removal", scopeText: "We take down the whole tree and haul away the wood." },
+    ]).map((e) => e.heading);
+    expect(headings).toContain("A tree comes down to a low stump");
+    expect(headings).not.toContain("New plants spend their first year on roots");
+    expect(headings).not.toContain("Removals leave roots behind");
+  });
+
   it("has nothing to say about an empty proposal", () => {
     expect(expectationsFor([])).toEqual([]);
     expect(expectationsFor([area("", "")])).toEqual([]);
