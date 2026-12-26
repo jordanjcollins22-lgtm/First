@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Camera, CheckCircle2, Loader2, MapPin, Phone, X } from "lucide-react";
+import { Camera, CheckCircle2, LocateFixed, Loader2, MapPin, Phone, X } from "lucide-react";
 
 import { searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
 import { shrinkImage } from "@/lib/shrink-image";
@@ -13,6 +13,7 @@ import {
   startJunkPhoto,
 } from "@/lib/actions/junk-actions";
 import { trackLandingStep } from "@/lib/landing-step-client";
+import { locateAddress } from "@/lib/locate-address";
 
 const BUCKET = "canvas-images";
 const MAX_PHOTOS = 10;
@@ -50,6 +51,7 @@ export function JunkForm() {
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
   const [sending, setSending] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ status: string; link?: string } | null>(
     null,
@@ -136,6 +138,18 @@ export function JunkForm() {
     setPhotos((was) => was.filter((p) => p.key !== photo.key));
     URL.revokeObjectURL(photo.preview);
     if (photo.path) void dropJunkPhoto({ draftId, path: photo.path });
+  }
+
+  // The phone's location, offered as the one suggestion to tap.
+  async function useMyLocation() {
+    setError(null);
+    setLocating(true);
+    const found = await locateAddress();
+    setLocating(false);
+    if (!found.ok) return setError(found.message);
+    setAddress(found.place.fullAddress);
+    setPicked(null);
+    setSuggestions([found.place]);
   }
 
   function typeAddress(value: string) {
@@ -330,11 +344,21 @@ export function JunkForm() {
               id="address"
               value={address}
               onChange={(e) => typeAddress(e.target.value)}
+              name="address"
               placeholder="Street address"
               autoComplete="street-address"
               className={`${field} pl-11`}
             />
           </div>
+          <button
+            type="button"
+            onClick={useMyLocation}
+            disabled={locating}
+            className="mt-2 flex items-center gap-1.5 text-sm font-bold text-[#0d4f5b] disabled:opacity-60"
+          >
+            {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
+            {locating ? "Finding your address…" : "Use my location"}
+          </button>
           {suggestions.length > 0 && !picked && (
             <ul className="absolute inset-x-0 z-10 mt-1 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl">
               {suggestions.map((s) => (

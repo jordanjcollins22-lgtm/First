@@ -7,6 +7,7 @@ import { searchAddress, type GeocodeSuggestion } from "@/lib/mapbox-geocoding";
 import { checkSaltAddress, startSaltOrder, type SaltAreaCheck, type SaltOffer } from "@/lib/actions/public-salt-actions";
 import { MINIMUM_TREATMENTS } from "@/lib/salt";
 import { trackLandingStep } from "@/lib/landing-step-client";
+import { locateAddress } from "@/lib/locate-address";
 import { CAR_CENTS, MAX_CARS, priceHouse, SALT_PART_LABEL, SALT_PARTS, sizeOf, typicalHouse, type SaltPart } from "@/lib/salt-house";
 
 /**
@@ -69,6 +70,7 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
   const [checking, startCheck] = useTransition();
   const [pending, start] = useTransition();
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -110,6 +112,23 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
         trackLandingStep("salt", "error", `address search: ${err instanceof Error ? err.message : "failed"}`);
       }
     }, 300);
+  }
+
+  // The phone's location, offered as the one suggestion to tap.
+  async function useMyLocation() {
+    setError(null);
+    setLocating(true);
+    trackLandingStep("salt", "typed", "location");
+    const found = await locateAddress();
+    setLocating(false);
+    if (!found.ok) {
+      setError(found.message);
+      trackLandingStep("salt", "error", `location: ${found.message}`);
+      return;
+    }
+    setAddress(found.place.fullAddress);
+    setPicked(null);
+    setSuggestions([found.place]);
   }
 
   function seePrice(chosen?: GeocodeSuggestion) {
@@ -211,12 +230,17 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
                 value={address}
                 onChange={(event) => onAddress(event.target.value)}
                 onKeyDown={(event) => event.key === "Enter" && seePrice()}
+                name="address"
                 autoComplete="street-address"
+                enterKeyHint="go"
                 placeholder="Start typing your address"
                 className="h-12 rounded-xl border border-border bg-white px-3 text-base shadow-sm"
               />
               {suggestions.length > 0 && !picked && (
                 <ul className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
+                  {suggestions.length === 1 && address === suggestions[0].fullAddress && (
+                    <li className="px-3 pt-2 text-xs font-semibold text-muted-foreground">Is this your house? Tap it to see your price.</li>
+                  )}
                   {suggestions.slice(0, 4).map((suggestion) => (
                     <li key={suggestion.id}>
                       <button
@@ -239,6 +263,16 @@ export function SaltForm({ offer, adLook = "a" }: { offer: SaltOffer; adLook?: S
             <PrimaryButton onClick={() => seePrice()} disabled={checking || address.trim().length < 6}>
               {checking ? "Finding your house…" : "See my price"}
             </PrimaryButton>
+            <button
+              type="button"
+              onClick={useMyLocation}
+              disabled={locating || checking}
+              style={{ borderColor: TEAL, color: TEAL }}
+              className="-mt-1 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 bg-white text-sm font-bold shadow-sm disabled:opacity-60"
+            >
+              <span aria-hidden>📍</span>
+              {locating ? "Finding your address…" : "I’m at home: use my location"}
+            </button>
             <ul className="mt-2 grid gap-2 text-sm">
               <Check>We come out every time ice is coming. You never have to call.</Check>
               <Check>Real snow melt, not rock salt that eats your concrete.</Check>
