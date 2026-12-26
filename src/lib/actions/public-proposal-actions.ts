@@ -34,6 +34,8 @@ import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import { isFinalInvoice } from "@/lib/final-invoice";
 import { checkTipAmount } from "@/lib/tips";
 import type { Json } from "@/lib/supabase/database.types";
+import { dollars, firstNameOf, friendCreditFor } from "@/lib/client-referral";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NO_PAY_LATER } from "@/lib/pay-later";
 
 /**
@@ -98,6 +100,20 @@ export async function respondToProposal(
     newOptions = withAddons(newOptions ?? proposal.options, markChosen(addons, addonKeys));
   }
 
+  // A friend of a client, booked through that client's share link: their
+  // credit comes off now, once, before the same-day 10% is worked out on what
+  // is left. Kept on options.friendCredit so it is never given twice.
+  let friendDiscount: { discountAmount: number; reason: string } | null = null;
+  if (response === "accepted") {
+    const friend = await friendCreditOnAccept(admin, proposal, newTotal).catch(() => null);
+    if (friend) {
+      newOptions = { ...((newOptions ?? proposal.options) as Record<string, unknown>), friendCredit: friend.record };
+      friendDiscount = { discountAmount: friend.discountAmount, reason: friend.reason };
+      proposal.discount_amount = friend.discountAmount;
+      proposal.discount_reason = friend.reason;
+    }
+  }
+
   // Accepted on the day it was sent: 10% off and a free salting, as long as
   // they pay today. The 10% goes on the discount so the invoice raised below
   // is already at the lower price. See same-day-offer.ts.
@@ -123,6 +139,7 @@ export async function respondToProposal(
       ...(chosen ? { scope_snapshot: chosen.snapshot as unknown as Json } : {}),
       ...(chosen || ticked.length ? { total_cost: newTotal } : {}),
       ...(newOptions ? { options: newOptions as unknown as Json } : {}),
+      ...(friendDiscount && !sameDay ? { discount_amount: friendDiscount.discountAmount, discount_reason: friendDiscount.reason } : {}),
       ...(sameDay ? { discount_amount: sameDay.discountAmount, discount_reason: sameDay.reason } : {}),
     })
     .eq("id", proposal.id);
@@ -1245,6 +1262,34 @@ export async function startProposalPayment(input: {
   } catch (err) {
     return { ok: false, message: describe(err) };
   }
+}
+
+/**
+ * The friend credit this acceptance earns, if the job came in through a
+ * client's share link. Null before the migration is pasted (the column read
+ * fails and is swallowed by the caller), and for everybody else.
+ */
+async function friendCreditOnAccept(
+  admin: ReturnType<typeof createAdminClient>,
+  proposal: { job_id: string; discount_amount: number | null; discount_reason?: string | null; options: unknown },
+  newTotal: number
+): Promise<{ discountAmount: number; reason: string; record: { cents: number; referrerId: string; givenAt: string } } | null> {
+  const db = admin as unknown as SupabaseClient;
+  const { data: job, error } = await db.from("jobs").select("referred_by_customer_id").eq("id", proposal.job_id).maybeSingle();
+  if (error || !job?.referred_by_customer_id) return null;
+  const opts = (proposal.options ?? {}) as { friendCredit?: unknown };
+  const priorDiscount = Number(proposal.discount_amount ?? 0);
+  const owedCents = Math.max(0, Math.round((newTotal - priorDiscount) * 100));
+  const cents = friendCreditFor({ referred: true, alreadyGiven: Boolean(opts.friendCredit), owedCents });
+  if (cents <= 0) return null;
+  const { data: referrer } = await db.from("customers").select("name").eq("id", job.referred_by_customer_id).maybeSingle();
+  const who = firstNameOf(referrer?.name as string | undefined);
+  const label = `${dollars(cents)} friend credit${who ? ` from ${who}` : ""}`;
+  return {
+    discountAmount: Math.round(priorDiscount * 100 + cents) / 100,
+    reason: proposal.discount_reason ? `${proposal.discount_reason}; ${label}` : label,
+    record: { cents, referrerId: job.referred_by_customer_id as string, givenAt: new Date().toISOString() },
+  };
 }
 
 /**
