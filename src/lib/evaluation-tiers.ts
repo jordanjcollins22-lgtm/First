@@ -53,6 +53,26 @@ export const DEFAULT_TIERS: EvaluationTier[] = [
   },
 ];
 
+/**
+ * Christmas special (Jordan, 2026-11-28): evaluations are free for now, so
+ * the estimate offers this one, at no charge, in place of the paid tiers.
+ * Set EVALUATIONS_ARE_FREE back to false to bring the paid tiers back.
+ */
+export const EVALUATIONS_ARE_FREE = true;
+
+export const FREE_EVALUATION: EvaluationTier = {
+  id: "basic",
+  name: "Free on-site evaluation",
+  priceCents: 0,
+  blurb: "Our Christmas special: we come out, go over everything with you, and confirm your price. No charge.",
+  includes: DEFAULT_TIERS[0].includes,
+};
+
+/** What the estimate offers: the free evaluation while the special runs, otherwise the business's tiers. */
+export function offeredTiers(value: unknown): EvaluationTier[] {
+  return EVALUATIONS_ARE_FREE ? [FREE_EVALUATION] : readTiers(value);
+}
+
 /** The business's tiers, with the defaults standing in for anything not set or not valid. */
 export function readTiers(value: unknown): EvaluationTier[] {
   const custom = new Map<string, Record<string, unknown>>();
