@@ -8,7 +8,7 @@ import { log } from "@/lib/log";
 export const maxDuration = 60;
 
 /**
- * Every 5 minutes (pg_cron, migration 0411): the AI closer works every sent
+ * Every 5 minutes (pg_cron, migration 0413): the AI closer works every sent
  * proposal and every captured lead one step, and saves what it would do
  * (lib/data/closer.ts). Shadow mode: nothing is sent.
  */
