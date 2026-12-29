@@ -8,7 +8,7 @@
  * counting for the Funnels page.
  */
 
-export type LandingPage = "salt" | "junk";
+export type LandingPage = "salt" | "junk" | "weekly";
 
 export interface LandingStepDef {
   key: string;
@@ -32,6 +32,19 @@ export const LANDING_PAGES: Record<LandingPage, { name: string; path: string; st
       { key: "paid", label: "Paid" },
     ],
   },
+  weekly: {
+    name: "Every Week Yard Plan page",
+    path: "/weekly",
+    steps: [
+      { key: "opened", label: "Opened the page" },
+      { key: "typed", label: "Started typing an address" },
+      { key: "price", label: "Saw their price" },
+      { key: "value", label: "Read what they get" },
+      { key: "details", label: "Picked how to pay, went on to book" },
+      { key: "checkout", label: "Filled in details and went to the card" },
+      { key: "paid", label: "Paid" },
+    ],
+  },
   junk: {
     name: "Junk page",
     path: "/junk",
@@ -50,7 +63,7 @@ export const LANDING_PAGES: Record<LandingPage, { name: string; path: string; st
 export const ERROR_STEP = "error";
 
 export function isLandingPage(value: unknown): value is LandingPage {
-  return value === "salt" || value === "junk";
+  return value === "salt" || value === "junk" || value === "weekly";
 }
 
 export function isLandingStep(page: LandingPage, step: unknown): step is string {

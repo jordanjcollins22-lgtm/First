@@ -50,7 +50,7 @@ import type { Database } from "./database.types";
 // long random token in the link is the key, like /crew.
 // /files/<token> is a shared case-file folder handed to our lawyer. The
 // random token is the key, like /receipt; the page sets noindex.
-export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk", "/lights", "/bid", "/merch", "/detail", "/booking", "/salt", "/files"] as const;
+export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk", "/lights", "/bid", "/merch", "/detail", "/booking", "/salt", "/weekly", "/files"] as const;
 
 export function isPublic(pathname: string): boolean {
   return PUBLIC_PREFIXES.some(
