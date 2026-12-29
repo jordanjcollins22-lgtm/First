@@ -14,7 +14,7 @@ to operations (Jace is building the operations AI).
 Code: `src/lib/closer/` (pure rules: `cadence.ts`, `sort-reply.ts`,
 `messages.ts`, `plan.ts`; AI wording: `brain.ts`), runner
 `src/lib/data/closer.ts`, cron `/api/cron/closer` every 5 minutes (migration
-0411), review screen `/triggers?tab=closer`.
+0413), review screen `/triggers?tab=closer`.
 
 ## Follow-up cadence (proposal sent)
 
