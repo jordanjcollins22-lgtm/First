@@ -175,3 +175,24 @@ describe("fill", () => {
     expect(fill("Hi {first}, any questions on the {job}?", { name: null, job: "mulch", link: null })).toBe("Any questions on the mulch?");
   });
 });
+
+describe("text consent", () => {
+  const base = { stepKey: "T3", action: "send" as const, stage: "following_up" as const, channel: "sms" as const, subject: null, message: "Hi Mary, smaller step?", replyKind: null, forTeam: "", reason: "day 5", fitWithAi: false };
+  it("an unprompted text without consent goes by email", async () => {
+    const { applyTextConsent } = await import("./consent");
+    expect(applyTextConsent(base, { sms: "unknown", hasEmail: true }).channel).toBe("email");
+  });
+  it("no consent and no email = a person follows up", async () => {
+    const { applyTextConsent } = await import("./consent");
+    expect(applyTextConsent(base, { sms: "unknown", hasEmail: false }).action).toBe("team_task");
+  });
+  it("granted texts go, and replies to their message always go", async () => {
+    const { applyTextConsent } = await import("./consent");
+    expect(applyTextConsent(base, { sms: "granted", hasEmail: false }).channel).toBe("sms");
+    expect(applyTextConsent({ ...base, stepKey: "REPLY:m1" }, { sms: "unknown", hasEmail: false }).channel).toBe("sms");
+  });
+  it("opted out = no text at all", async () => {
+    const { applyTextConsent } = await import("./consent");
+    expect(applyTextConsent({ ...base, stepKey: "REPLY:m1" }, { sms: "revoked", hasEmail: true }).action).toBe("none");
+  });
+});
