@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { closerBrief, closerSystemPrompt, readCloserAnswer } from "@/lib/closer/brain";
 import { decideLead, decideProposal, type ClientMessage, type CloserDecision, type LeadCase, type PastDecision, type ProposalCase } from "@/lib/closer/plan";
 import type { TouchChannel } from "@/lib/closer/cadence";
+import { applyTextConsent } from "@/lib/closer/consent";
+import type { ConsentState } from "@/lib/client-consent";
 import type { ReplyKind } from "@/lib/closer/messages";
 import { clientFacts } from "@/lib/data/auto-reply";
 import { JS_ORG_ID } from "@/lib/ghl/capture";
@@ -262,6 +264,11 @@ export async function runCloser(now = new Date(), budgetMs = 40_000): Promise<Cl
     ? await db.from("customers").select("id, name, phone, email, do_not_contact, tags").in("id", [...new Set(customerIds)])
     : { data: [] };
   const customers = new Map(((custData ?? []) as CustomerRow[]).map((c) => [c.id, c]));
+  const smsConsent = new Map<string, ConsentState>();
+  if (customerIds.length) {
+    const { data: consentData } = await db.from("client_consent").select("customer_id, state").eq("channel", "sms").in("customer_id", [...new Set(customerIds)]);
+    for (const r of (consentData ?? []) as { customer_id: string; state: ConsentState }[]) smsConsent.set(r.customer_id, r.state);
+  }
   const since = new Date(now.getTime() - 180 * DAY);
   const messages = await clientMessagesBy(db, [...new Set(customerIds)], since);
   const views = await viewsBy(db, [...newest.values()].map((p) => p.id));
@@ -291,8 +298,9 @@ export async function runCloser(now = new Date(), budgetMs = 40_000): Promise<Cl
       clientMessages: clientMsgs,
       past: casePast,
     };
-    const d = decideProposal(pc, now);
-    if (!d) continue;
+    const d0 = decideProposal(pc, now);
+    if (!d0) continue;
+    const d = applyTextConsent(d0, { sms: smsConsent.get(customerId) ?? "unknown", hasEmail: Boolean(c?.email?.trim()) });
     const { decision, fitted } = await fit(db, d, { customerId, name: pc.name, job, link, messages: clientMsgs, past: casePast });
     if (fitted) run.aiFitted++;
     await save(db, { caseKind: "proposal", caseId: p.id, customerId, jobId: p.job?.id ?? null, name: pc.name, decision, status: "shadow" });
@@ -335,8 +343,13 @@ export async function runCloser(now = new Date(), budgetMs = 40_000): Promise<Cl
       clientMessages: msgs,
       past: past.get(`lead:${id}`) ?? [],
     };
-    const d = decideLead(lc, now);
-    if (!d) continue;
+    const d0 = decideLead(lc, now);
+    if (!d0) continue;
+    const leadConsent = (["granted", "revoked"].includes(String(l.sms_consent)) ? l.sms_consent : null) as ConsentState | null;
+    const d = applyTextConsent(d0, {
+      sms: (customerId ? smsConsent.get(customerId) : undefined) === "revoked" ? "revoked" : leadConsent ?? (customerId ? smsConsent.get(customerId) : undefined) ?? "unknown",
+      hasEmail: Boolean(l.email || c?.email),
+    });
     const { decision, fitted } = await fit(db, d, { customerId, name: lc.name, job: null, link: null, messages: msgs, past: lc.past });
     if (fitted) run.aiFitted++;
     await save(db, { caseKind: "lead", caseId: id, customerId, name: lc.name, decision, status: "shadow" });

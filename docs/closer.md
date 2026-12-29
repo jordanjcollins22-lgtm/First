@@ -62,3 +62,15 @@ AI reads from there:
 
 The contract documents (01 Agreement to 09 Review) are not part of this and
 do not change without Jordan's OK.
+
+## Text consent (Maryland Stop the Spam Calls Act)
+
+Automated sales texts need prior express written consent (`src/lib/closer/consent.ts`).
+
+- A reply to a message they just sent us goes either way.
+- An unprompted follow-up text goes only when `client_consent` (sms) or `lead_handoffs.sms_consent` is `granted`: a ticked box that names automated texts, or their YES to "OK to text you about your quote?". A Facebook comment or DM asking for a quote is not text consent.
+- Without consent: by email if we have one, otherwise a person follows up by hand (Jace's hand-dialed calls are fine).
+- `revoked` (STOP): no texts at all except the unsubscribe confirmation.
+- Lead capture fills `sms_consent`, `consent_source`, `consent_text`, `consent_at`, `consent_link` on the handoff and upserts `client_consent`.
+
+Not legal advice: confirm with a lawyer before switch-on.
