@@ -60,6 +60,7 @@ export type InventoryResult = { ok: true } | { ok: false; error: string };
 
 /** The tool groups as the Schedule names them. */
 export const TOOL_GROUPS: Record<string, string> = {
+  G0: "Wear the whole job (every job)",
   G1: "Hand cutting",
   G2: "Power trimming and blowing",
   G3: "Bed work",
