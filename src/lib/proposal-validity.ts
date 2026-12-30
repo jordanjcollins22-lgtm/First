@@ -42,7 +42,7 @@ export function isExpired(expiresAt: string | Date | null | undefined, now: Date
 
 function shortDate(at: string | Date): string {
   const d = typeof at === "string" ? new Date(at) : at;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
 }
 
 /** For the office: how much life a sent proposal has left. */

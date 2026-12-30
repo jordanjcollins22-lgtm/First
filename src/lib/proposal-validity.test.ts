@@ -40,6 +40,10 @@ describe("validity", () => {
     expect(validityLine(null, now)).toBeNull();
   });
 
+  it("shows the date in Eastern time, so a midnight-Eastern close reads as that day", () => {
+    expect(clientValidityLine("2026-09-25T03:59:00Z", now)).toBe("This price is good for 6 more days, until Sep 24.");
+  });
+
   it("words it for the client, and goes quiet once it is over", () => {
     expect(clientValidityLine("2026-09-24T22:56:52Z", now)).toBe("This price is good for 6 more days, until Sep 24.");
     expect(clientValidityLine("2026-09-14T14:51:55Z", now)).toBeNull();
