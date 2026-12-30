@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Gift, Minus } from "lucide-react";
+import { Check, Gift, X } from "lucide-react";
 
 import type { ProposalOption } from "@/lib/proposal-options";
 import { cn } from "@/lib/utils";
@@ -71,12 +71,14 @@ export function OptionCards({
                 </p>
               )}
               {o.notIncluded.length > 0 && (
-                <div className="border-t border-border pt-2">
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Not included</p>
-                  <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
+                // Jordan 12/30: what a lower option leaves out is shown plainly, in red, so the
+                // fuller options read as the better deal without the card looking like an error.
+                <div className="rounded-lg border border-red-200 bg-red-50/60 p-2">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-red-700">Not in this option</p>
+                  <ul className="flex flex-col gap-1 text-sm text-red-900/70">
                     {o.notIncluded.map((item) => (
                       <li key={item} className="flex gap-2">
-                        <Minus className="mt-0.5 h-4 w-4 shrink-0" />
+                        <X className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                         <span>{item}</span>
                       </li>
                     ))}
