@@ -21,6 +21,8 @@ export interface SubBidJob {
   mapAlt: string;
   /** Heading over the picture; defaults to none (an aerial map). */
   imageTitle?: string;
+  /** An optional site photo under the map, under /public. */
+  photo?: { src: string; alt: string; caption: string };
   summary: string;
   /** Fence-style jobs: footage per side. Other jobs leave these out. */
   totalFeet?: number;
@@ -105,6 +107,43 @@ export const SUB_BID_JOBS: Record<string, SubBidJob> = {
     ],
     priceIncludes: ["All materials", "Labor", "Haul-away of any scrap"],
     forSubs: ["jared"],
+    open: true,
+  },
+  "bel-air-asphalt-raise": {
+    ref: "bel-air-asphalt-raise",
+    title: "Raise one sunk asphalt driveway section, about 16 x 18 ft",
+    town: "Bel Air, MD (Harford County)",
+    mapImage: "/bids/bel-air-asphalt-raise.jpg",
+    mapAlt:
+      "Aerial of a driveway with one section outlined in red, about 16 by 18 feet, and an orange arrow showing the finished surface should shed water to the east edge",
+    imageTitle: "Where it is (2025 county aerial)",
+    photo: {
+      src: "/bids/bel-air-asphalt-raise-photo.jpg",
+      alt: "Asphalt driveway with a wide puddle standing across it in front of a garage",
+      caption: "The low spot today, looking toward the garage. The water stands on the section to be raised.",
+    },
+    summary:
+      "Add a layer of asphalt over one sunk section of a residential driveway so it sits higher and water runs off its east edge instead of standing on it.",
+    measurements: [
+      { label: "Section size", value: "About 16 x 18 ft (about 280 sq ft)" },
+      { label: "Width", value: "The full width of the driveway at the low spot" },
+      { label: "Standing water today", value: "1 to 2 in deep after rain" },
+      { label: "Finished grade", value: "Sheds water to the east edge, toward the woods" },
+    ],
+    scope: [
+      "Clean and prep the sunk section",
+      "Add asphalt over it to raise it level with the driveway on each side, pitched to the east edge",
+      "Tie the edges into the existing driveway with no bump and no seam that lets water under",
+      "Compact, finish and clean up. All materials and equipment included.",
+      "In the notes, please say how thick you'd make the new layer, how you'd tie the edges in, and any recommendation you have for this spot",
+    ],
+    terrainTitle: "Site",
+    terrain: [
+      "Paved asphalt driveway, recently redone. This one section has sunk.",
+      "Sizes are measured from the county aerial, not field-checked. Please confirm on site.",
+      "We'll send the exact address as soon as you need it (just ask), or once the job is yours",
+    ],
+    priceIncludes: ["All materials", "Labor and equipment", "Clean-up"],
     open: true,
   },
 };

@@ -35,6 +35,14 @@ export default async function BidPage({ params }: { params: Promise<{ ref: strin
         <span className="block px-3 py-2 text-center text-xs text-neutral-500">Tap to open it full size</span>
       </a>
 
+      {job.photo && (
+        <figure className="mt-4 overflow-hidden rounded-2xl border border-neutral-300 bg-white shadow">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={job.photo.src} alt={job.photo.alt} className="block w-full" />
+          <figcaption className="px-3 py-2 text-center text-xs text-neutral-500">{job.photo.caption}</figcaption>
+        </figure>
+      )}
+
       {job.measurements && job.measurements.length > 0 && (
         <section className="mt-5 rounded-2xl bg-white p-4 shadow sm:p-5">
           <h2 className="text-lg font-semibold text-neutral-900">Sizes</h2>
