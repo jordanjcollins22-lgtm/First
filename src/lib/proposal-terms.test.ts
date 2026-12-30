@@ -5,6 +5,7 @@ import {
   PROPOSAL_TERMS,
   PROPOSAL_TERMS_TITLE,
   PROPOSAL_TERMS_TITLE_AGREED,
+  termsForProposal,
 } from "@/lib/proposal-terms";
 
 const ALL = PROPOSAL_TERMS.map((t) => `${t.heading} ${t.body}`).join(" ");
@@ -56,5 +57,18 @@ describe("proposal terms", () => {
       expect(term.heading.trim().length).toBeGreaterThan(0);
       expect(term.body.trim().length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("termsForProposal", () => {
+  it("keeps the standard terms when a proposal has none of its own", () => {
+    expect(termsForProposal(null)).toBe(PROPOSAL_TERMS);
+    expect(termsForProposal({ digitalEstimate: true })).toBe(PROPOSAL_TERMS);
+    expect(termsForProposal({ terms: [] })).toBe(PROPOSAL_TERMS);
+    expect(termsForProposal({ terms: [{ heading: "", body: "x" }] })).toBe(PROPOSAL_TERMS);
+  });
+  it("uses a proposal's own terms when it carries them", () => {
+    const own = [{ heading: "If you cancel at the last minute", body: "A $150 fee applies." }];
+    expect(termsForProposal({ terms: own })).toEqual(own);
   });
 });

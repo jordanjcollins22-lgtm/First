@@ -92,6 +92,23 @@ export const PROPOSAL_TERMS: ProposalTerm[] = [
   },
 ];
 
+/**
+ * The terms one proposal shows. A proposal can carry its own list in
+ * options.terms (the same wording as its printed Conditions page, e.g. the
+ * newer cancellation terms); every proposal without one keeps PROPOSAL_TERMS,
+ * so nothing already sent or accepted changes under the client.
+ */
+export function termsForProposal(rawOptions: unknown): ProposalTerm[] {
+  const own = rawOptions && typeof rawOptions === "object" ? (rawOptions as { terms?: unknown }).terms : undefined;
+  if (!Array.isArray(own)) return PROPOSAL_TERMS;
+  const list = own.filter(
+    (t): t is ProposalTerm =>
+      !!t && typeof t === "object" && typeof (t as ProposalTerm).heading === "string" && typeof (t as ProposalTerm).body === "string" &&
+      (t as ProposalTerm).heading.trim() !== "" && (t as ProposalTerm).body.trim() !== ""
+  );
+  return list.length > 0 ? list : PROPOSAL_TERMS;
+}
+
 export const PROPOSAL_TERMS_TITLE = "Before you accept";
 
 /** Once they have answered, the same words are a record rather than a warning,
