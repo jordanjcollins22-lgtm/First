@@ -37,6 +37,8 @@ export function StickyAcceptBar({
   liftForPreview,
   onAccept,
   onChooseOption,
+  wasCents = null,
+  discountNote = null,
 }: {
   /** The real Accept buttons: the bar hides while they are on screen. */
   watchRef: RefObject<HTMLElement | null>;
@@ -55,6 +57,10 @@ export function StickyAcceptBar({
   liftForPreview: boolean;
   onAccept: () => void;
   onChooseOption: () => void;
+  /** The price before a discount already on the proposal, shown crossed out. */
+  wasCents?: number | null;
+  /** What that discount is, e.g. "20% same-day discount, book by midnight tonight". */
+  discountNote?: string | null;
 }) {
   const [buttonsInView, setButtonsInView] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -135,6 +141,13 @@ export function StickyAcceptBar({
                 <Timer className="h-3.5 w-3.5" />
                 {left ? `Book today, ${left.h}:${pad(left.m)}:${pad(left.s)} left` : "Book today"}
               </p>
+            </>
+          ) : wasCents != null && wasCents > fullCents ? (
+            <>
+              <p className="text-lg font-bold leading-tight">
+                {money(fullCents)} <span className="text-sm font-normal text-muted-foreground line-through">{money(wasCents)}</span>
+              </p>
+              <p className="text-xs font-semibold text-amber-700">{discountNote || "Discount applied"}</p>
             </>
           ) : (
             <>
