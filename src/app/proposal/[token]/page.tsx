@@ -14,7 +14,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchLotFromCounty } from "@/lib/data/lot-map";
 import { mhicBlockForProposal } from "@/lib/data/mhic-contract";
 import type { LotData } from "@/lib/lot-map";
-import { endOfBusinessDay, offerLive } from "@/lib/same-day-offer";
+import { endOfBusinessDay, noSameDay, offerLive } from "@/lib/same-day-offer";
 
 /** Their lot from the county, for a proposal with no site map drawn. Nothing at all when the county can't be reached. */
 async function lotForJob(jobId: string): Promise<LotData | null> {
@@ -70,7 +70,7 @@ export default async function ProposalPage({
   // so they see what the client will get.
   const sameDay =
     offerLive(data.proposal, new Date()) ??
-    (previewing && data.proposal.status === "needs_approval" ? { endsAt: endOfBusinessDay(new Date()) } : null);
+    (previewing && data.proposal.status === "needs_approval" && !noSameDay(data.proposal.options) ? { endsAt: endOfBusinessDay(new Date()) } : null);
 
   // The office's preview, once the price is accepted: Send to client at the
   // bottom, for whoever may send it. The client's own page never has it.

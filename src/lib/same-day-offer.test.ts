@@ -42,6 +42,12 @@ describe("same-day offer", () => {
     expect(offerLive({ ...p, status: "needs_approval" }, new Date("2026-12-07T23:00:00Z"))).toBeNull();
   });
 
+  it("is never live on a proposal with the deal switched off", () => {
+    const p = { status: "sent", sent_at: "2026-12-07T14:00:00Z", options: { noSameDay: true } };
+    expect(offerLive(p, new Date("2026-12-07T23:00:00Z"))).toBeNull();
+    expect(offerLive({ ...p, options: { noSameDay: false } }, new Date("2026-12-07T23:00:00Z"))).not.toBeNull();
+  });
+
   it("takes 10% off what they owe and puts it back exactly when dropped", () => {
     expect(sameDayDiscountCents(76500)).toBe(7650);
     const now = new Date("2026-12-07T18:00:00Z");
