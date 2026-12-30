@@ -608,6 +608,10 @@ function ProposalBody({
             pending={isPending}
             error={error}
             liftForPreview={hasSendBar}
+            // A discount already on the proposal (agreed or same-day by hand):
+            // the bar shows it the way the total box does, not just the net.
+            wasCents={!offered && sameDayFullCents != null && proposal.discount_amount > 0 ? sameDayFullCents + Math.round(proposal.discount_amount * 100) : null}
+            discountNote={proposal.discount_reason ? proposal.discount_reason.charAt(0).toUpperCase() + proposal.discount_reason.slice(1) : null}
             onAccept={() => {
               click("accept-sticky");
               respond("accepted");
