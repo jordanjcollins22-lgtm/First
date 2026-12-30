@@ -8,6 +8,10 @@ import { LinkNotValid } from "@/components/proposal/link-not-valid";
 import { confirmationFor } from "@/lib/booking-confirmation";
 import { isPreview, payPath, proposalPath } from "@/lib/proposal-flow";
 import { settleProposalPayment } from "@/lib/actions/proposal-settlement";
+import { outboundBaseUrl } from "@/lib/base-url";
+import { referralCodeForJob } from "@/lib/data/client-referral";
+import { FRIEND_CREDIT_CENTS, REFERRER_REWARD_CENTS, friendLink } from "@/lib/client-referral";
+import { ShareTheLove } from "@/components/proposal/share-the-love";
 
 /**
  * The last screen: what has happened, and who picks it up next.
@@ -39,6 +43,22 @@ export default async function ProposalSchedulePage({
   const data = await getProposalByToken(token);
   if (!data) return <LinkNotValid />;
 
+  // Right after they order: their own link to send a friend (Jordan, Dec 13).
+  // Best-effort, so a missing code never hides the confirmation.
+  const admin = createAdminClient();
+  const [referral, baseUrl] = await Promise.all([
+    referralCodeForJob(admin, data.proposal.job_id),
+    outboundBaseUrl().catch(() => ""),
+  ]);
+  const share = referral ? (
+    <ShareTheLove
+      link={friendLink(baseUrl, referral.code)}
+      business={data.organizationName}
+      friendCreditCents={FRIEND_CREDIT_CENTS}
+      rewardCents={REFERRER_REWARD_CENTS}
+    />
+  ) : null;
+
   // Paid from their bank: authorised, and the money lands in a few business
   // days. Sending them back to the pay page would invite a second payment.
   if (bankPending) {
@@ -48,7 +68,9 @@ export default async function ProposalSchedulePage({
         organizationName={data.organizationName}
         heading="Your bank payment is on its way."
         body="Bank transfers take 3 to 5 business days to arrive. You don't need to do anything else, and a team member will reach out to get your service booked in."
-      />
+      >
+        {share}
+      </BookedView>
     );
   }
 
@@ -56,7 +78,6 @@ export default async function ProposalSchedulePage({
 
   // A plan that protects a discount books a month after the final payment,
   // which changes what this page says rather than what it offers.
-  const admin = createAdminClient();
   const { data: plan } = await admin
     .from("payment_plans")
     .select("schedules_after_final_payment")
@@ -86,6 +107,8 @@ export default async function ProposalSchedulePage({
         confirmation.body ||
         "We have just processed your booking. A team member will reach out and get your service booked in as soon as possible."
       }
-    />
+    >
+      {share}
+    </BookedView>
   );
 }

@@ -70,12 +70,14 @@ export function BookingForm() {
   const org = searchParams.get("org");
   // Which posted reply this came through, when it came through one.
   const rec = searchParams.get("rec");
+  // A client's share link: a friend of theirs, with money off the first job.
+  const friend = searchParams.get("friend");
 
   // The answer is stored with the link it was fetched for rather than being
   // cleared when the link changes. Clearing would mean writing state during
   // the effect that starts the next fetch; comparing here means a stale
   // answer simply stops being the current one.
-  const link = `${ref ?? ""}|${org ?? ""}|${rec ?? ""}`;
+  const link = `${ref ?? ""}|${org ?? ""}|${rec ?? ""}|${friend ?? ""}`;
   const [fetched, setFetched] = useState<{ link: string; result: BookingOptions | "failed" } | null>(null);
 
   useEffect(() => {
@@ -85,6 +87,7 @@ export function BookingForm() {
     // Sent as well, because a link may carry nothing else and the code alone
     // is enough to say whose booking page this is.
     if (rec) query.set("rec", rec);
+    if (friend) query.set("friend", friend);
 
     fetch(`/book/options?${query.toString()}`, { cache: "no-store" })
       .then((response) => {
@@ -93,7 +96,7 @@ export function BookingForm() {
       })
       .then((result) => setFetched({ link, result }))
       .catch(() => setFetched({ link, result: "failed" }));
-  }, [link, ref, org, rec]);
+  }, [link, ref, org, rec, friend]);
 
   const options = fetched?.link === link ? fetched.result : null;
 
@@ -144,6 +147,8 @@ export function BookingForm() {
       services={options.services}
       linkRef={ref}
       referralCode={rec}
+      friendCode={options.friendName ? friend : null}
+      friendName={options.friendName}
       proof={options.proof}
       service={options.service}
       start={readStartAddress(searchParams)}

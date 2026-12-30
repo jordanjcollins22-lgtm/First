@@ -31,6 +31,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<BookingOpt
   // which is what keeps links already pasted into other people's threads
   // working after whatever else they named has gone.
   const rec = request.nextUrl.searchParams.get("rec") ?? undefined;
+  const friend = request.nextUrl.searchParams.get("friend") ?? undefined;
 
-  return answer(await loadBookingOptions({ ref, org, rec }));
+  return answer(await loadBookingOptions({ ref, org, rec, friend }));
 }

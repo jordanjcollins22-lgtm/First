@@ -29,6 +29,8 @@ import { planDebt } from "@/lib/debt-plan";
 import { paymentsHealthFor } from "@/lib/data/payments-health";
 import { getCurrentOrganization } from "@/lib/data/organizations";
 import { respondedMoment } from "@/lib/proposal-accepted";
+import { listClientReferrals } from "@/lib/data/client-referral";
+import { ClientReferrals } from "@/components/payments/client-referrals";
 
 /**
  * Money in and out, all of it.
@@ -177,6 +179,12 @@ export default async function PaymentsPage({
             label: "Debt & plan",
             content: <Deferred load={() => DebtTab(isAdmin || !!profile?.roles.includes("overhead"))} />,
           },
+          // Friends clients sent through their share link, and the rewards owed.
+          {
+            key: "referrals",
+            label: "Referrals",
+            content: <Deferred load={ReferralsTab} />,
+          },
           // Hours are money: this is what the day cost in wages, and the only
           // honest input to what a job cost. Admin only — correcting a logged
           // time is not something the person who logged it should do.
@@ -273,4 +281,11 @@ async function DebtTab(canEdit: boolean) {
       canEdit={canEdit}
     />
   );
+}
+
+/** Client share-link referrals. Empty (not an error) before the migration is pasted. */
+async function ReferralsTab() {
+  const organization = await getCurrentOrganization();
+  const rows = await listClientReferrals(organization.id).catch(() => []);
+  return <ClientReferrals rows={rows} />;
 }

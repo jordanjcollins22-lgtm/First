@@ -41,4 +41,6 @@ export type BookingOptions =
        * offer the times: the server decides again when it books.
        */
       photoQuoteLine: number | null;
+      /** First name of the client whose share link this is, when it is one of ours. */
+      friendName: string | null;
     };

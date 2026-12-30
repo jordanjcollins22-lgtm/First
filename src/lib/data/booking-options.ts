@@ -16,6 +16,7 @@ import { publicProof, serviceForCode } from "@/lib/data/booking-proof";
 import { NO_PROOF } from "@/lib/booking-proof";
 import { readPhotoQuotes } from "@/lib/data/photo-quotes";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveFriendCode } from "@/lib/data/client-referral";
 import type { BookingOptions } from "@/app/book/booking-options";
 
 /**
@@ -28,6 +29,7 @@ export async function loadBookingOptions(params: {
   ref?: string;
   org?: string;
   rec?: string;
+  friend?: string;
 }): Promise<BookingOptions> {
   const context = await resolveBookingContext(params);
   if (!context) return { status: "unknown-link" };
@@ -51,6 +53,9 @@ export async function loadBookingOptions(params: {
     readPhotoQuotes(createAdminClient(), context.organizationId).catch(
       () => null,
     ),
+    params.friend
+      ? resolveFriendCode(createAdminClient(), context.organizationId, params.friend)
+      : Promise.resolve(null),
   ]);
   // Handled here too, so a page that closes early never leaves it unhandled.
   rest.catch(() => {});
@@ -61,7 +66,7 @@ export async function loadBookingOptions(params: {
 
   if (evaluatorIds.length === 0) return { status: "closed" };
 
-  const [[services, busy, notice, proof, service, photoQuotes], availability] =
+  const [[services, busy, notice, proof, service, photoQuotes, friend], availability] =
     await Promise.all([rest, listAvailabilityData(evaluatorIds)]);
 
   const now = new Date();
@@ -90,5 +95,6 @@ export async function loadBookingOptions(params: {
     service,
     photoQuoteLine:
       photoQuotes?.ready && photoQuotes.enabled ? photoQuotes.line : null,
+    friendName: friend?.firstName || null,
   };
 }
