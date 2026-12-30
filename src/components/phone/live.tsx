@@ -1,5 +1,6 @@
 "use client";
 
+import type { HeardAnswer } from "@/lib/data/proposal-answers";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -25,6 +26,8 @@ export interface OneItem {
   alt?: string;
   /** An open proposal's id: Yes or No and why, in place of the main button. */
   closeProposal?: string;
+  /** The yes or no the client already gave on a call, text or email, ready to save. */
+  heard?: HeardAnswer | null;
   /** A follow-up's id: Done with what happened, in place of the main button. */
   followUp?: string;
 }
@@ -66,7 +69,7 @@ export function OneAtATime({ title, items, children }: { title: string; items: O
           )}
           {it.body}
           {it.closeProposal ? (
-            <ProposalCloser key={it.closeProposal} proposalId={it.closeProposal} onSkip={next} />
+            <ProposalCloser key={it.closeProposal} proposalId={it.closeProposal} heard={it.heard ?? null} onSkip={next} />
           ) : it.followUp ? (
             <FollowUpDone key={it.followUp} id={it.followUp} onSkip={next} />
           ) : (

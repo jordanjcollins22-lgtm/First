@@ -183,6 +183,7 @@ export async function AccountManagerPhone({ profile }: { profile: Profile }) {
       ),
       main: { label: "Open proposal", href: `/jobs/${p.jobId}` },
       closeProposal: p.proposalId,
+      heard: p.heard,
     });
   }
   for (const p of sales?.toApprove ?? []) {

@@ -4,7 +4,10 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { closeOpenProposal } from "@/lib/actions/proposal-close-actions";
+import type { HeardAnswer } from "@/lib/data/proposal-answers";
 import { closeBlocker, type CloseOutcome } from "@/lib/proposal-outcome";
+
+const SOURCE_WORD = { call: "on a call", text: "by text", email: "by email", proposal_page: "on the proposal page" } as const;
 
 /**
  * Yes or No on an open proposal, and why. Save stays off until both are
@@ -12,15 +15,18 @@ import { closeBlocker, type CloseOutcome } from "@/lib/proposal-outcome";
  */
 export function ProposalCloser({
   proposalId,
+  heard = null,
   onSkip,
 }: {
   proposalId: string;
+  heard?: HeardAnswer | null;
   onSkip: () => void;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const [outcome, setOutcome] = useState<CloseOutcome | null>(null);
-  const [why, setWhy] = useState("");
+  // Filled in from what the client said, so the account manager only checks it and saves.
+  const [outcome, setOutcome] = useState<CloseOutcome | null>(heard?.outcome ?? null);
+  const [why, setWhy] = useState(heard?.reason ?? "");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const ready = outcome != null && closeBlocker(outcome, why) == null;
 
@@ -40,7 +46,15 @@ export function ProposalCloser({
 
   return (
     <>
-      <div className="vx-q">Did they say yes?</div>
+      {heard ? (
+        <div className="vx-q">
+          They said {heard.outcome === "won" ? "yes" : "no"} {SOURCE_WORD[heard.sourceKind]},{" "}
+          {new Date(heard.sourceAt).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}
+          {heard.quote ? `: "${heard.quote}"` : "."} Check it and save.
+        </div>
+      ) : (
+        <div className="vx-q">Did they say yes?</div>
+      )}
       <div className="vx-2b">
         <button
           type="button"
