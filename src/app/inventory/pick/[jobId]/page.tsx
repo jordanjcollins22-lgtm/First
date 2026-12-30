@@ -72,7 +72,7 @@ export default async function PickPage({ params }: { params: Promise<{ jobId: st
           <p className="mt-1 text-base">Nothing needed. Everything is on the pallet.</p>
           {pick.picked ? (
             <p className="mt-2 text-sm">
-              Picked by {pick.picked.by ?? "the crew"}, {etStamp(pick.picked.at)}
+              Picked by {pick.picked.by ?? "whoever loaded the pallet"}, {etStamp(pick.picked.at)}
             </p>
           ) : null}
           <p className="mt-3 text-sm font-medium">End of day: initial each item&apos;s Returned box below as it goes back on its shelf.</p>
@@ -83,7 +83,7 @@ export default async function PickPage({ params }: { params: Promise<{ jobId: st
           <p className="mt-1 text-base">Nothing needed.</p>
           {pick.returned ? (
             <p className="mt-2 text-sm">
-              Returned by {pick.returned.by ?? "the crew"}, {etStamp(pick.returned.at)}
+              Returned by {pick.returned.by ?? "whoever put it back"}, {etStamp(pick.returned.at)}
             </p>
           ) : null}
         </section>

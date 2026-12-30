@@ -166,7 +166,7 @@ export async function recordStock(
   return error ? { ok: false as const, error: "Couldn't save that." } : { ok: true as const };
 }
 
-/** Clear a problem the crew flagged, once the office has handled it. */
+/** Clear a problem flagged on the pick page, once the office has handled it. */
 export async function clearPickProblem(organizationId: string, jobId: string, lineKey: string) {
   const sb = untyped(createAdminClient());
   const { data: pick } = await sb.from("job_picks").select("job_id").eq("job_id", jobId).eq("organization_id", organizationId).maybeSingle();
