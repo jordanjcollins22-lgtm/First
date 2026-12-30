@@ -58,12 +58,13 @@ export default async function PickPage({ params }: { params: Promise<{ jobId: st
       {pick.status === "open" ? (
         <section className="rounded-xl border-2 border-teal-700 bg-teal-50 p-4 text-teal-950">
           <h2 className="text-lg font-bold">Pick this order</h2>
+          <p className="text-xs font-semibold uppercase tracking-wider">Account manager&apos;s pick list</p>
           <p className="mt-1 text-base">
             Go to: <span className="font-semibold">{pick.pickFrom || "the shop storage shelves"}</span>
           </p>
           <p className="mt-1 text-sm">
-            Put every item below on this job&apos;s pallet and initial its Pallet box. Each line shows its shelf; a line that says
-            &quot;Shelf not labeled yet&quot; is still found by name.
+            Account manager: put every item below on this job&apos;s pallet, initial its Pallet box, then put the pallet on the vehicle.
+            Each line shows its shelf; a line that says &quot;Shelf not labeled yet&quot; is still found by name.
           </p>
         </section>
       ) : pick.status === "picked" ? (
@@ -72,10 +73,10 @@ export default async function PickPage({ params }: { params: Promise<{ jobId: st
           <p className="mt-1 text-base">Nothing needed. Everything is on the pallet.</p>
           {pick.picked ? (
             <p className="mt-2 text-sm">
-              Picked by {pick.picked.by ?? "whoever loaded the pallet"}, {etStamp(pick.picked.at)}
+              Picked by {pick.picked.by ?? "the account manager"}, {etStamp(pick.picked.at)}
             </p>
           ) : null}
-          <p className="mt-3 text-sm font-medium">End of day: initial each item&apos;s Returned box below as it goes back on its shelf.</p>
+          <p className="mt-3 text-sm font-medium">End of day: the crew brings every item back and initials its Returned box below.</p>
         </section>
       ) : (
         <section className="rounded-xl border-2 border-green-700 bg-green-50 p-5 text-green-950">

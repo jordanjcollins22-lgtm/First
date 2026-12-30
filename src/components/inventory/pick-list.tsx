@@ -118,7 +118,7 @@ export function PickList({ pick, groups }: { pick: JobPick; groups: Record<strin
       )}
 
       <p className="text-xs text-muted-foreground">
-        End of day: every item goes back on its shelf and gets its Returned box initialed. Materials ask how many came back unused.
+        End of day: the crew brings every item back and initials its Returned box. Materials ask how many came back unused.
         Anything missing or damaged: tap the warning button on its line and the office sees it.
       </p>
     </div>
