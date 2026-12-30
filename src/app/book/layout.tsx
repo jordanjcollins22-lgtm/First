@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "../globals.css";
+import { ClarityTag } from "@/components/clarity-tag";
 
 // Its own root layout (no shared app/layout.tsx above it) — this page gets
 // embedded on clients' own websites via an iframe, so it must never carry
@@ -21,7 +22,10 @@ export const viewport = {
 export default function BookLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <ClarityTag />
+      </body>
     </html>
   );
 }

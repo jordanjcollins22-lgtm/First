@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "../globals.css";
+import { ClarityTag } from "@/components/clarity-tag";
 
 /**
  * The careers pages, outside the app shell.
@@ -25,7 +26,10 @@ export const viewport = {
 export default function CareersLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full bg-background text-foreground">{children}</body>
+      <body className="min-h-full bg-background text-foreground">
+        {children}
+        <ClarityTag />
+      </body>
     </html>
   );
 }

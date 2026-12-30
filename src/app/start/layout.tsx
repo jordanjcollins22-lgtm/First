@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "../globals.css";
+import { ClarityTag } from "@/components/clarity-tag";
 
 /**
  * The public landing page's own root layout: no staff navigation, the same
@@ -23,7 +24,10 @@ export const viewport = {
 export default function StartLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col" style={{ background: "#ffffff" }}>{children}</body>
+      <body className="min-h-full flex flex-col" style={{ background: "#ffffff" }}>
+        {children}
+        <ClarityTag />
+      </body>
     </html>
   );
 }
