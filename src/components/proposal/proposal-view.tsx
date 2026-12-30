@@ -16,7 +16,7 @@ import { declinedWording } from "@/lib/proposal-close";
 import { clientValidityLine, expiredWording, isExpired } from "@/lib/proposal-validity";
 import {
   PROPOSAL_ACCEPT_NOTE,
-  PROPOSAL_TERMS,
+  termsForProposal,
   PROPOSAL_TERMS_TITLE,
   PROPOSAL_TERMS_TITLE_AGREED,
 } from "@/lib/proposal-terms";
@@ -402,7 +402,7 @@ function ProposalBody({
             : PROPOSAL_TERMS_TITLE_AGREED}
         </h2>
         <ul className="flex flex-col gap-3">
-          {PROPOSAL_TERMS.map((term) => (
+          {termsForProposal(proposal.options).map((term) => (
             <li key={term.heading}>
               <p className="text-sm font-semibold">{term.heading}</p>
               <p className="text-sm text-muted-foreground">{term.body}</p>
