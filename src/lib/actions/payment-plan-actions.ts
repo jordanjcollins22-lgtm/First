@@ -292,6 +292,23 @@ export async function recordManualPayment(input: {
 
     const received = receivedOn(input.receivedAt);
 
+    // Checks and Zelle now record themselves from the bank. The same money
+    // typed in by hand afterwards would be counted twice.
+    const around = Date.parse(`${received ?? new Date().toISOString().slice(0, 10)}T12:00:00Z`);
+    const { data: fromBank } = await supabase
+      .from("payments")
+      .select("received_at")
+      .eq("customer_id", input.customerId)
+      .eq("source", "bank")
+      .eq("amount_cents", input.amountCents)
+      .gte("received_at", new Date(around - 10 * 86_400_000).toISOString())
+      .lte("received_at", new Date(around + 10 * 86_400_000).toISOString())
+      .limit(1);
+    if (fromBank && fromBank.length > 0) {
+      const day = new Date(fromBank[0].received_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
+      return { ok: false, message: `Already recorded from the bank on ${day}.` };
+    }
+
     const { error } = await supabase.from("payments").insert({
       organization_id: organizationId,
       customer_id: input.customerId,

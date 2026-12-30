@@ -151,6 +151,7 @@ async function recordInvoicePayment(invoice: Stripe.Invoice): Promise<void> {
       planId: null,
       instalmentId: null,
       amountCents: invoice.amount_paid ?? 0,
+      workCents: invoiceWorkCents(invoice),
       paymentIntentId: invoice.id ?? null,
       invoiceId: invoice.id ?? null,
     });
@@ -173,9 +174,25 @@ async function recordInvoicePayment(invoice: Stripe.Invoice): Promise<void> {
     planId,
     instalmentId: instalment?.id ?? null,
     amountCents: invoice.amount_paid ?? 0,
+    workCents: invoiceWorkCents(invoice),
     paymentIntentId: invoice.id ?? null,
     invoiceId: invoice.id ?? null,
   });
+}
+
+/**
+ * What an invoice was for before any card fee. The invoices the app sends
+ * have no fee line, so this is all of it; older ones that added a
+ * "processing fee" line have that taken off. Without it the payment was
+ * split as if 3.5% were always a fee, and a job paid in full read a few
+ * dollars short.
+ */
+function invoiceWorkCents(invoice: Stripe.Invoice): number {
+  const paid = invoice.amount_paid ?? 0;
+  const fee = (invoice.lines?.data ?? [])
+    .filter((line) => /processing|surcharge|card fee/i.test(line.description ?? ""))
+    .reduce((sum, line) => sum + (line.amount ?? 0), 0);
+  return Math.max(0, paid - fee);
 }
 
 async function orgForPlan(planId: string): Promise<string | null> {
@@ -206,6 +223,7 @@ async function recordSnowInvoicePayment(invoice: Stripe.Invoice, customerId: str
     planId: null,
     instalmentId: null,
     amountCents: invoice.amount_paid ?? 0,
+    workCents: invoiceWorkCents(invoice),
     paymentIntentId: invoice.id ?? null,
     invoiceId: invoice.id ?? null,
   });

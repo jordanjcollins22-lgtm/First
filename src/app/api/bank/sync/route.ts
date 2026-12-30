@@ -5,6 +5,7 @@ import { getCurrentProfile } from "@/lib/data/team";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isPlaidConfigured, isSupabaseAdminConfigured } from "@/lib/env";
 import { removeItem, syncOrganization } from "@/lib/plaid";
+import { matchBankDeposits } from "@/lib/data/deposit-matches";
 
 /**
  * Read the bank now (POST), or let a link go (DELETE with a linkId): the
@@ -18,7 +19,9 @@ export async function POST() {
   if (!profile) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   if (!isPlaidConfigured || !isSupabaseAdminConfigured) return NextResponse.json({ error: "The bank link is not configured on the server." }, { status: 503 });
   try {
-    const result = await syncOrganization(createAdminClient(), profile.organization_id);
+    const admin = createAdminClient();
+    const result = await syncOrganization(admin, profile.organization_id);
+    await matchBankDeposits(admin, profile.organization_id).catch((err) => console.error("[bank] deposit matching failed:", err));
     for (const page of ["/me", "/dashboard"]) revalidatePath(page);
     return NextResponse.json(result);
   } catch (err) {
