@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { clearProblem } from "@/lib/actions/inventory-office-actions";
 
-/** "Handled" on a problem the crew flagged from the pick page. */
+/** "Handled" on a problem flagged on the pick page. */
 export function ClearProblemButton({ jobId, lineKey }: { jobId: string; lineKey: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();

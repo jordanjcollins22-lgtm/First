@@ -17,7 +17,7 @@ const STATUS = { open: "To pick", picked: "Picked, out on the job", returned: "R
 /**
  * The office's inventory (Jordan, Dec 30 2026): what we have, what jobs have
  * reserved, what's out on a job, every job's pick list, and anything the
- * crew flagged. On hand is the sum of the ledger, never typed over: a count
+ * pick page flagged. On hand is the sum of the ledger, never typed over: a count
  * writes the difference.
  */
 export default async function InventoryPage() {
