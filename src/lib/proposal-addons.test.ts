@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { readOptions } from "./proposal-options";
 import {
+  choicesFor,
+  oneChoiceEach,
   addonFromForm,
   addonLayers,
   addonLines,
@@ -232,5 +234,30 @@ describe("add-on layers on the main picture", () => {
 
   it("shows what they chose once the proposal is answered", () => {
     expect(addonLayers([{ ...canes, chosen: true }, santa], [], true)).toEqual(["https://example.com/canes.png"]);
+  });
+});
+
+describe("pick-one choices in an area", () => {
+  const base = { decorate: "", lights: null, takedown: null, note: "" };
+  const raw = {
+    addons: [
+      { ...base, key: "asphalt", name: "Asphalt repair", priceCents: 500000, choice: { zone: 2, title: "Choose your driveway option", none: "Nothing for the driveway" } },
+      { ...base, key: "drain", name: "Small drain", priceCents: 200000, choice: { zone: 2 } },
+      { ...base, key: "sod", name: "Sod", priceCents: 120000 },
+      { ...base, key: "bad", name: "Bad zone", priceCents: 100, choice: { zone: 0 } },
+    ],
+  };
+  it("reads the question and gives defaults", () => {
+    const a = readAddons(raw);
+    expect(a[0].choice).toEqual({ zone: 2, title: "Choose your driveway option", none: "Nothing for the driveway" });
+    expect(a[1].choice).toEqual({ zone: 2, title: "Choose your option", none: "None" });
+    expect(a[3].choice).toBeUndefined();
+    expect(choicesFor(a, 2).map((x) => x.key)).toEqual(["asphalt", "drain"]);
+  });
+  it("keeps one answer per question, the last one", () => {
+    const a = readAddons(raw);
+    expect(oneChoiceEach(a, ["asphalt", "sod", "drain"])).toEqual(["sod", "drain"]);
+    expect(oneChoiceEach(a, ["sod"])).toEqual(["sod"]);
+    expect(oneChoiceEach(a, null)).toEqual([]);
   });
 });

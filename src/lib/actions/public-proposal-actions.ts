@@ -27,7 +27,7 @@ import { isSameSitting } from "@/lib/proposal-views";
 import { buildSchedule, checkPlan } from "@/lib/payment-plan";
 import type { ProposalZoneSnapshot } from "@/types/domain";
 import { applyOption, readOptions } from "@/lib/proposal-options";
-import { addonsCents, markChosen, pickAddons, readAddons, withAddons } from "@/lib/proposal-addons";
+import { addonsCents, markChosen, oneChoiceEach, pickAddons, readAddons, withAddons } from "@/lib/proposal-addons";
 import { atSigningForSnapshot } from "@/lib/sales/mhic";
 import { offerLive, sameDayReason, noFreeSalting, takeOffer, withSameDay } from "@/lib/same-day-offer";
 import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
@@ -90,12 +90,14 @@ export async function respondToProposal(
   // the proposal's, and they are marked as chosen for the crew and the office.
   // Only add-ons that are on the proposal count, so a tampered key adds nothing.
   const addons = readAddons(proposal.options);
-  const ticked = response === "accepted" ? pickAddons(addons, addonKeys) : [];
+  // One answer per pick-one question (asphalt repair or drain, not both).
+  const keys = oneChoiceEach(addons, addonKeys);
+  const ticked = response === "accepted" ? pickAddons(addons, keys) : [];
   const baseTotal = chosen ? chosen.totalCost : Number(proposal.total_cost ?? 0);
   const newTotal = baseTotal + addonsCents(ticked) / 100;
   let newOptions: Record<string, unknown> | null = chosen ? { ...(proposal.options as Record<string, unknown>), chosen: optionKey } : null;
   if (response === "accepted" && addons.length) {
-    newOptions = withAddons(newOptions ?? proposal.options, markChosen(addons, addonKeys));
+    newOptions = withAddons(newOptions ?? proposal.options, markChosen(addons, keys));
   }
 
   // Accepted on the day it was sent: 10% off and a free salting, as long as

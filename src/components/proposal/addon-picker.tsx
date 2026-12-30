@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckCircle2, Square, SquareCheck } from "lucide-react";
+import { CheckCircle2, Circle, Square, SquareCheck } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { addonLines, areaPick, type ProposalAddon } from "@/lib/proposal-addons";
@@ -134,6 +134,79 @@ function AreaAddon({ addon, selected, onToggle, locked }: Props) {
             </li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A pick-one question inside a work area, such as how to fix the driveway:
+ * "nothing", or one of the add-ons asked there. Each answer shows what it
+ * adds, and the total underneath follows the one tapped, so the client sees
+ * the difference before they accept. Once answered, only their answer shows.
+ */
+export function ZoneChoice({
+  choices,
+  selected,
+  onPick,
+  locked,
+  baseCents,
+}: {
+  choices: ProposalAddon[];
+  selected: string[];
+  /** The add-on picked, or null for "none". */
+  onPick: (key: string | null) => void;
+  locked: boolean;
+  /** The total without this question's answer, or null when it is not known yet. */
+  baseCents: number | null;
+}) {
+  if (choices.length === 0) return null;
+  const { title, none } = choices[0].choice!;
+  const pickedKey = (locked ? choices.find((c) => c.chosen)?.key : choices.find((c) => selected.includes(c.key))?.key) ?? null;
+  const picked = choices.find((c) => c.key === pickedKey) ?? null;
+  const answers: { key: string | null; name: string; cents: number; lines: string[] }[] = [
+    { key: null, name: none, cents: 0, lines: [] },
+    ...choices.map((c) => ({ key: c.key as string | null, name: c.name, cents: c.priceCents, lines: addonLines(c) })),
+  ];
+  const shown = locked ? answers.filter((a) => a.key === pickedKey) : answers;
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl border border-primary/40 bg-primary/5 p-3">
+      <p className="font-semibold">{locked ? "Your choice" : title}</p>
+      {shown.map((a) => {
+        const on = a.key === pickedKey;
+        const Box = on ? CheckCircle2 : Circle;
+        const body = (
+          <>
+            <Box className={cn("mt-0.5 h-6 w-6 shrink-0", on ? "text-primary" : "text-muted-foreground")} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="font-medium">{a.name}</p>
+                <p className="shrink-0 font-semibold text-primary">{a.cents ? `+${dollars(a.cents)}` : "+$0"}</p>
+              </div>
+              {a.lines.map((line) => (
+                <p key={line} className="mt-0.5 text-sm text-muted-foreground">
+                  {line}
+                </p>
+              ))}
+            </div>
+          </>
+        );
+        const className = cn("flex w-full items-start gap-3 rounded-xl border bg-background p-3 text-left", on ? "border-primary" : "border-border");
+        return locked ? (
+          <div key={a.key ?? "none"} className={className}>
+            {body}
+          </div>
+        ) : (
+          <button key={a.key ?? "none"} type="button" role="radio" aria-checked={on} className={className} onClick={() => onPick(a.key)}>
+            {body}
+          </button>
+        );
+      })}
+      {!locked && baseCents != null && (
+        <p className="text-center text-sm font-semibold">
+          Your total with this choice: <span className="text-primary">{dollars(baseCents + (picked?.priceCents ?? 0))}</span>
+          {picked && <span className="font-normal text-muted-foreground"> ({dollars(baseCents)} + {dollars(picked.priceCents)})</span>}
+        </p>
       )}
     </div>
   );

@@ -69,6 +69,52 @@ export interface ProposalAddon {
   savedAt?: string;
   /** Set when the client accepted with it ticked. */
   chosen?: boolean;
+  /**
+   * Shown as one answer to a question inside a work area instead of in the
+   * add-on list. Add-ons with the same zone are one pick-one question: the
+   * client picks one of them or "none", never two.
+   */
+  choice?: AddonChoice;
+}
+
+/** A pick-one question asked inside a work area, e.g. how to fix the driveway. */
+export interface AddonChoice {
+  /** The work area it sits in: its place on the proposal, counted from 1. */
+  zone: number;
+  /** The question, e.g. "Choose your driveway option". */
+  title: string;
+  /** The answer that adds nothing, e.g. "Nothing for the driveway". */
+  none: string;
+}
+
+function readChoice(raw: unknown): AddonChoice | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const zone = Number(r.zone);
+  if (!Number.isInteger(zone) || zone < 1) return null;
+  return { zone, title: text(r.title) || "Choose your option", none: text(r.none) || "None" };
+}
+
+/** The add-ons asked as a pick-one question in this work area (1-based), in their order. */
+export function choicesFor(addons: ProposalAddon[], zone: number): ProposalAddon[] {
+  return addons.filter((a) => a.choice?.zone === zone);
+}
+
+/**
+ * The keys with at most one answer per pick-one question: when two from the
+ * same question come in, the last one wins, as if the client tapped it last.
+ */
+export function oneChoiceEach(addons: ProposalAddon[], keys: readonly string[] | null | undefined): string[] {
+  const zoneOf = new Map(addons.filter((a) => a.choice).map((a) => [a.key, a.choice!.zone]));
+  const out: string[] = [];
+  for (const key of keys ?? []) {
+    const zone = zoneOf.get(key);
+    if (zone != null) {
+      for (let i = out.length - 1; i >= 0; i--) if (zoneOf.get(out[i]) === zone) out.splice(i, 1);
+    }
+    out.push(key);
+  }
+  return out;
 }
 
 export const CHRISTMAS_LIGHTS_KEY = "christmas-lights";
@@ -144,6 +190,7 @@ export function readAddons(rawOptions: unknown): ProposalAddon[] {
       ...(httpsUrl(r.layerUrl) ? { layerUrl: httpsUrl(r.layerUrl) } : {}),
       ...(text(r.savedAt) ? { savedAt: text(r.savedAt) } : {}),
       ...(r.chosen === true ? { chosen: true } : {}),
+      ...(readChoice(r.choice) ? { choice: readChoice(r.choice)! } : {}),
     });
   }
   return out;

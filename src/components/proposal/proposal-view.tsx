@@ -30,8 +30,8 @@ import { displayLabel } from "@/lib/zone-scope";
 import { payPath, PREVIEW_BLOCKED } from "@/lib/proposal-flow";
 import { readOptions } from "@/lib/proposal-options";
 import { OptionCards } from "@/components/proposal/option-cards";
-import { AddonPicker } from "@/components/proposal/addon-picker";
-import { addonLayers, addonsCents, pickAddons, readAddons } from "@/lib/proposal-addons";
+import { AddonPicker, ZoneChoice } from "@/components/proposal/addon-picker";
+import { addonLayers, addonsCents, choicesFor, pickAddons, readAddons } from "@/lib/proposal-addons";
 import { StickyAcceptBar } from "@/components/proposal/sticky-accept-bar";
 import { ProposalHero } from "@/components/proposal/proposal-hero";
 import { sameDayDiscountCents } from "@/lib/same-day-offer";
@@ -138,6 +138,26 @@ function ProposalBody({
   const lastPictured = [...addonKeys].reverse().map((k) => addons.find((a) => a.key === k)).find((a) => a && !a.layerUrl && a.imageUrl);
   const addonPicture = lastPictured ? { url: lastPictured.imageUrl!, name: lastPictured.name } : null;
   const addedCents = addonsCents(pickAddons(addons, addonKeys));
+  // The total a pick-one question's answer goes on top of: the price (or the
+  // picked option's) plus every other add-on ticked. Null until it is known.
+  const baseOfChoice = (zone: number): number | null => {
+    const others = addonsCents(pickAddons(addons.filter((a) => a.choice?.zone !== zone), addonKeys));
+    if (offered) return picked ? picked.totalCents + others : null;
+    if (proposal.total_cost == null) return null;
+    return Math.round(Math.max(0, proposal.total_cost - proposal.discount_amount) * 100) + others;
+  };
+  const pickChoice = (zone: number, key: string | null) => {
+    click("choose-in-area", key ?? `none-${zone}`);
+    const group = new Set(choicesFor(addons, zone).map((a) => a.key));
+    setAddonKeys((keys) => [...keys.filter((k) => !group.has(k)), ...(key ? [key] : [])]);
+  };
+  // Each area on its own, in the order drawn, when grouping by service has
+  // nothing to save: no wording shared by two areas of one service. Grouped,
+  // areas that each say something different came out as one area's wording
+  // under the service heading and the rest as exceptions, out of order.
+  const flatScope =
+    !offered &&
+    scopeGroups.every((g) => new Set(g.zones.map((z) => (z.scopeText ?? "").trim())).size === g.zones.length);
   // What they would pay at the full price with what they have picked so far,
   // for the same-day banner's "today" figure. Null until an option is picked.
   const sameDayFullCents = offered
@@ -237,6 +257,26 @@ function ProposalBody({
         {!offered && <h2 className="text-lg font-semibold">Scope of work</h2>}
         {proposal.scope_snapshot.length === 0 ? (
           <p className="text-sm text-muted-foreground">No work areas on this proposal.</p>
+        ) : flatScope ? (
+          proposal.scope_snapshot.map((zone, i) => {
+            const text = (zone.scopeText ?? "").trim();
+            const choices = choicesFor(addons, i + 1);
+            if (!text && zone.photoPaths.length === 0 && choices.length === 0) return null;
+            return (
+              <div key={`zone-${i}`} className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+                <p className="font-semibold">{zone.zoneName}</p>
+                {text && <ScopeText text={text} />}
+                {zone.photoPaths.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {zone.photoPaths.map((path) => (
+                      <ResizedImage key={path} path={path} transform={THUMBNAIL} alt={`${zone.zoneName} photo`} />
+                    ))}
+                  </div>
+                )}
+                <ZoneChoice choices={choices} selected={addonKeys} locked={!open} baseCents={baseOfChoice(i + 1)} onPick={(key) => pickChoice(i + 1, key)} />
+              </div>
+            );
+          })
         ) : (
           /* Gathered by service. Six lawn areas listed separately reads as
              being charged six times for lawn care; under one heading it reads
@@ -283,7 +323,8 @@ function ProposalBody({
                 // An area earns a block of its own by having something of its
                 // own to show: wording written about it, or photographs of it.
                 const ownScope = !offered && apart.has(i) ? (zone.scopeText ?? "").trim() : "";
-                if (offered ? zone.photoPaths.length === 0 : !hasOwnBlock(zone, apart.has(i))) return null;
+                const choices = choicesFor(addons, group.positions[i]);
+                if (choices.length === 0 && (offered ? zone.photoPaths.length === 0 : !hasOwnBlock(zone, apart.has(i)))) return null;
                 return (
             <div key={`${group.service}-${i}`} className="flex flex-col gap-3 rounded-2xl border border-border p-4">
               <div className="flex items-start justify-between gap-2">
@@ -313,6 +354,7 @@ function ProposalBody({
                   ))}
                 </div>
               )}
+              <ZoneChoice choices={choices} selected={addonKeys} locked={!open} baseCents={baseOfChoice(group.positions[i])} onPick={(key) => pickChoice(group.positions[i], key)} />
             </div>
                 );
               })}
@@ -356,7 +398,7 @@ function ProposalBody({
       {addons.length > 0 && (
         <Watched section="addons">
           <AddonPicker
-            addons={addons}
+            addons={addons.filter((a) => !a.choice)}
             selected={addonKeys}
             locked={!open}
             onToggle={(key) => {
