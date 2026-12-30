@@ -29,6 +29,10 @@ import { planDebt } from "@/lib/debt-plan";
 import { paymentsHealthFor } from "@/lib/data/payments-health";
 import { getCurrentOrganization } from "@/lib/data/organizations";
 import { respondedMoment } from "@/lib/proposal-accepted";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { listDepositsToConfirm, loadOpenJobs, matchBankDeposits } from "@/lib/data/deposit-matches";
+import { jobLabel } from "@/lib/deposit-match";
+import { DepositsToConfirm, type DepositToConfirm, type JobChoice } from "@/components/payments/deposits-to-confirm";
 
 /**
  * Money in and out, all of it.
@@ -134,6 +138,8 @@ export default async function PaymentsPage({
         since={downSince}
       />
       <WebhookBanner verdict={webhook} />
+      {/* Checks and Zelle the bank got that need one tap to land on a job. */}
+      {organization && <Deferred load={() => DepositsPanel(organization.id)} />}
       {/* Wallet payouts: approve, send, then mark sent. */}
       {payoutRequests.length > 0 && (
         <div className="mb-4">
@@ -227,6 +233,38 @@ async function ReceivedTab() {
       <ReceivedPanel data={data} />
     </div>
   );
+}
+
+/**
+ * Bank deposits that couldn't be tied to one job for sure. Matches anything
+ * new first (the bank sync does too; this catches a sync that ran before
+ * the matcher existed). Allowed to fail on its own.
+ */
+async function DepositsPanel(organizationId: string) {
+  try {
+    const admin = createAdminClient();
+    await matchBankDeposits(admin, organizationId).catch((err) => console.error("Deposit matching failed:", err));
+    const [rows, open] = await Promise.all([listDepositsToConfirm(admin, organizationId), loadOpenJobs(admin, organizationId)]);
+    if (rows.length === 0) return null;
+    const deposits: DepositToConfirm[] = rows.map((r) => ({
+      id: r.id,
+      postedOn: r.posted_on,
+      amountCents: r.amount_cents,
+      bankName: r.bank_name,
+      suggestions: r.suggestions,
+    }));
+    const jobs: JobChoice[] = open
+      .map((j) => ({ jobId: j.jobId, customerId: j.customerId, label: jobLabel(j), owedCents: j.owedCents }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    return (
+      <div className="mb-4">
+        <DepositsToConfirm deposits={deposits} jobs={jobs} />
+      </div>
+    );
+  } catch (err) {
+    console.error("Deposits to confirm failed to load:", err);
+    return null;
+  }
 }
 
 /** Who was on what today, and what it cost. */

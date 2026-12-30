@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isPlaidConfigured, isSupabaseAdminConfigured } from "@/lib/env";
 import { syncLink, type BankLinkRow } from "@/lib/plaid";
+import { matchBankDeposits } from "@/lib/data/deposit-matches";
 
 /**
  * Plaid's word that something changed on a link: new transactions, or a
@@ -33,7 +34,12 @@ export async function POST(request: NextRequest) {
   try {
     const result = await syncLink(admin, link as BankLinkRow);
     await admin.rpc("summary_refresh", { org: link.organization_id, the_key: "ops_pulse" });
-    return NextResponse.json({ ok: true, ...result });
+    // New checks and Zelle land on their jobs. Never fails the webhook.
+    const deposits = await matchBankDeposits(admin, link.organization_id).catch((err) => {
+      console.error("[bank] deposit matching failed:", err);
+      return null;
+    });
+    return NextResponse.json({ ok: true, ...result, deposits });
   } catch (err) {
     return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status: 200 });
   }
