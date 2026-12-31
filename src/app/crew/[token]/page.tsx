@@ -4,8 +4,10 @@ import { Suspense } from "react";
 import { FocusableSiteMap } from "@/components/proposal/focusable-site-map";
 import { CrewPhoto } from "@/components/crew/crew-photo";
 import { CrewReportForm } from "@/components/crew/report-form";
+import { CrewTimeBudget } from "@/components/crew/time-budget";
 import { LotPicker } from "@/components/intake/lot-picker";
 import { canvasImageUrl } from "@/lib/canvas-image-url";
+import { hoursLabel } from "@/lib/capacity";
 import { crewZoneLabel, jobIdFromCrewToken } from "@/lib/crew-link";
 import { loadCrewJob, loadCrewLayout } from "@/lib/data/crew-job";
 import { loadCrewReports } from "@/lib/data/crew-reports";
@@ -33,6 +35,8 @@ function dayLabel(day: string): string {
  * the address, what's left to do on this visit and any hazard, the scope area by area, the site map and the photos.
  * At the bottom a technician can report from the job: the client is asking for more work, or something had to go in
  * a different spot (those stay on the page as "Changed on site" until the office reprints the sheet).
+ * Under the address, the time budget: the hours the job is budgeted for, the 80% of them that is hands-on work, and
+ * the hours on site for each person with the crew assigned (more people, fewer hours each).
  * Nothing about money: no client price and no crew pay (the link gets forwarded to contractors, whose fee only the
  * office knows). The office's project notes stay off it (hazards are still picked out of them).
  */
@@ -83,6 +87,8 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
         </a>
       </header>
 
+
+      {job.time && <CrewTimeBudget time={job.time} crew={job.crew} />}
 
       {job.hazards.length > 0 && (
         <section className="flex flex-col gap-1 rounded-lg border-2 border-amber-500 bg-amber-50 p-4 text-amber-950">
@@ -188,6 +194,7 @@ export default async function CrewPage({ params }: { params: Promise<{ token: st
                   {crewZoneLabel(z.zoneName, i + 1, z.zoneTag)}
                   {z.serviceLabel ? <span className="font-normal text-muted-foreground"> · {z.serviceLabel}</span> : null}
                 </h3>
+                {z.budgetedHours ? <span className="ml-auto shrink-0 text-xs text-muted-foreground">{hoursLabel(z.budgetedHours)} budgeted</span> : null}
               </div>
               <p className="text-sm leading-relaxed">{z.scopeText}</p>
               {z.details.length > 0 && (
