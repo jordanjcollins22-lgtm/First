@@ -128,7 +128,7 @@ export function PickList({ pick, groups }: { pick: JobPick; groups: Record<strin
 function Section({ title, steps, children }: { title: string; steps: PickStep[]; children: React.ReactNode }) {
   return (
     <section className="overflow-hidden rounded-xl border border-neutral-300 bg-white">
-      <div className="flex items-center justify-between bg-neutral-100 px-3 py-2">
+      <div className="flex items-center justify-between gap-3 bg-neutral-100 px-3 py-2">
         <h2 className="text-sm font-bold uppercase tracking-wider">{title}</h2>
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{steps.map((s) => STEP_LABEL[s]).join(" · ")}</p>
       </div>
