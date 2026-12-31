@@ -95,6 +95,8 @@ export const EXPECTATIONS: Expectation[] = [
       "Water deeply twice a week through the first growing season, more in a hot dry spell. " +
       "Tell us early if one looks to be struggling rather than after it has gone.",
     matches: /\bplant|shrub|bush|tree|perennial|install/i,
+    // A Christmas tree or Christmas lights in the trees is not new planting.
+    unless: /christmas/i,
   },
   {
     heading: "Aeration looks worse before it looks better",
