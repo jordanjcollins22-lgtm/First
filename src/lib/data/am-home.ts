@@ -1,3 +1,4 @@
+import { heardAnswers, type HeardAnswer } from "@/lib/data/proposal-answers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
@@ -94,6 +95,8 @@ export interface OpenProposal {
   total: number;
   sentAt: string | null;
   expiresAt: string | null;
+  /** The yes or no we heard from the client (call, text, email), if any. */
+  heard: HeardAnswer | null;
 }
 
 export interface AmSales {
@@ -234,8 +237,12 @@ export async function loadAmSales(
         sentAt:
           str(p.sent_at) || str(p.approved_at) || str(p.created_at) || null,
         expiresAt: str(p.expires_at) || null,
+        heard: null,
       };
     });
+
+  const heard = await heardAnswers(sb, open.map((o) => o.proposalId)).catch(() => new Map<string, HeardAnswer>());
+  for (const o of open) o.heard = heard.get(o.proposalId) ?? null;
 
   return { leads: leadsToBook(leads, viewer.id, now), toApprove, open };
 }

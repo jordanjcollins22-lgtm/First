@@ -421,3 +421,15 @@ export async function pipelineStageNames(): Promise<Map<string, string>> {
   for (const p of result.pipelines ?? []) for (const s of p.stages ?? []) if (s.id && s.name) map.set(s.id, s.name);
   return map;
 }
+
+/**
+ * A recorded call's transcript (sentences with the speaker's channel), or
+ * null when the call has none (not answered, not recorded, still processing).
+ */
+export async function getCallTranscription(messageId: string): Promise<unknown | null> {
+  try {
+    return await call<unknown>("GET", `/conversations/locations/${encodeURIComponent(env.ghlLocationId)}/messages/${encodeURIComponent(messageId)}/transcription`);
+  } catch {
+    return null;
+  }
+}
