@@ -266,3 +266,33 @@ export function mhicContractClauses(details: ContractDetails): ContractClause[] 
   ];
   return clauses;
 }
+
+/**
+ * A deposit the office set on one proposal (options.deposit), for a client
+ * who signs now and pays the rest later: { cents, restDue }, where restDue
+ * finishes "The rest is due ..." (e.g. "after January 14").
+ */
+export function readDeposit(options: unknown): { cents: number; restDue: string | null } | null {
+  const raw = (options as { deposit?: { cents?: unknown; restDue?: unknown } } | null)?.deposit;
+  const cents = Number(raw?.cents);
+  if (!raw || !Number.isFinite(cents) || cents <= 0) return null;
+  return { cents: Math.round(cents), restDue: typeof raw.restDue === "string" && raw.restDue.trim() ? raw.restDue.trim() : null };
+}
+
+/**
+ * What is taken at signing on this proposal: the office's own deposit when
+ * one is set and is less than the price, otherwise as atSigningForSnapshot.
+ */
+export function atSigningForProposal(contractCents: number, snapshot: unknown, options: unknown): DueAtSigning {
+  const total = Math.max(0, Math.round(contractCents));
+  const deposit = readDeposit(options);
+  if (!deposit || deposit.cents >= total) return atSigningForSnapshot(total, snapshot);
+  const later = total - deposit.cents;
+  const rest = (later / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  return {
+    dueNowCents: deposit.cents,
+    laterCents: later,
+    isDeposit: true,
+    note: `This deposit locks in your price. The rest, ${rest}, is due ${deposit.restDue ?? "before the work starts"}.`,
+  };
+}

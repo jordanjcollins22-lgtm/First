@@ -28,7 +28,7 @@ import { buildSchedule, checkPlan } from "@/lib/payment-plan";
 import type { ProposalZoneSnapshot } from "@/types/domain";
 import { applyOption, readOptions } from "@/lib/proposal-options";
 import { addonsCents, markChosen, oneChoiceEach, pickAddons, readAddons, withAddons } from "@/lib/proposal-addons";
-import { atSigningForSnapshot } from "@/lib/sales/mhic";
+import { atSigningForProposal, readDeposit } from "@/lib/sales/mhic";
 import { offerLive, sameDayReason, noFreeSalting, takeOffer, withSameDay } from "@/lib/same-day-offer";
 import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import { isFinalInvoice } from "@/lib/final-invoice";
@@ -155,7 +155,7 @@ export async function respondToProposal(
     // billed a deposit of at most a third at signing, never the whole
     // price; the rest is billed as the work is done. Exempt work is billed
     // in full, as before.
-    const signing = atSigningForSnapshot(Math.round(owed * 100), chosen ? chosen.snapshot : proposal.scope_snapshot);
+    const signing = atSigningForProposal(Math.round(owed * 100), chosen ? chosen.snapshot : proposal.scope_snapshot, proposal.options);
     await createAndSendInvoice(proposal.job_id, proposal.id, signing.dueNowCents / 100).catch((err) => {
       console.error("invoice at signing failed:", err);
     });
@@ -414,7 +414,7 @@ export async function chooseOfflinePayment(input: {
     const admin = createAdminClient();
     const { data: proposal } = await admin
       .from("job_proposals")
-      .select("id, job_id, organization_id, status, total_cost, discount_amount, payment_path, scope_snapshot")
+      .select("id, job_id, organization_id, status, total_cost, discount_amount, payment_path, scope_snapshot, options")
       .eq("token", input.token)
       .maybeSingle();
     if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
@@ -425,7 +425,7 @@ export async function chooseOfflinePayment(input: {
 
     const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
     // A deposit of at most a third on home-improvement work (Maryland MHIC).
-    const amountCents = atSigningForSnapshot(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents), proposal.scope_snapshot).dueNowCents;
+    const amountCents = atSigningForProposal(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents), proposal.scope_snapshot, proposal.options).dueNowCents;
     if (amountCents <= 0) return { ok: false, message: "There is nothing to pay on this one." };
 
     const { data: claimed } = await admin
@@ -559,7 +559,7 @@ async function payByBankViaInvoice(
 ): Promise<PublicResult<{ message: string; checkoutUrl?: string; next?: string }>> {
   const { data: proposal } = await admin
     .from("job_proposals")
-    .select("id, job_id, status, total_cost, discount_amount, payment_path, paid_at, scope_snapshot")
+    .select("id, job_id, status, total_cost, discount_amount, payment_path, paid_at, scope_snapshot, options")
     .eq("token", token)
     .maybeSingle();
   if (!proposal) return { ok: false, message: "This proposal link isn't valid." };
@@ -574,7 +574,7 @@ async function payByBankViaInvoice(
 
   const discountCents = Math.round((proposal.discount_amount ?? 0) * 100);
   const totalCents = Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents);
-  const dueNowCents = atSigningForSnapshot(totalCents, proposal.scope_snapshot).dueNowCents;
+  const dueNowCents = atSigningForProposal(totalCents, proposal.scope_snapshot, proposal.options).dueNowCents;
   if (!(dueNowCents > 0)) return { ok: false, message: "There is nothing to pay on this one." };
 
   let open = await openInvoiceFor(proposal.job_id).catch(() => null);
@@ -665,7 +665,7 @@ export async function choosePaymentPath(input: {
 
     // Paying now on Maryland home-improvement work is a deposit of at most
     // a third (MHIC); the rest is billed as the work is done.
-    const signing = option.id === "full" ? atSigningForSnapshot(amountForPath(context, option), proposal.scope_snapshot) : null;
+    const signing = option.id === "full" ? atSigningForProposal(amountForPath(context, option), proposal.scope_snapshot, proposal.options) : null;
     const amountCents = signing ? signing.dueNowCents : amountForPath(context, option);
     if (amountCents <= 0) return { ok: false, message: "There is nothing to pay on this one." };
 
@@ -710,7 +710,11 @@ export async function choosePaymentPath(input: {
     // in full is the whole amount; a plan is its first payment, because a
     // plan whose first payment is left for later is a promise, not a sale.
     let dueNowCents = amountCents;
-    let description = signing?.isDeposit ? "Deposit (up to one-third of the contract, Maryland home improvement)" : "Landscaping services";
+    let description = signing?.isDeposit
+      ? readDeposit(proposal.options)
+        ? "Deposit to lock in your price"
+        : "Deposit (up to one-third of the contract, Maryland home improvement)"
+      : "Landscaping services";
     let planId: string | null = null;
     let instalmentId: string | null = null;
 
@@ -1167,7 +1171,7 @@ export async function startProposalPayment(input: {
     if (!option) return { ok: false, message: "Pick one of the options." };
 
     // Home-improvement work takes a deposit of at most a third now (MHIC).
-    const signing = option.id === "full" ? atSigningForSnapshot(amountForPath(context, option), proposal.scope_snapshot) : null;
+    const signing = option.id === "full" ? atSigningForProposal(amountForPath(context, option), proposal.scope_snapshot, proposal.options) : null;
     const amountCents = signing ? signing.dueNowCents : amountForPath(context, option);
     if (!(amountCents > 0)) return { ok: false, message: "There is nothing to pay on this one." };
     if (signing?.isDeposit) {

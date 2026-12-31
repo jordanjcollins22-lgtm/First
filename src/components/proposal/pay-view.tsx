@@ -48,7 +48,10 @@ export function PayView({
   sameDaySalting = true,
   tipOptions = null,
   finalInvoice = false,
+  depositNote = null,
 }: {
+  /** Set when what is taken now is a deposit, not the whole price. */
+  depositNote?: string | null;
   /** Suggested tips, when this page asks for one (final invoices). Null hides the tip box. */
   tipOptions?: TipOption[] | null;
   /** The bill for finished work rather than a deposit on a new job. */
@@ -220,8 +223,11 @@ export function PayView({
         <p className="mt-1 text-sm text-muted-foreground">
           {finalInvoice
             ? `Your balance for the finished work is ${money(context.totalCents)}.`
-            : "Settle up and pick the day you would like us."}
+            : depositNote
+              ? `Your deposit today is ${money(context.totalCents)}.`
+              : "Settle up and pick the day you would like us."}
         </p>
+        {depositNote && !finalInvoice && <p className="mt-1 text-sm text-muted-foreground">{depositNote}</p>}
       </div>
 
       {sameDayEndsAt && !paying && <SameDayBanner mode="kept" salting={sameDaySalting} endsAt={sameDayEndsAt} todayCents={null} fullCents={null} />}
