@@ -55,6 +55,9 @@ export interface Expectation {
  * the ones a client is impatient about, then the surfaces, then the things
  * that come back.
  */
+/** A whole tree being taken down, as opposed to a shrub or small tree dug out. */
+const TREE_TAKEDOWN = /tree (removal|take ?down)|take (down )?the (whole |entire )?tree|whole tree|tree comes? down/i;
+
 export const EXPECTATIONS: Expectation[] = [
   {
     heading: "New sod knits down, it does not arrive finished",
@@ -95,6 +98,8 @@ export const EXPECTATIONS: Expectation[] = [
       "Water deeply twice a week through the first growing season, more in a hot dry spell. " +
       "Tell us early if one looks to be struggling rather than after it has gone.",
     matches: /\bplant|shrub|bush|tree|perennial|install/i,
+    // Taking a tree down is not planting one.
+    unless: TREE_TAKEDOWN,
   },
   {
     heading: "Aeration looks worse before it looks better",
@@ -178,7 +183,19 @@ export const EXPECTATIONS: Expectation[] = [
     timeframe: "Suckers for a season or two on some species",
     matches: /removal|remove|stump|dig ?out|clear/i,
     // Saying stump grinding is quoted separately, on a quote for stump grinding.
-    unless: /grind/i,
+    // A whole tree coming down has its own note below (no root ball comes out).
+    unless: new RegExp(`grind|${TREE_TAKEDOWN.source}`, "i"),
+  },
+  {
+    heading: "A tree comes down to a low stump",
+    body:
+      "Taking a tree down removes the trunk, limbs and branches, and the trunk is cut off low " +
+      "to the ground. The stump and the roots under it stay where they are unless stump " +
+      "grinding is part of the job. Bringing down a big tree is heavy work, so the lawn where " +
+      "the pieces land and where the equipment drives can show flattened or rutted spots for a " +
+      "few weeks.",
+    timeframe: "Lawn marks fade in a few weeks",
+    matches: TREE_TAKEDOWN,
   },
   {
     heading: "A ground stump leaves its roots to rot",
