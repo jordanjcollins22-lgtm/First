@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "../globals.css";
+import { ClarityTag } from "@/components/clarity-tag";
 
 // Its own root layout, like /junk: the Christmas lights sign-up a partner
 // sends their customers, with none of the internal app's header or nav.
@@ -19,7 +20,10 @@ export const viewport = {
 export default function LightsLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#0d4f5b]">{children}</body>
+      <body className="min-h-full flex flex-col bg-[#0d4f5b]">
+        {children}
+        <ClarityTag />
+      </body>
     </html>
   );
 }

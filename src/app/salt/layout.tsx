@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "../globals.css";
+import { ClarityTag } from "@/components/clarity-tag";
 
 /**
  * The client's own root layout, outside the (app) group.
@@ -27,7 +28,10 @@ export const viewport = {
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <ClarityTag />
+      </body>
     </html>
   );
 }

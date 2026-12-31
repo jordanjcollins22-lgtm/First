@@ -18,7 +18,7 @@ export default async function PrivacyPage() {
   return (
     <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-10 text-sm leading-relaxed">
       <h1 className="text-2xl font-semibold">Privacy policy</h1>
-      <p className="text-muted-foreground">Last updated 9 October 2026</p>
+      <p className="text-muted-foreground">Last updated 30 December 2026</p>
 
       <p>
         {name === "We" ? "We" : `${name} ("we")`} run this site and app to book, quote and carry out landscaping work. This
@@ -47,6 +47,18 @@ export default async function PrivacyPage() {
       <p>
         When you message our page or Instagram account, Meta passes us the message, your name and an ID for the
         conversation. We use them only to reply to you. We do not read anything else from your account.
+      </p>
+
+      <h2 className="pt-2 text-lg font-semibold">How we improve our pages</h2>
+      <p>
+        On our public booking and offer pages (not on proposals, receipts, payments or anything sent only to you), we use
+        Microsoft Clarity to see how visitors use the page: where they tap, how far they scroll and where they get stuck.
+        It records those actions with cookies and similar technology. What you type into a form is hidden from the
+        recording. Microsoft handles this data under the{" "}
+        <a className="underline" href="https://www.microsoft.com/privacy/privacystatement" target="_blank" rel="noreferrer">
+          Microsoft Privacy Statement
+        </a>
+        . We use it only to make our pages easier to use, never to identify you or to sell anything about you.
       </p>
 
       <h2 className="pt-2 text-lg font-semibold">Removing your information</h2>

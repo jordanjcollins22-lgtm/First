@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "../globals.css";
+import { ClarityTag } from "@/components/clarity-tag";
 
 /** Public root layout for the merch page: no staff navigation, same shape as /tip. */
 export const metadata: Metadata = {
@@ -19,7 +20,10 @@ export const viewport = {
 export default function MerchLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <ClarityTag />
+      </body>
     </html>
   );
 }
