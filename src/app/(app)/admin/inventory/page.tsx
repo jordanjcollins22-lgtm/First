@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { SetupRequiredNotice } from "@/components/setup-required-notice";
+import { CreatePickList } from "@/components/inventory/create-pick-list";
 import { ClearProblemButton } from "@/components/inventory/clear-problem";
 import { InventoryItemRow } from "@/components/inventory/item-row";
 import { TOOL_GROUPS } from "@/lib/data/inventory";
@@ -62,6 +63,8 @@ export default async function InventoryPage() {
               ))}
             </section>
           )}
+
+          <CreatePickList catalog={data.items.map((i) => ({ name: i.name, kind: i.kind }))} groups={TOOL_GROUPS} />
 
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold">Pick lists</h2>

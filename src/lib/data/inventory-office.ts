@@ -174,3 +174,104 @@ export async function clearPickProblem(organizationId: string, jobId: string, li
   const { error } = await sb.from("job_pick_lines").update({ problem: null, problem_at: null }).eq("job_id", jobId).eq("line_key", lineKey);
   return error ? { ok: false as const, error: "Couldn't clear it." } : { ok: true as const };
 }
+
+export interface NewPickLine {
+  key: string;
+  kind: PickKind;
+  label: string;
+  qty: number;
+  unit: string | null;
+  toolGroup: string | null;
+  itemId: string | null;
+}
+
+/** The job behind a job number, only if it belongs to this business. */
+async function jobByNumber(organizationId: string, jobNumber: number): Promise<{ id: string } | null> {
+  const { data } = await untyped(createAdminClient())
+    .from("jobs")
+    .select("id, properties!inner(customers!inner(organization_id))")
+    .eq("job_number", jobNumber)
+    .eq("properties.customers.organization_id", organizationId)
+    .maybeSingle();
+  return data ? { id: data.id as string } : null;
+}
+
+/**
+ * "Create pick list": the job's order typed in once, in the Schedule's own
+ * keys, so the printed Schedule and the QR page match. An item that isn't in
+ * the catalog yet is added to it (shelf blank, not counted). A job that
+ * already has a pick list is never overwritten.
+ */
+export async function createJobPick(
+  organizationId: string,
+  input: { jobNumber: number; workDate: string | null; lines: NewPickLine[] },
+): Promise<{ ok: true; jobId: string } | { ok: false; error: string }> {
+  const job = await jobByNumber(organizationId, input.jobNumber);
+  if (!job) return { ok: false, error: `There's no job #${input.jobNumber}.` };
+  const lines = input.lines.filter((l) => l.label.trim() && l.qty > 0);
+  if (!lines.length) return { ok: false, error: "Add at least one item." };
+  const keys = lines.map((l) => l.key.trim().toUpperCase());
+  if (keys.some((k) => !k) || new Set(keys).size !== keys.length) return { ok: false, error: "Every line needs its own key (MU, T1 ...)." };
+
+  const sb = untyped(createAdminClient());
+  const { data: existing } = await sb.from("job_picks").select("job_id").eq("job_id", job.id).maybeSingle();
+  if (existing) return { ok: false, error: `Job #${input.jobNumber} already has a pick list.` };
+
+  // Catalog: reuse an item by id or by name, otherwise add it.
+  const itemIds: (string | null)[] = [];
+  for (const l of lines) {
+    if (l.itemId) {
+      itemIds.push(l.itemId);
+      continue;
+    }
+    const name = l.label.trim().slice(0, 120);
+    const { data: found } = await sb
+      .from("inventory_items")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("kind", l.kind)
+      .ilike("name", name)
+      .limit(1)
+      .maybeSingle();
+    if (found) {
+      itemIds.push(found.id);
+      continue;
+    }
+    const { data: made } = await sb
+      .from("inventory_items")
+      .insert({ organization_id: organizationId, kind: l.kind, name, unit: l.unit, tool_group: l.toolGroup })
+      .select("id")
+      .single();
+    itemIds.push(made?.id ?? null);
+  }
+
+  const { error: pickError } = await sb.from("job_picks").insert({
+    job_id: job.id,
+    organization_id: organizationId,
+    pick_from: "Shop storage shelves",
+    work_date: input.workDate && /^\d{4}-\d{2}-\d{2}$/.test(input.workDate) ? input.workDate : null,
+  });
+  if (pickError) {
+    log.error("inventory.create-pick", pickError);
+    return { ok: false, error: "Couldn't create the pick list." };
+  }
+  const { error } = await sb.from("job_pick_lines").insert(
+    lines.map((l, i) => ({
+      job_id: job.id,
+      item_id: itemIds[i],
+      line_key: keys[i],
+      kind: l.kind,
+      label: l.label.trim().slice(0, 160),
+      qty: l.qty,
+      unit: l.unit?.trim() || null,
+      tool_group: l.kind === "tool" ? l.toolGroup || null : null,
+      sort: l.kind === "tool" ? 100 + i : i,
+    })),
+  );
+  if (error) {
+    log.error("inventory.create-pick-lines", error);
+    await sb.from("job_picks").delete().eq("job_id", job.id);
+    return { ok: false, error: "Couldn't save the lines." };
+  }
+  return { ok: true, jobId: job.id };
+}

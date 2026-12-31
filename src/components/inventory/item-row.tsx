@@ -51,8 +51,8 @@ export function InventoryItemRow({ item, groupName }: { item: ItemLevel; groupNa
               router.refresh();
             });
           }}
-          placeholder="Not labeled"
-          className="w-24 rounded border px-2 py-1 uppercase"
+          placeholder="Not set"
+          className="w-24 rounded border px-2 py-1 uppercase placeholder:normal-case"
         />
       </td>
       <td className="px-3 py-2">{item.counted ? item.onHand : <span className="text-muted-foreground">Not counted</span>}</td>
