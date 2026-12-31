@@ -8,7 +8,7 @@ import { PayView } from "@/components/proposal/pay-view";
 import { isPreview, proposalPath, schedulePath } from "@/lib/proposal-flow";
 import { LinkNotValid } from "@/components/proposal/link-not-valid";
 import { confirmationFor } from "@/lib/booking-confirmation";
-import { atSigningForSnapshot } from "@/lib/sales/mhic";
+import { atSigningForProposal, atSigningForSnapshot } from "@/lib/sales/mhic";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dropSameDayIfDue } from "@/lib/data/same-day-offer";
 import { isOverdue, readSameDay } from "@/lib/same-day-offer";
@@ -80,6 +80,7 @@ export default async function ProposalPayPage({
   // Where Stripe sends them once the wallet sheet closes. Absolute, because
   // it is a redirect out of somebody else's payment sheet.
   const baseUrl = await outboundBaseUrl();
+  const signing = atSigningForProposal(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents), proposal.scope_snapshot, proposal.options);
   const returnUrl = `${absolute(baseUrl, schedulePath(token))}?paid=1`;
 
   return (
@@ -113,8 +114,9 @@ export default async function ProposalPayPage({
         // What is taken now: the whole price, or on Maryland home-improvement
         // work a deposit of at most a third (MHIC), the same figure the
         // payment action charges.
-        totalCents: atSigningForSnapshot(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents), proposal.scope_snapshot).dueNowCents,
+        totalCents: signing.dueNowCents,
       }}
+      depositNote={signing.isDeposit ? signing.note : null}
     />
   );
 }

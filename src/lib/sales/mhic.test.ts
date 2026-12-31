@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  atSigningForProposal,
   atSigningForSnapshot,
   MHIC_ON_PROPOSALS,
   depositCapCents,
@@ -112,5 +113,19 @@ describe("the contract wording", () => {
   it("says plainly when the licence number is missing rather than printing a blank", () => {
     const missing = mhicContractClauses({ businessName: "JS", businessAddress: null, mhicLicense: null, contractCents: 100 });
     expect(missing[0].body).toContain("to be added before signing");
+  });
+});
+
+describe("atSigningForProposal", () => {
+  it("takes the office's deposit and says when the rest is due", () => {
+    const due = atSigningForProposal(344400, [], { deposit: { cents: 34400, restDue: "after January 14" } });
+    expect(due).toMatchObject({ dueNowCents: 34400, laterCents: 310000, isDeposit: true });
+    expect(due.note).toBe("This deposit locks in your price. The rest, $3,100.00, is due after January 14.");
+  });
+
+  it("takes the whole price with no deposit set, or one that is not less than the price", () => {
+    expect(atSigningForProposal(344400, [], {}).dueNowCents).toBe(344400);
+    expect(atSigningForProposal(344400, [], { deposit: { cents: 344400 } }).dueNowCents).toBe(344400);
+    expect(atSigningForProposal(344400, [], { deposit: { cents: 0 } }).isDeposit).toBe(false);
   });
 });
