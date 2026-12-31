@@ -768,6 +768,18 @@ export async function handleAdLead(
       );
     }
 
+    if (wants.kind === "tree")
+      return await needsHuman(
+        db,
+        id,
+        contactId,
+        lead,
+        wants,
+        base,
+        address,
+        "Tree haul-away ($89, $129 for 10 ft+): text them a pickup day and a pay link.",
+      );
+
     if (wants.kind === "other")
       return await needsHuman(
         db,
@@ -976,7 +988,7 @@ async function needsHuman(
     why,
   );
   await alertTeam(
-    `AD LEAD needs a hand price: ${lead.name ?? "someone"}, ${address}. They said: ${workAnswers(lead.answers).join("; ").slice(0, 300)}. ${why} I told them their proposal is coming shortly (by ${channels(sent)}).`,
+    `AD LEAD needs a hand price: ${lead.name ?? "someone"}, ${address}. They said: ${workAnswers(lead.answers).join("; ").slice(0, 300)}. ${why} I told them ${wants.kind === "tree" ? "their pickup day and pay link are" : "their proposal is"} coming shortly (by ${channels(sent)}).`,
   );
   return { ok: true, id, status: "needs_human" };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  holdingMessage,
   askAddressMessage,
   cleanupHours,
   currentDeal,
@@ -51,6 +52,14 @@ describe("reading a Meta lead", () => {
     expect(wants.kind).toBe("lights");
     expect(wants.lights).toEqual(["roofline"]);
     expect(wants.phrase).toBe("Christmas lights on your roofline");
+  });
+
+  it("reads the tree haul-away form as a tree pickup, not lights", () => {
+    const wants = readWants({ formName: "Tree Haul-Away - Jan 2027", campaignName: "Christmas tree haul-away", answers: { "how_tall_is_the_tree?": "7_to_9_ft" } });
+    expect(wants.kind).toBe("tree");
+    const msg = holdingMessage({ firstName: "Sam", isNew: true, now: new Date(), wants });
+    expect(msg.text).toContain("$89");
+    expect(msg.text).not.toContain("proposal");
   });
 
   it("reads a storm form as a cleanup", () => {
