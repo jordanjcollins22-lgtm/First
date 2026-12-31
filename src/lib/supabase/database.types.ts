@@ -3062,6 +3062,53 @@ export interface Database {
           },
         ];
       };
+      weekly_plan_orders: {
+        Row: {
+          id: string;
+          organization_id: string;
+          name: string;
+          email: string;
+          phone: string;
+          address: string;
+          lat: number | null;
+          lng: number | null;
+          lot_sqft: number | null;
+          lawn_sqft: number | null;
+          estimated_size: string | null;
+          size: string;
+          pay_way: "year" | "monthly";
+          amount_cents: number;
+          monthly_cents: number;
+          year_cents: number;
+          requests: string | null;
+          note: string | null;
+          status: "unpaid" | "paid" | "cancelled";
+          checkout_session_id: string | null;
+          stripe_subscription_id: string | null;
+          paid_at: string | null;
+          cancelled_at: string | null;
+          customer_id: string | null;
+          property_id: string | null;
+          job_id: string | null;
+          called_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database["public"]["Tables"]["weekly_plan_orders"]["Row"]> & {
+          organization_id: string;
+          name: string;
+          email: string;
+          phone: string;
+          address: string;
+          size: string;
+          pay_way: "year" | "monthly";
+          amount_cents: number;
+          monthly_cents: number;
+          year_cents: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["weekly_plan_orders"]["Row"]>;
+        Relationships: [];
+      };
       salt_orders: {
         Row: {
           id: string;

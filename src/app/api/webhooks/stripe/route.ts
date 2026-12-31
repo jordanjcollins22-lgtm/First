@@ -105,6 +105,13 @@ export async function POST(request: NextRequest) {
       .from("payment_plans")
       .update({ status: "cancelled" })
       .eq("stripe_subscription_id", subscription.id);
+    // A weekly yard plan member who stopped paying monthly.
+    if (subscription.metadata?.weekly_order_id) {
+      await admin
+        .from("weekly_plan_orders")
+        .update({ status: "cancelled", cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("stripe_subscription_id", subscription.id);
+    }
   }
 
   return NextResponse.json({ received: true });

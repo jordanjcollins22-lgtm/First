@@ -52,7 +52,7 @@ import type { Database } from "./database.types";
 // the job's pick list in the shop. The random job id is the key, like /crew.
 // /files/<token> is a shared case-file folder handed to our lawyer. The
 // random token is the key, like /receipt; the page sets noindex.
-export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk", "/lights", "/bid", "/merch", "/detail", "/booking", "/salt", "/files", "/inventory"] as const;
+export const PUBLIC_PREFIXES = ["/login", "/start", "/book", "/proposal", "/r", "/u", "/my", "/tip", "/receipt", "/prep", "/done", "/careers", "/stop", "/privacy", "/rate", "/p", "/crew", "/lead", "/junk", "/lights", "/bid", "/merch", "/detail", "/booking", "/salt", "/weekly", "/files", "/inventory"] as const;
 
 export function isPublic(pathname: string): boolean {
   return PUBLIC_PREFIXES.some(

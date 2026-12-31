@@ -13,6 +13,7 @@ import { placePaidBooking } from "@/lib/actions/public-flyer-actions";
 import { settleGroupPass } from "@/lib/actions/public-group-pass-actions";
 import { settleTip } from "@/lib/actions/public-tip-actions";
 import { settleSaltOrder } from "@/lib/actions/public-salt-actions";
+import { settleWeeklyOrder } from "@/lib/actions/public-weekly-actions";
 import { settleMowOrder } from "@/lib/actions/public-mow-actions";
 import { settleTownhomeLightsOrder } from "@/lib/actions/townhome-lights-actions";
 import { placeMerchOrderForSession } from "@/lib/actions/merch-actions";
@@ -112,6 +113,11 @@ export async function recordCheckoutSession(session: Stripe.Checkout.Session): P
     await settleSaltOrder(saltOrderId).catch((err) =>
       console.error("settleSaltOrder failed:", err)
     );
+  }
+
+  const weeklyOrderId = session.metadata?.weekly_order_id ?? null;
+  if (weeklyOrderId) {
+    await settleWeeklyOrder(weeklyOrderId).catch((err) => console.error("settleWeeklyOrder failed:", err));
   }
 
   const mowOrderId = session.metadata?.mow_order_id ?? null;
