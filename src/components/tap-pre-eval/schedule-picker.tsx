@@ -188,7 +188,7 @@ export function SchedulePicker({
       <div className="flex items-start gap-3 rounded-2xl border-2 border-primary/40! bg-primary/5 p-4">
         <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-primary" />
         <div>
-          <p className="font-semibold">{test ? `${tier?.name ?? "Evaluation"} chosen (test, nothing charged).` : `${tier?.name ?? "Evaluation"} paid. Thank you!`}</p>
+          <p className="font-semibold">{test ? `${tier?.name ?? "Evaluation"} chosen (test, nothing charged).` : tier?.priceCents === 0 ? `${tier.name} booked. Thank you!` : `${tier?.name ?? "Evaluation"} paid. Thank you!`}</p>
           <p className="text-sm text-muted-foreground">Last step: pick when we come out.</p>
         </div>
       </div>

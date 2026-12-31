@@ -50,7 +50,7 @@ function core(kind: ReminderKind, facts: MessageFacts): { subject: string; lines
             subject: "Your estimate is ready",
             lines: [
               `${hi}your estimate${place} is ready whenever you are.`,
-              "Pay a third down and a team member will reach out to set your start day, or book a paid evaluation and we will come out first.",
+              "Pay a third down and a team member will reach out to set your start day, or book a free on-site evaluation (our Christmas special) and we will come out first.",
             ],
           }
         : {
