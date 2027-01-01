@@ -33,7 +33,7 @@ export default async function ProposalPayPage({
   if (!isSupabaseConfigured) return <LinkNotValid />;
 
   const { token } = await params;
-  const { preview } = await searchParams;
+  const { preview, go } = await searchParams;
   const previewing = isPreview(preview);
 
   const data = await getProposalByToken(token);
@@ -97,6 +97,10 @@ export default async function ProposalPayPage({
       returnUrl={returnUrl}
       organizationName={data.organizationName}
       finalInvoice={finalInvoice}
+      // Accept and pay: open the card checkout without a second tap. Never
+      // on a preview (nothing may charge) or a final invoice (it asks for a
+      // tip first), and only where a card can really be taken.
+      autoStart={go === "card" && !previewing && !finalInvoice && isStripeConfigured}
       // A tip is asked for on the bill for finished work, never on a deposit.
       tipOptions={finalInvoice ? tipOptions(Math.max(0, Math.round((proposal.total_cost ?? 0) * 100) - discountCents)) : null}
       sameDayEndsAt={keptEndsAt}
