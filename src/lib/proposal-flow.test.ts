@@ -4,6 +4,7 @@ import {
   absolute,
   isPreview,
   payPath,
+  payNowPath,
   previewResult,
   proposalPath,
   schedulePath,
@@ -16,6 +17,7 @@ describe("the three steps", () => {
   it("each have their own URL", () => {
     expect(proposalPath(TOKEN)).toBe("/proposal/abc123");
     expect(payPath(TOKEN)).toBe("/proposal/abc123/pay");
+    expect(payNowPath(TOKEN)).toBe("/proposal/abc123/pay?go=card");
     expect(schedulePath(TOKEN)).toBe("/proposal/abc123/schedule");
   });
 

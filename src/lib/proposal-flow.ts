@@ -22,6 +22,18 @@ export function payPath(token: string): string {
 }
 
 /**
+ * The pay page, opening the card checkout on its own.
+ *
+ * Where Accept and pay lands: one tap on the proposal and the payment sheet
+ * is up, with no second "Pay" button to find. Stripe's cancel link is the
+ * plain pay page, so backing out of the sheet shows the other ways to pay
+ * (bank, Klarna, check) instead of opening the sheet again.
+ */
+export function payNowPath(token: string): string {
+  return `${payPath(token)}?go=card`;
+}
+
+/**
  * What happens next, once the money is sorted.
  *
  * Still called the schedule path because it is the same URL clients and

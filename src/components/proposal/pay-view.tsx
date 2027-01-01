@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 
@@ -49,7 +49,10 @@ export function PayView({
   tipOptions = null,
   finalInvoice = false,
   depositNote = null,
+  autoStart = false,
 }: {
+  /** Came from Accept and pay: open the card checkout straight away. */
+  autoStart?: boolean;
   /** Set when what is taken now is a deposit, not the whole price. */
   depositNote?: string | null;
   /** Suggested tips, when this page asks for one (final invoices). Null hides the tip box. */
@@ -148,7 +151,22 @@ export function PayView({
 
   const options = optionsAfterAccept(context);
 
-  function choose(option: PaymentOption, overTime = false, byBank = false) {
+  // Accept and pay: the tap on the proposal was the tap on Pay, so the card
+  // sheet opens by itself. The ?go=card comes off the address first, so the
+  // browser's Back from Stripe lands on this page with the other ways to
+  // pay rather than opening the sheet again.
+  const autoStarted = useRef(false);
+  const autoOption = autoStart ? options.find((o) => o.id === "full") : undefined;
+  const [opening, setOpening] = useState(Boolean(autoOption));
+  useEffect(() => {
+    if (!autoOption || autoStarted.current) return;
+    autoStarted.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    choose(autoOption, false, false, () => setOpening(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
+
+  function choose(option: PaymentOption, overTime = false, byBank = false, onStopped?: () => void) {
     if (preview) {
       setError(PREVIEW_BLOCKED);
       return;
@@ -178,6 +196,7 @@ export function PayView({
           byBank,
         });
         setBusyId(null);
+        onStopped?.();
         if (result.ok) setPaying({ clientSecret: result.clientSecret, amount: result.amountCents });
         else setError(result.message);
       });
@@ -197,6 +216,7 @@ export function PayView({
       });
       if (!result.ok) {
         setBusyId(null);
+        onStopped?.();
         setError(result.message);
         return;
       }
@@ -238,7 +258,11 @@ export function PayView({
         </div>
       )}
 
-      {paying ? (
+      {opening && !paying ? (
+        // Between the Accept and pay tap and Stripe's sheet: one line, not
+        // a page of buttons that would be gone again in a second.
+        <p className="text-center text-base font-medium text-muted-foreground">Opening secure checkout…</p>
+      ) : paying ? (
         <PayInPlace
           publishableKey={publishableKey}
           clientSecret={paying.clientSecret}

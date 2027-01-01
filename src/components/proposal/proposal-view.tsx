@@ -27,7 +27,7 @@ import {
 } from "@/components/proposal/attention-tracker";
 import type { PublicProposal } from "@/lib/data/public-proposal";
 import { displayLabel } from "@/lib/zone-scope";
-import { payPath, PREVIEW_BLOCKED } from "@/lib/proposal-flow";
+import { payNowPath, payPath, PREVIEW_BLOCKED } from "@/lib/proposal-flow";
 import { readOptions } from "@/lib/proposal-options";
 import { OptionCards } from "@/components/proposal/option-cards";
 import { AddonPicker, ZoneChoice } from "@/components/proposal/addon-picker";
@@ -183,7 +183,12 @@ function ProposalBody({
   const acceptRef = useRef<HTMLDivElement | null>(null);
   const router = useRouter();
 
-  function respond(response: "accepted" | "declined", note = "") {
+  /**
+   * payNow: straight into the card checkout (the default, "Accept and pay").
+   * False lands on the pay page with every way to pay, for the client who
+   * said up front they would rather use the bank, Klarna or a check.
+   */
+  function respond(response: "accepted" | "declined", note = "", payNow = true) {
     // Preview opens the client's real proposal on the client's real token,
     // because that is the only honest way to see what they will see. It used
     // to act on it too, so a staff member who tapped Accept to find out what
@@ -201,7 +206,8 @@ function ProposalBody({
         // Straight on to how they are paying, on its own page. Leaving them
         // on the proposal with a panel underneath let somebody who had
         // already decided scroll back up and talk themselves out of it.
-        if (response === "accepted") router.push(payPath(token));
+        // Accept and pay is one tap: the pay page opens the checkout itself.
+        if (response === "accepted") router.push(payNow ? payNowPath(token) : payPath(token));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Something went wrong, please try again.");
       }
@@ -487,11 +493,11 @@ function ProposalBody({
                 >
                   {offered
                     ? picked
-                      ? `Accept ${picked.name}, ${formatTotal((picked.totalCents + addedCents) / 100)}`
+                      ? `Accept ${picked.name} and pay, ${formatTotal((picked.totalCents + addedCents) / 100)}`
                       : "Choose an option above"
                     : proposal.total_cost != null
-                      ? `Accept, ${formatTotal(Math.max(0, proposal.total_cost - proposal.discount_amount) + addedCents / 100)}`
-                      : "Accept this proposal"}
+                      ? `Accept and pay, ${formatTotal(Math.max(0, proposal.total_cost - proposal.discount_amount) + addedCents / 100)}`
+                      : "Accept and pay"}
                 </Button>
                 <Button
                   type="button"
@@ -543,6 +549,21 @@ function ProposalBody({
                 </div>
               </div>
             )}
+            {!showDeclineForm && (offered == null || picked) && (
+              // Accept and pay opens the card sheet straight away, so the
+              // other ways to pay need a way in before the tap, not after.
+              <button
+                type="button"
+                className="text-center text-sm text-primary underline disabled:opacity-50"
+                disabled={isPending}
+                onClick={() => {
+                  click("accept-other-ways");
+                  respond("accepted", "", false);
+                }}
+              >
+                Accept and pay by bank, over time, or check
+              </button>
+            )}
             {!showDeclineForm && (
               <p className="text-center text-xs text-muted-foreground">{PROPOSAL_ACCEPT_NOTE}</p>
             )}
@@ -571,10 +592,10 @@ function ProposalBody({
                 className="w-full"
                 onClick={() => {
                   if (preview) setError(PREVIEW_BLOCKED);
-                  else router.push(payPath(token));
+                  else router.push(payNowPath(token));
                 }}
               >
-                Choose how to pay
+                Pay now
               </Button>
             )}
             {error && <p className="text-sm text-destructive">{error}</p>}
